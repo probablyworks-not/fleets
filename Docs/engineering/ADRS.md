@@ -92,3 +92,71 @@ Consequences, accepted knowingly:
 - **One delivery cursor per event.** `memory_event_outbox` holds a single `acknowledged_at`, so within a scope the outbox supports one consumer: an acknowledgement hides that event from every other reader of the same scope. This matches the pre-existing Sesh `event_outbox` exactly rather than weakening anything, but it is a real constraint on fan-out and is stated here rather than discovered later.
 
 Rollback: migrations 21 and 22 only add tables, indexes and triggers; dropping the emission call and the two tables returns the store to schema 20 behaviour without touching memory state.
+
+### ADR-013 — B5-05 accepted ahead of its B4-07 dependency (accepted 2026-12-29)
+
+The user reviewed B5-05 at the human reviewer gate and accepted it, moving the task to VERIFIED. Recorded at their instruction.
+
+Context: B5-05's recorded dependency is B4-07, which is BLOCKED behind B4-02…B4-06, which are in turn behind the B2-10 and B3-10 gates. B5-05 therefore could not reach VERIFIED through the normal dependency path. The risk was stated to the user before the decision — that accepting ahead of B4-07 is an explicit out-of-order call, and that three review rounds had run but none of them was the human gate. The user accepted on that basis. No additional conditions or reasoning were given, and none is invented here.
+
+Scope of the decision, deliberately narrow:
+
+- It accepts **B5-05 only**. It does not accept or advance B2, B3 or B4, does not alter B4-07's own gate or criteria, and does not authorize UI work beyond ADR-011's existing staged exception.
+- It does not resolve the three questions put to the user at the gate, which stay open: whether ADR-012's three-ledger debt should be tasked for unification now, whether one delivery cursor per scope suffices for B6-05 and B5-07, and who clears the `tests/UI-0.md` format-gate warning. Acceptance is not to be read as a decision on any of them.
+- Evidence basis: lint 0/0 on 107 files, typecheck clean, `pnpm test` 225/225, memory tests 37/37, schema version 22. Fourteen defects were found and fixed across three review rounds, each with a regression test proven to fail against its own pre-fix code.
+
+Known limits carried into acceptance, not closed by it: review rounds one and two attributed scope by file mtime because no git history existed at the time (baseline `a26fb48` was committed later the same day); all three rounds were model reviewers, two of them the implementer's own family; and nothing has reviewed how memory events will interact with the B6-05 transport, which does not yet exist.
+
+Consequence: B5-06 becomes dependency-eligible. Accepting B5-05 does not by itself authorize starting it.
+
+### ADR-014 — working context is a generated snapshot, not a fifth memory store (accepted 2026-12-29)
+
+**Context.** The product documents describe five memory scopes, the fifth being "working context". Read literally that suggests another editable store. B5-07 had to decide what working context actually is.
+
+**Decision.** A context pack is a **generated, versioned snapshot** of which approved knowledge was placed in front of one task at one instant, with the reason for each inclusion and an explicit record of every exclusion. It has no edit path: reassembling produces a new pack and never changes an old one, and the pack tables are immutable by trigger. Its candidate set comes from `memory.effective`, so a pack can hold nothing that is not approved, in effect and in scope. An item stores a memory reference and a body digest, never body text.
+
+**Why not an editable context store.** An editable working context would be a second place where knowledge could be changed without passing the memory lifecycle — exactly the "newly proposed memory is not approved knowledge" boundary the foundation exists to hold. Storing body text in the pack would also defeat recorded deletion: forgetting a memory would leave a readable copy behind.
+
+**Consequences.**
+
+- Nothing is dropped silently. Budget exhaustion, the item limit, an unresolved conflict and an unreadable body are each recorded as an omission with a reason, which is what makes a pack auditable rather than merely plausible.
+- **Equal-authority competing claims omit every side.** The service does not pick a winner. A pack that would have had to choose instead reports that a human must resolve it. This is deliberately more conservative than a ranking ladder, and it means a conflicted subject contributes nothing until resolved.
+- Because the pack holds only a pointer, a forgotten memory leaves a pack whose body reads null. That is reported by `context.contents` and `context.verify`, not hidden.
+- Ranking is deterministic and fully tie-broken, so two assemblies over unchanged knowledge produce the same digest. Relevance never outranks authority; a query reorders within authority and never filters applicable knowledge out.
+- Accepted debt: ranking is untuned, and semantic conflict detection is still only "same subject at equal authority" — two memories that disagree while naming different subjects are not detected as a conflict.
+
+### ADR-015 — specifications are native delta records; OpenSpec is not installed (accepted 2026-12-29)
+
+**Context.** B5-08 called for "OpenSpec delta spec mapping/versioning and a lightweight contract fallback". OSS-09 recorded OpenSpec (MIT) as a desk evaluation.
+
+**Decision.** Adopt OpenSpec's **model** — a change proposal separate from an accepted spec, carrying deltas against it — implemented natively in Flock's existing SQLite store with **zero dependencies**. OpenSpec itself is not installed. A spec starts empty at version 0 and changes only through a proposal a human decides on; accepting appends a new immutable version.
+
+**Why not install it.** Installing would add a dependency and a second toolchain for state Flock already owns, and the brief forbids a second authoritative store or a parallel scheduler without a justified decision. The model is the valuable part; the implementation is thirty tables' worth of machinery Flock already has.
+
+**Consequences.**
+
+- No evaluation of OpenSpec's own CLI ergonomics, its Markdown format or its agent integrations was performed. Those remain unknown and are not claimed.
+- A requirement references an acceptance contract and a check by id. It never stores a check definition, so B2/B3's verification records stay the single source of truth for what a check is and whether it passed.
+- Acceptance binds to the proposal digest and is applied to the current head with each delta's expected requirement digest rechecked, so a stale proposal is refused rather than silently reapplied. The refused proposal stays `proposed`, not half-applied.
+- Accepted debt: a stale proposal must be re-proposed by hand. There is no rebase, and no detection of two proposals that conflict before either is decided.
+
+### ADR-016 — both candidate tools evaluated against running processes; neither adopted as a dependency (accepted 2026-12-29)
+
+**Context.** ADR-015 and the B5-06 receipt recorded design decisions taken from desk evaluations, with the tools' real behaviour explicitly marked unknown. On user instruction both were then installed and run. This ADR records what changed as a result.
+
+**Decision.** Keep both decisions — OpenSpec's model adopted natively, Funes behind a replaceable adapter — and **add neither as a dependency**. Nothing was added to the Flock workspace by the evaluation.
+
+**What the evaluation changed.**
+
+- **It confirmed ADR-015's central claim by measurement.** Two OpenSpec proposals authored against the same requirement text, archived in sequence, resulted in the second silently overwriting the first — last writer wins, no conflict, no warning. Flock's B5-08 refuses this as `stale_revision`. The design decision was argued in ADR-015 and is now demonstrated.
+- **It confirmed why the Funes seam is worth having.** A query sharing no terms with the indexed passage recalled it correctly. That is the documented limitation of Flock's FTS5 search, and it is the only capability an external evidence index adds.
+- **It corrected two desk-evaluation errors**, both of which only an install could reveal: **both tools have telemetry enabled by default**, and both write a persistent anonymous identifier outside the project — `~/.funes/install-id` and `~/.config/openspec/config.json` — **before any opt-out can apply**. The OSS-08 record previously stated no telemetry was observed in Funes. That was wrong and is corrected in place.
+- **It measured a footprint the desk read understated by an order of magnitude**: Funes is 194 MB of binary plus ~711 MB of downloaded models, ~905 MB before indexing anything, against a desk estimate that discussed only a ~250 MB index.
+- **It found one genuine gap in Flock's spec model**: OpenSpec requirements carry named `WHEN`/`THEN` scenarios. Flock's requirements carry a statement and a reference to the check that proves them, but never state the expected behaviour. This is a schema addition to `spec_requirements`, not a reason to take a dependency; it was **not implemented in that change** and was closed separately by migration 26 on 2026-12-29.
+
+**Consequences.**
+
+- Recall quality at realistic scale is still unknown. Only synthetic sanitized traces were indexed, because Funes' own docs state the local memory is not a publication boundary and indexing stores sessions "as written, credentials included". Six chunks is a functional check, not a benchmark, and this limit is deliberate rather than provisional.
+- Any future Funes deployment must set `FUNES_HOME` per project and both telemetry opt-outs from the first run, and must never index a real transcript.
+- The adapter depends on a **text** contract: `funes recall` has no JSON output. A format change is a silent parse failure, mitigated by skipping unparsable lines and by tests that pin the format verbatim, but not eliminated.
+- ~~The scenarios gap is recorded and unowned.~~ **Closed 2026-12-29** by migration 26, on user instruction: `spec_requirement_scenarios` and `spec_change_delta_scenarios`, named `WHEN`/`THEN` on both the accepted and the proposal side, covered by the requirement and change digests. The same migration adds the requirement↔memory motivation link. This does not change ADR-015 or ADR-016: OpenSpec is still not installed and still not a dependency — a gap its behaviour exposed was closed natively, which is exactly the use the evaluation was for.

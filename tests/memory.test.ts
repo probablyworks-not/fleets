@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -25,6 +26,8 @@ import {
 } from "@flock/domain";
 import type {
   MemoryAction,
+  MemoryEvidence,
+  MemoryEvidenceSource,
   MemoryKind,
   MemoryProposal,
   MemoryScope,
@@ -2242,4 +2245,429 @@ test("memory events page forward by sequence", (t) => {
     (error: unknown) =>
       error instanceof MemoryError && error.code === "invalid_input",
   );
+});
+
+// ---------------------------------------------------------------------------
+// B5-06 retrieval. FTS5 over curated memory, with external historical evidence
+// kept in a separate, non-authoritative channel.
+// ---------------------------------------------------------------------------
+
+/** An external evidence index standing in for Funes behind its own process. */
+function fixtureEvidence(calls: MemoryScope[] = []): MemoryEvidenceSource {
+  return Object.freeze({
+    name: "fixture-sessions",
+    search(scope: MemoryScope, query: string, limit: number) {
+      calls.push(scope);
+      if (!query.includes("investor")) return [];
+      return [
+        Object.freeze({
+          source: "fixture-sessions",
+          reference: "session-7#turn-12",
+          excerpt: "we hit the numeric investor prefix again in the import",
+          observedAt: "2026-12-01T09:00:00Z",
+        }),
+      ].slice(0, limit);
+    },
+  });
+}
+
+// Acceptance: fixture recall returns the approved record with its provenance.
+test("B5-06 recall returns approved knowledge with its source provenance", (t) => {
+  const { memory } = openFixture(t);
+  const sources: readonly MemorySource[] = [
+    {
+      kind: "bug",
+      reference: "BUG-SYNTHETIC-1",
+      revision: null,
+      digest: null,
+    },
+    {
+      kind: "check_receipt",
+      reference: "receipt-synthetic-1",
+      revision: 1,
+      digest: "b".repeat(64),
+    },
+  ];
+  const created = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal({ sources }),
+  );
+  const id = created.entry.memoryId;
+  memory.decide(
+    "reviewer",
+    projectScope,
+    id,
+    1,
+    "approved",
+    created.revision.digest,
+  );
+
+  const { knowledge, evidence } = memory.recall(
+    "reviewer",
+    projectScope,
+    "investor",
+  );
+  assert.equal(knowledge.length, 1);
+  const hit = knowledge[0];
+  assert.ok(hit);
+  assert.equal(hit.record.entry.memoryId, id);
+  assert.equal(hit.record.state.status, "approved");
+  // The provenance comes back with the record, not as a separate lookup.
+  assert.deepEqual(
+    hit.record.sources.map((source) => source.reference),
+    ["BUG-SYNTHETIC-1", "receipt-synthetic-1"],
+  );
+  assert.ok(hit.relevance > 0, "a match reports positive relevance");
+  assert.match(hit.excerpt, /\[/, "the excerpt marks what matched");
+  assert.deepEqual(evidence, [], "no adapter configured means no evidence");
+
+  // Body text is searchable, not only the title.
+  assert.equal(
+    memory.recall("reviewer", projectScope, "digits").knowledge.length,
+    1,
+  );
+  // A term in no field matches nothing.
+  assert.equal(
+    memory.recall("reviewer", projectScope, "kubernetes").knowledge.length,
+    0,
+  );
+});
+
+// Acceptance: only approved, in-effect knowledge is recallable.
+test("B5-06 unapproved, revoked and expired memory is never recalled", (t) => {
+  const { memory, db } = openFixture(t);
+  const candidate = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal(),
+  );
+  // A candidate is indexed but must not be recallable: it is not knowledge.
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM memory_search").get()?.n,
+    1,
+  );
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").knowledge,
+    [],
+    "a candidate is not knowledge, however well it matches",
+  );
+
+  const id = candidate.entry.memoryId;
+  memory.decide(
+    "reviewer",
+    projectScope,
+    id,
+    1,
+    "approved",
+    candidate.revision.digest,
+  );
+  assert.equal(
+    memory.recall("reviewer", projectScope, "investor").knowledge.length,
+    1,
+  );
+
+  memory.revoke("reviewer", projectScope, id, 1, "superseded by policy");
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").knowledge,
+    [],
+    "revoked knowledge drops out of recall",
+  );
+
+  // An expiry in the future stops matching once the instant passes it.
+  const second = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal({ subject: "expiring", expiresAt: "2026-12-30T12:00:00Z" }),
+  );
+  memory.decide(
+    "reviewer",
+    projectScope,
+    second.entry.memoryId,
+    1,
+    "approved",
+    second.revision.digest,
+  );
+  assert.equal(
+    memory.recall("reviewer", projectScope, "investor").knowledge.length,
+    1,
+  );
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor", "2026-12-31T12:00:00Z")
+      .knowledge,
+    [],
+    "an expired entry is excluded by the instant, not by a later transition",
+  );
+});
+
+// Acceptance: scope rejection.
+test("B5-06 recall cannot cross a project or an unreadable scope", (t) => {
+  const { memory, db, objects } = openFixture(t);
+  const theirs = memory.propose(
+    "reviewer",
+    foreignScope,
+    "learning",
+    proposal({ subject: "foreign-subject" }),
+  );
+  memory.decide(
+    "reviewer",
+    foreignScope,
+    theirs.entry.memoryId,
+    1,
+    "approved",
+    theirs.revision.digest,
+  );
+
+  // The foreign memory matches the query, and is still not returned here.
+  assert.equal(
+    memory.recall("reviewer", foreignScope, "investor").knowledge.length,
+    1,
+  );
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").knowledge,
+    [],
+    "another project's approved knowledge is not recallable",
+  );
+
+  const confined = memoryService(
+    sqliteMemory(db, objects),
+    (actor, scope) =>
+      actor === "consumer" &&
+      scope.kind === "project" &&
+      scope.projectId === "project",
+    fixedClock,
+    () => "memory-confined",
+  );
+  assert.throws(
+    () => confined.recall("consumer", foreignScope, "investor"),
+    (error: unknown) =>
+      error instanceof MemoryError && error.code === "unauthorized",
+  );
+  // An unregistered project is not found rather than silently empty.
+  assert.throws(
+    () =>
+      memory.recall("reviewer", { kind: "project", projectId: "nope" }, "x"),
+    (error: unknown) =>
+      error instanceof MemoryError && error.code === "not_found",
+  );
+});
+
+// Acceptance: deletion removes content from retrieval.
+test("B5-06 a forgotten memory cannot be recalled and leaves no indexed text", (t) => {
+  const { memory, db } = openFixture(t);
+  const created = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal(),
+  );
+  const id = created.entry.memoryId;
+  memory.decide(
+    "reviewer",
+    projectScope,
+    id,
+    1,
+    "approved",
+    created.revision.digest,
+  );
+  assert.equal(
+    memory.recall("reviewer", projectScope, "investor").knowledge.length,
+    1,
+  );
+
+  memory.forget("reviewer", projectScope, id, "contained a private detail");
+
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").knowledge,
+    [],
+  );
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM memory_search").get()?.n,
+    0,
+    "the index row is gone, not merely unmatched",
+  );
+  // The indexed text itself must not survive anywhere in the index.
+  const dumped = JSON.stringify(
+    db.prepare("SELECT * FROM memory_search").all(),
+  );
+  for (const secret of [
+    "investor",
+    "numeric prefix",
+    "An investor name may begin with digits",
+  ]) {
+    assert.equal(dumped.includes(secret), false);
+  }
+});
+
+// The index is derived: rebuildable, and drift is reported rather than hidden.
+test("B5-06 the search index is derived from canonical state and rebuildable", (t) => {
+  const { memory, db } = openFixture(t);
+  const created = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal(),
+  );
+  memory.decide(
+    "reviewer",
+    projectScope,
+    created.entry.memoryId,
+    1,
+    "approved",
+    created.revision.digest,
+  );
+  assert.deepEqual(memory.searchDrift("reviewer", projectScope), []);
+
+  // Simulate an index damaged out of band; canonical state is untouched.
+  db.exec("DELETE FROM memory_search");
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").knowledge,
+    [],
+    "a damaged index silently returns nothing, which is why drift is reported",
+  );
+  assert.deepEqual(memory.searchDrift("reviewer", projectScope), [
+    { memoryId: created.entry.memoryId, revision: 1 },
+  ]);
+
+  assert.equal(memory.reindex("reviewer", projectScope).indexed, 1);
+  assert.deepEqual(memory.searchDrift("reviewer", projectScope), []);
+  assert.equal(
+    memory.recall("reviewer", projectScope, "investor").knowledge.length,
+    1,
+    "recall is restored from canonical state alone",
+  );
+});
+
+// A malformed query is caller input, not an internal failure.
+test("B5-06 a malformed search query is refused with a typed error", (t) => {
+  const { memory } = openFixture(t);
+  for (const query of ['"unterminated', "NEAR(", ""]) {
+    assert.throws(
+      () => memory.recall("reviewer", projectScope, query),
+      (error: unknown) =>
+        error instanceof MemoryError && error.code === "invalid_input",
+      `${JSON.stringify(query)} must be refused`,
+    );
+  }
+});
+
+/**
+ * The authority boundary. Historical evidence is returned in its own channel,
+ * never as knowledge, and an adapter cannot introduce approved knowledge or
+ * take the authoritative answer down with it.
+ */
+test("B5-06 external evidence is separate from knowledge and carries no authority", (t) => {
+  const paths = fixture(t);
+  const db = openStore(paths.db);
+  t.after(() => db.close());
+  seed(db);
+  const seen: MemoryScope[] = [];
+  let counter = 0;
+  const withAdapter = memoryService(
+    sqliteMemory(db, paths.objects),
+    authority,
+    fixedClock,
+    () => `memory-${String(++counter).padStart(3, "0")}`,
+    [fixtureEvidence(seen)],
+  );
+
+  // No approved memory at all: evidence still returns, and is not knowledge.
+  const empty = withAdapter.recall("reviewer", projectScope, "investor");
+  assert.deepEqual(
+    empty.knowledge,
+    [],
+    "evidence is never promoted to knowledge",
+  );
+  assert.equal(empty.evidence.length, 1);
+  assert.equal(empty.evidence[0]?.source, "fixture-sessions");
+  assert.equal(empty.evidence[0]?.reference, "session-7#turn-12");
+  // The adapter is handed the validated scope, so it cannot be asked for another.
+  assert.deepEqual(seen, [projectScope]);
+
+  // Evidence has no lifecycle: nothing in it can be approved or made effective.
+  assert.equal(
+    withAdapter.effective("reviewer", projectScope).length,
+    0,
+    "the effective-knowledge query is untouched by any adapter",
+  );
+
+  // A failing adapter does not break the authoritative answer.
+  const broken = memoryService(
+    sqliteMemory(db, paths.objects),
+    authority,
+    fixedClock,
+    () => "memory-broken",
+    [
+      Object.freeze({
+        name: "broken",
+        search(): readonly MemoryEvidence[] {
+          throw new Error("adapter unavailable");
+        },
+      }),
+    ],
+  );
+  const created = broken.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal({ subject: "resilient" }),
+  );
+  broken.decide(
+    "reviewer",
+    projectScope,
+    created.entry.memoryId,
+    1,
+    "approved",
+    created.revision.digest,
+  );
+  const resilient = broken.recall("reviewer", projectScope, "investor");
+  assert.equal(
+    resilient.knowledge.length,
+    1,
+    "knowledge survives adapter failure",
+  );
+  assert.deepEqual(resilient.evidence, []);
+});
+
+// No adapter is installed by default, and nothing was added to the workspace.
+test("B5-06 retrieval installs nothing and needs no dependency", (t) => {
+  const { memory } = openFixture(t);
+  const created = memory.propose(
+    "reviewer",
+    projectScope,
+    "learning",
+    proposal(),
+  );
+  memory.decide(
+    "reviewer",
+    projectScope,
+    created.entry.memoryId,
+    1,
+    "approved",
+    created.revision.digest,
+  );
+  // The default service has no evidence source: curated memory works alone.
+  assert.deepEqual(
+    memory.recall("reviewer", projectScope, "investor").evidence,
+    [],
+  );
+
+  const manifest = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as Record<string, Record<string, string> | undefined>;
+  const declared = {
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+    ...manifest.optionalDependencies,
+  };
+  for (const name of Object.keys(declared)) {
+    assert.equal(
+      /funes|lance|openspec|brain/i.test(name),
+      false,
+      `retrieval must add no dependency: found ${name}`,
+    );
+  }
 });

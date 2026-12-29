@@ -26,6 +26,9 @@ export const memoryCommands = [
   "memory.conflicts",
   "memory.render",
   "memory.verify",
+  "memory.recall",
+  "memory.reindex",
+  "memory.search-drift",
   "memory.events",
   "memory.events.pending",
   "memory.events.acknowledge",
@@ -61,7 +64,7 @@ const confidences = [
   "unverified",
 ] as const satisfies readonly MemoryConfidence[];
 
-function scopeOf(value: unknown): MemoryScope {
+export function memoryScopeOf(value: unknown): MemoryScope {
   const input = object(value);
   const kind = choice(input.kind, [
     "global",
@@ -152,7 +155,7 @@ export function memoryDispatch(
     () => new Date(),
     randomUUID,
   );
-  const scope = () => scopeOf(input.scope);
+  const scope = () => memoryScopeOf(input.scope);
   const memoryId = () => string(input.memoryId);
   const expected = () => integer(input.expectedRevision);
   const at = () => (input.at === undefined ? undefined : string(input.at));
@@ -229,6 +232,18 @@ export function memoryDispatch(
       return service.conflicts(actor, scope(), at());
     case "memory.verify":
       return service.verify(actor, scope());
+    case "memory.recall":
+      return service.recall(
+        actor,
+        scope(),
+        string(input.query),
+        input.at === undefined ? undefined : string(input.at),
+        input.limit === undefined ? undefined : integer(input.limit),
+      );
+    case "memory.reindex":
+      return service.reindex(actor, scope());
+    case "memory.search-drift":
+      return { unindexed: service.searchDrift(actor, scope()) };
     case "memory.events":
       return service.events(
         actor,

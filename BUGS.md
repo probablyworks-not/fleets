@@ -131,6 +131,8 @@ Recheck 2026-12-29 after the fixes: `pnpm lint` 0 warnings / 0 errors, `pnpm typ
 
 - BUG-035 — S3 test reliability, pre-existing, not caused by B5-05. **Reproduced once.** `tests/build.test.ts:140` ("a profile process that exits at launch retains its terminal checkpoint") waits a fixed `setTimeout(50)` for a spawned Node process to exit and then asserts `status.state === "exited"`. During one full-suite run it observed `"running"` instead, failing the suite; five consecutive runs of that file alone then passed, so it is load-sensitive rather than broken. Expected: the test waits for the process-exit event. Actual: it waits a fixed 50 ms, which is not guaranteed under concurrent load. Scope: `tests/build.test.ts`; the file has zero references to memory, so B5-05 did not cause it. Root cause: a timing assumption standing in for an event. Fix (not applied — owned by B3): await the exit signal, or poll with a deadline. Recorded rather than silently re-run: a green retry is not evidence that a flaky check passed.
 
+  **Frequency escalated 2026-12-29 during B5-06.** No longer "reproduced once": it now fails **3 of 4** consecutive full-suite runs (runs 1, 3, 4 failed; run 2 passed), while still passing **5 of 5** runs of `tests/build.test.ts` alone. The line is `tests/build.test.ts:130` in the current file; the assertion observed is `actual: 'running'` against `expected: 'exited'`. B5-06 did not cause it — the file has no memory reference and passes in isolation — but B5-06's added tests lengthened the suite, and the extra concurrent load makes the 50 ms assumption fail far more often. **Consequence: the declared `pnpm test` gate is RED on most runs**, and no B5-06 evidence reports it as green. This raises the priority of the fix, which remains owned by B3: await the exit event or poll to a deadline, rather than sleeping 50 ms.
+
 ### Resolution of the six remaining defects — 2026-12-29
 
 Fixed on user instruction. Each carries a regression test **proven to fail against the pre-fix code** by reverting that fix alone, running only that test, and restoring.
@@ -182,3 +184,32 @@ Found by the independent review of the event ledger, 2026-12-29, and reproduced 
 - **Regression test.** Covered by the second leg of the BUG-037 test.
 
 Recheck 2026-12-29 after the event-ledger review fixes: `pnpm lint` 0 warnings / 0 errors, `pnpm typecheck` clean, `pnpm test` **225 pass / 0 fail**, memory tests 37/37. Each of BUG-036, BUG-037 and BUG-038 was proven to fail with its own fix reverted in isolation, and the original starvation probe no longer reproduces.
+
+## 2026-12-29 — BUG-035 frequency re-measured, and one adapter defect
+
+**BUG-035 frequency, corrected twice in one session.** The escalation recorded against B5-06 said this flake fails "most runs" on a 3-of-4 observation. It was then re-measured across the B5-07/B5-08 work and the earlier figure did not reproduce: **1 failure in 15 runs**. With `tests/funes.test.ts` added it then failed **2 of 3**, which looked like the new test causing it, so that hypothesis was tested directly by A/B: three runs with the test registered and three without, same machine, same session. Result: **1 of 3 failed with it, 1 of 3 without it** — identical, so `tests/funes.test.ts` is **not** a contributor.
+
+Session total: roughly **5 failures across ~24 full-suite runs (~1 in 5), heavily clustered** — long green stretches then several in a row. That clustering is the signature of the load-sensitive timing assumption already identified as the root cause (`setTimeout(50)` standing in for an exit event), and it means **any single batch of runs gives a misleading rate**. Both the "3 of 4" and the "1 in 15" figures are artefacts of small clustered samples and neither should be quoted as the rate. Still owned by B3; still unfixed; the fix remains to await the exit signal or poll with a deadline.
+
+**BUG-040 — Funes adapter duplicated the model cache (found and fixed in the same change; never shipped).**
+
+- **Reproduction.** Run `tests/funes.test.ts` live against a Funes home that has no model cache, with the adapter's first implementation.
+- **Expected.** A warm recall of a few hundred milliseconds, reusing the already-downloaded embedding and reranker models.
+- **Actual.** 52.8 s, and **709 MB** of models re-downloaded into `<FUNES_HOME>/.cache/huggingface`. Measured with `du -sh`.
+- **Scope.** `packages/integrations/src/funes.ts` only. Not user-facing; the adapter had not been released or wired into any command.
+- **Root cause.** The adapter set `HOME` to the Funes home for isolation. `FUNES_HOME` already relocates the memory, so the `HOME` override isolated nothing further and only moved the Hugging Face model cache, forcing a fresh download per adapter home.
+- **Fix.** `HOME` override is now opt-in (`isolateHome`, default off), with an explicit `modelCache` option mapped to `HF_HOME` so one cache can be shared.
+- **Verification.** Re-run against a **fresh** adapter home with no cache: **0.79 s, no `.cache` directory created** — the ambient cache was reused. The 709 MB figure and the 52.8 s timing are both from the actual runs, not estimates.
+
+## 2026-12-29 — BUG-035 FIXED
+
+Fixed on user instruction, in `tests/build.test.ts` ("a profile process that exits at launch retains its terminal checkpoint"). This is B3-owned test code; the fix was authorized directly by the user rather than routed through B3.
+
+- **Reproduction.** Run the full suite repeatedly. Before the fix it failed roughly 1 run in 5, clustered — long green stretches then several in a row — while passing every time in isolation.
+- **Expected.** The run reaches `state: "exited"` with `health: "process_exited"` and its terminal checkpoint, once the child has actually exited.
+- **Actual.** The test slept a fixed `setTimeout(50)` and then asserted the child had exited. Under concurrent suite load the operating system had not always reaped it, so `status.state` was still `"running"`.
+- **Root cause.** A timing assumption standing in for an observation. 50 ms is not a guarantee about process teardown under load.
+- **Fix.** A `waitForState` helper polls `service.status(runId)` every 5 ms until the expected state, failing after a 5 s deadline. The assertion is unchanged and is not weakened: the deadline only bounds how long a genuine failure takes to report, and a real regression still fails — it just fails for the right reason instead of racing. No product code changed.
+- **Falsification.** With the deadline set to 0 — that is, a single immediate check with no waiting — the test fails. The wait is therefore load-bearing rather than decorative.
+- **Verification.** **12 consecutive full-suite runs, 282 tests, 0 failures**, plus 5 runs of `tests/build.test.ts` alone. Stated honestly: at the previously observed ~1-in-5 rate, 12 clean runs would occur by chance about 7% of the time, so this is strong evidence rather than proof. What raises confidence above the run count is that the fix removes the identified root cause directly, and that the falsification shows the new wait is doing the work.
+- **Not claimed.** No other fixed sleep in the suite was audited; `tests/build.test.ts` was the only file with this pattern (`grep setTimeout(resolve` returns one hit, now replaced).

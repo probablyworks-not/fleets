@@ -189,6 +189,56 @@ export type MemoryRecord = Readonly<{
   decision: MemoryDecision | null;
 }>;
 
+/**
+ * B5-06 retrieval. A hit is a pointer into curated memory with its relevance
+ * and a matched excerpt; the record itself is still fetched through the normal
+ * authorized read, so retrieval cannot widen what a caller may see.
+ */
+export type MemorySearchHit = Readonly<{
+  memoryId: string;
+  relevance: number;
+  excerpt: string;
+}>;
+
+/** A recalled memory: the approved record, with why it matched. */
+export type MemoryRecall = Readonly<{
+  record: MemoryRecord;
+  relevance: number;
+  excerpt: string;
+}>;
+
+/**
+ * Historical evidence from outside Flock's curated memory — a prior session, a
+ * transcript, an external index such as Funes behind its own process.
+ *
+ * This is deliberately a **separate type from MemoryRecall**, and the service
+ * returns the two in separate channels. Retrieved historical text is evidence
+ * about what happened, never approved knowledge and never an instruction: it
+ * carries no authority, no lifecycle and no approval, and nothing may promote it
+ * into memory except an explicit proposal that a human then decides on.
+ */
+export type MemoryEvidence = Readonly<{
+  /** Which adapter produced this, so a reader can weigh it. */
+  source: string;
+  reference: string;
+  excerpt: string;
+  /** When the evidence was produced, if the adapter knows. */
+  observedAt: string | null;
+}>;
+
+/**
+ * The replaceable seam for an external evidence index. An adapter is read-only
+ * by contract: it answers queries and never writes, installs or publishes.
+ */
+export type MemoryEvidenceSource = Readonly<{
+  name: string;
+  search(
+    scope: MemoryScope,
+    query: string,
+    limit: number,
+  ): readonly MemoryEvidence[];
+}>;
+
 export type MemoryAction =
   | "propose"
   | "revise"
@@ -560,6 +610,20 @@ export type MemoryRepository = {
     limit: number,
   ): readonly MemoryRecord[];
   digest(value: string): string;
+  /** Ranked hits over approved, in-effect, in-scope memory only. */
+  search(
+    scope: MemoryScope,
+    query: string,
+    now: string,
+    limit: number,
+  ): readonly MemorySearchHit[];
+  /** Rebuilds the derived index from canonical state; returns rows indexed. */
+  reindexSearch(): number;
+  /** Revisions the store holds that the index does not. */
+  unindexedRevisions(): readonly Readonly<{
+    memoryId: string;
+    revision: number;
+  }>[];
   /** Events for a scope, oldest first, after the given sequence. */
   events(
     scope: MemoryScope,
@@ -585,6 +649,12 @@ export function memoryService(
   authorize: MemoryAuthorization,
   clock: () => Date,
   createId: () => string,
+  /**
+   * Optional external evidence adapters (B5-06). None by default: curated
+   * memory works with no adapter installed, and an adapter can never become a
+   * source of approved knowledge.
+   */
+  evidenceSources: readonly MemoryEvidenceSource[] = [],
 ) {
   function now(): string {
     return clock()
@@ -1080,6 +1150,85 @@ export function memoryService(
      * leave approved records whose content is unreadable. This reports them
      * rather than letting a caller discover it at render time.
      */
+    /**
+     * B5-06. Recall approved knowledge matching a query, plus — in a separate
+     * channel — historical evidence from any configured external adapter.
+     *
+     * `knowledge` is authoritative and already filtered to approved, in-effect,
+     * in-scope memory by the query itself. `evidence` is not authoritative and
+     * is not memory: it is material a reader may weigh, and nothing promotes it
+     * into memory except an explicit proposal a human decides on.
+     */
+    recall(
+      actor: string,
+      scope: MemoryScope,
+      query: string,
+      at?: string,
+      limit?: number,
+    ): {
+      knowledge: readonly MemoryRecall[];
+      evidence: readonly MemoryEvidence[];
+    } {
+      const target = requireScope(scope);
+      permit(actor, target, "read");
+      if (typeof query !== "string" || query.trim() === "") {
+        throw new MemoryError("invalid_input", "Expected a search query");
+      }
+      const instant = at ?? now();
+      if (!timestamp(instant)) {
+        throw new MemoryError("invalid_input", "Invalid instant");
+      }
+      const size = page(limit);
+      const knowledge = records.transaction(() =>
+        records
+          .search(target, query, instant, size)
+          .map((hit) => ({
+            hit,
+            record: assemble(hit.memoryId),
+          }))
+          .map(({ hit, record }) =>
+            Object.freeze({
+              record,
+              relevance: hit.relevance,
+              excerpt: hit.excerpt,
+            }),
+          ),
+      );
+      // Adapter failure must not take the authoritative answer down with it, and
+      // an adapter is never trusted to have applied the scope itself.
+      const evidence: MemoryEvidence[] = [];
+      for (const adapter of evidenceSources) {
+        try {
+          evidence.push(...adapter.search(target, query, size));
+        } catch {
+          // An unavailable adapter yields no evidence; knowledge still returns.
+        }
+      }
+      return {
+        knowledge: Object.freeze(knowledge),
+        evidence: Object.freeze(evidence),
+      };
+    },
+    /**
+     * Rebuilds the derived search index from canonical state. The index is
+     * never a second source of truth, so rebuilding it is always safe.
+     */
+    reindex(actor: string, scope: MemoryScope): { indexed: number } {
+      const target = requireScope(scope);
+      permit(actor, target, "propose");
+      return records.transaction(() => ({
+        indexed: records.reindexSearch(),
+      }));
+    },
+    /** Revisions the store holds that the search index does not. */
+    searchDrift(
+      actor: string,
+      scope: MemoryScope,
+    ): readonly Readonly<{ memoryId: string; revision: number }>[] {
+      const target = requireScope(scope);
+      permit(actor, target, "read");
+      return records.transaction(() => records.unindexedRevisions());
+    },
     /**
      * The transition ledger for a scope. Read-only: nothing a consumer does
      * with these events can change a memory's state.

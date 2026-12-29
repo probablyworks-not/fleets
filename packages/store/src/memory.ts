@@ -338,6 +338,21 @@ export function sqliteMemory(
   const ownBodies = db.prepare(
     "SELECT DISTINCT body_digest FROM memory_revisions WHERE memory_id = ?",
   );
+  // B5-06 search index. Derived from memory_revisions; rebuildable from it.
+  const insertSearch = db.prepare(`
+    INSERT INTO memory_search (memory_id, revision, title, summary, subject, tags, body)
+    VALUES (?,?,?,?,?,?,?)
+  `);
+  const deleteSearch = db.prepare(
+    "DELETE FROM memory_search WHERE memory_id = ?",
+  );
+  const clearSearch = db.prepare("DELETE FROM memory_search");
+  const countSearch = db.prepare(
+    "SELECT COUNT(*) AS n FROM memory_search WHERE memory_id = ? AND revision = ?",
+  );
+  const allRevisions = db.prepare(
+    "SELECT memory_id, revision, title, summary, subject, tags, body_digest FROM memory_revisions",
+  );
   const sharedBody = db.prepare(
     "SELECT 1 FROM memory_revisions WHERE body_digest = ? AND memory_id <> ? LIMIT 1",
   );
@@ -396,6 +411,30 @@ export function sqliteMemory(
        OR (authority, effective_from, id) <
           (SELECT authority, effective_from, id FROM ranked WHERE id = ?)
     ORDER BY authority DESC, effective_from DESC, id DESC
+    LIMIT ?
+  `);
+  /**
+   * Retrieval over curated memory. The FTS match is joined to the same
+   * effective-knowledge predicate as listEffective, so a candidate, rejected,
+   * superseded, revoked, expired or out-of-scope memory is excluded by
+   * construction rather than by a caller remembering to filter the hits.
+   */
+  const searchEffective = db.prepare(`
+    SELECT f.memory_id AS memory_id,
+           bm25(memory_search, 0.0, 10.0, 5.0, 3.0, 2.0, 1.0) AS rank,
+           snippet(memory_search, 6, '[', ']', '...', 12) AS excerpt
+    FROM memory_search f
+    JOIN memories m ON m.id = f.memory_id
+    JOIN memory_state s ON s.memory_id = m.id
+    JOIN memory_revisions r ON r.memory_id = m.id AND r.revision = s.revision
+    WHERE memory_search MATCH ?
+      AND f.revision = s.revision
+      AND ${scopeFilter}
+      AND s.status = 'approved'
+      AND r.revision = (SELECT MAX(revision) FROM memory_revisions WHERE memory_id = m.id)
+      AND r.effective_from <= ?
+      AND (r.expires_at IS NULL OR r.expires_at > ?)
+    ORDER BY rank, f.memory_id
     LIMIT ?
   `);
 
@@ -642,6 +681,17 @@ export function sqliteMemory(
         revision.confidence,
         revision.digest,
       );
+      // The index is written from the same values, in the same transaction, so
+      // it cannot describe a revision the store does not hold.
+      insertSearch.run(
+        revision.memoryId,
+        revision.revision,
+        revision.title,
+        revision.summary,
+        revision.subject,
+        revision.tags.join(" "),
+        bodies.read(revision.bodyDigest),
+      );
       for (const [ordinal, source] of provenance.entries()) {
         insertSource.run(
           revision.memoryId,
@@ -711,6 +761,9 @@ export function sqliteMemory(
         tombstone.reason,
         tombstone.at,
       );
+      // B5-06: a forgotten memory leaves the index with everything else, so it
+      // cannot be recalled after deletion.
+      deleteSearch.run(tombstone.memoryId);
       deleteDecisions.run(tombstone.memoryId);
       deleteSources.run(tombstone.memoryId);
       deleteState.run(tombstone.memoryId);
@@ -741,6 +794,66 @@ export function sqliteMemory(
           return false;
         }),
       );
+    },
+    search(scope, query, now, limit) {
+      let rows;
+      try {
+        rows = searchEffective.all(
+          query,
+          ...coordinates(scope),
+          now,
+          now,
+          limit,
+        );
+      } catch (error) {
+        // FTS5 rejects malformed query syntax. That is caller input, so it is a
+        // typed invalid_input rather than an internal failure.
+        throw new MemoryError(
+          "invalid_input",
+          `Invalid memory search query: ${error instanceof Error ? error.message : "unparsable"}`,
+        );
+      }
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            memoryId: text(row.memory_id, "memory_id"),
+            // bm25 returns a negative score, better matches more negative.
+            // Reported as a positive relevance so callers need no convention.
+            relevance: -Number(row.rank),
+            excerpt: text(row.excerpt, "excerpt"),
+          }),
+        ),
+      );
+    },
+    reindexSearch() {
+      // Rebuilt from canonical state: the index is derived, never authoritative.
+      clearSearch.run();
+      let indexed = 0;
+      for (const row of allRevisions.all()) {
+        insertSearch.run(
+          text(row.memory_id, "memory_id"),
+          count(row.revision, "revision"),
+          text(row.title, "title"),
+          text(row.summary, "summary"),
+          text(row.subject, "subject"),
+          (JSON.parse(text(row.tags, "tags")) as string[]).join(" "),
+          bodies.read(digest64(row.body_digest, "body_digest")),
+        );
+        indexed += 1;
+      }
+      return indexed;
+    },
+    unindexedRevisions() {
+      // Honest drift signal: a revision the store holds but the index does not.
+      const missing: { memoryId: string; revision: number }[] = [];
+      for (const row of allRevisions.all()) {
+        const memoryId = text(row.memory_id, "memory_id");
+        const revision = count(row.revision, "revision");
+        if (countSearch.get(memoryId, revision)?.n !== 1) {
+          missing.push({ memoryId, revision });
+        }
+      }
+      return Object.freeze(missing.map((item) => Object.freeze(item)));
     },
     events(scope, afterSequence, limit) {
       return Object.freeze(

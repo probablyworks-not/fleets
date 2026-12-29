@@ -6,6 +6,7 @@ import {
   PlanError,
   ProjectError,
   SeshError,
+  SpecError,
 } from "@flock/domain";
 import { openStore, schemaVersion } from "@flock/store";
 import { commands, dispatch } from "./commands.ts";
@@ -67,6 +68,7 @@ try {
     error instanceof ArtifactError ||
     error instanceof AcceptanceError ||
     error instanceof MemoryError ||
+    error instanceof SpecError ||
     error instanceof JournalError;
   process.stderr.write(
     JSON.stringify({

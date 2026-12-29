@@ -13,6 +13,7 @@ import {
   runProfileDigest,
   runProfileService,
   type CandidateIdentity,
+  type ProfileRun,
   type RunProfile,
 } from "@flock/integrations";
 
@@ -127,6 +128,30 @@ test("a changed candidate or wrong repository never starts the approved command"
   }
 });
 
+/**
+ * Polls until the run reaches `state`, or throws once the deadline passes.
+ * Replaces a fixed sleep: the test asserts the same thing, it just stops
+ * guessing how long the operating system needs to reap a child process.
+ */
+async function waitForState(
+  service: { status: (runId: string) => ProfileRun },
+  runId: string,
+  state: ProfileRun["state"],
+  timeoutMs = 5000,
+) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const status = service.status(runId);
+    if (status.state === state) return status;
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `run ${runId} was ${status.state}, not ${state}, after ${timeoutMs} ms`,
+      );
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 test("a profile process that exits at launch retains its terminal checkpoint", async () => {
   const f = await fixture();
   try {
@@ -135,8 +160,12 @@ test("a profile process that exits at launch retains its terminal checkpoint", a
       () => f.current,
     );
     await service.start("run-fast-exit", f.profile.profileId);
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    const status = service.status("run-fast-exit");
+    // BUG-035: this waited a fixed 50 ms for the child to exit and then asserted
+    // it had. Under concurrent load it had not, so the suite failed roughly one
+    // run in five, clustered. Waiting for the observed state instead removes the
+    // timing assumption without weakening the assertion: the deadline only
+    // bounds how long a genuine failure takes to report.
+    const status = await waitForState(service, "run-fast-exit", "exited");
     assert.equal(status.state, "exited");
     assert.equal(status.health, "process_exited");
     assert.equal(status.checkpoint.exitCode, 0);
