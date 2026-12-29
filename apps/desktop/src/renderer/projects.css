@@ -1,0 +1,122 @@
+.projects-shell {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-rows: 40px minmax(0, 1fr);
+}
+.projects-shell[data-sidebar-state="collapsed"] {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+.projects-shell .sidebar-item-title,
+.sidebar-peek .sidebar-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.projects-shell .sidebar svg,
+.sidebar-peek svg {
+  flex-shrink: 0;
+}
+.projects-main {
+  overflow: auto;
+  padding: 32px 40px;
+}
+.projects-header {
+  max-width: 1100px;
+  margin: 0 auto 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.projects-section {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.projects-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  gap: 12px;
+}
+.project-empty {
+  min-height: 252px;
+  max-width: 560px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+.project-empty p {
+  max-width: 340px;
+}
+.project-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.project-cards .content-card {
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  text-align: left;
+}
+.project-cards .content-card strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-cards .muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.projects-section-head .field {
+  width: 220px;
+}
+.project-error {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--state-fail);
+}
+.project-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+}
+.project-folder > div {
+  flex: 1;
+}
+.session-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.session-row strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

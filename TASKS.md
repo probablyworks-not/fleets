@@ -130,16 +130,29 @@ Temporary developer tooling (2026-12-28): user-authorized local test bench in `a
 
 ## UI — isolated frontend track (ADR-011, authorized 2026-12-29)
 
-Canonical design handoff: [phases](Docs/design/pods-ui/EXECUTION.md), [design](Docs/design/pods-ui/DESIGN.md), [QA](Docs/design/pods-ui/QA.md). UI-0 through UI-2 are the sole early exception; UI-3 onward requires B4-07 and explicit phase approval. Each phase requires independent QA and user acceptance. Do not change B-task status or assume a fixture passes live execution.
+Canonical design handoff: [phases](Docs/design/pods-ui/EXECUTION.md), [design](Docs/design/pods-ui/DESIGN.md), [QA](Docs/design/pods-ui/QA.md). UI-0 through UI-2 are the sole early exception; UI-3 onward requires B4-07 and explicit phase approval. Each phase requires independent QA and user acceptance. User-directed timing exception: UI-0 and UI-1 will be independently tested together on one combined candidate before UI-2; UI-1 implementation may proceed on fixture-only UI-0 implementation evidence, not UI-0 acceptance. Do not change B-task status or assume a fixture passes live execution.
 | ID | Status | Role | Task / prerequisites | Scope | Acceptance |
 | --- | --- | --- | --- | --- | --- |
 | UI-0 | BLOCKED | Frontend/CTO | Establish design system and transport risk spikes; ADR-011 | apps/desktop, UI receipts | UI-0-01 through 04, independent QA, user decision |
 | UI-0-01 | IMPLEMENTED_UNVERIFIED | Frontend | Design token and icon foundation; ADR-011 | apps/desktop/ | exact token mapping and icon inventory with tests |
 | UI-0-02 | IMPLEMENTED_UNVERIFIED | Frontend/integration | Narrow local read bridge on isolated fixture; ADR-011 | apps/desktop/ | real CLI reads, bounded validated requests, no writes/secret access, regression |
-| UI-0-03 | BLOCKED | Frontend | Audit/install pinned Electron/React/Vite/Tailwind/shadcn Base UI, shell and catalogue; UI-0-01 | apps/desktop/ | verified versions/licenses, lock, sandbox/preload, real running app; registry DNS unreachable |
-| UI-0-04 | TODO | Frontend/QA | 10k-event reconnect and split-pane/diff spikes; UI-0-02/03 | apps/desktop/ | measured event integrity and resizing, ADR review |
-| UI-1 | TODO | Frontend | Home, register, reopen; UI-0 | apps/desktop/ | phase QA and real fixture command tests |
-| UI-2 | TODO | Frontend | Goal routing, Session, approval; UI-1, exposed Conductor | apps/desktop/ | exact revision/digest, stale refusal, no native dispatch |
+| UI-0-03 | IMPLEMENTED_UNVERIFIED | Frontend | Audit/install pinned Electron/React/Vite/Tailwind/shadcn Base UI, shell and catalogue; UI-0-01 | apps/desktop/ | verified versions/licenses, lock, sandbox/preload, real running app; 31/31 native passed on combined candidate; independent QA pending |
+| UI-0-04 | IN_PROGRESS | Frontend/QA | 10k-event reconnect and split-pane/diff spikes; UI-0-02/03 | apps/desktop/ | measured event integrity and resizing, ADR review |
+| UI-1 | IN_PROGRESS | Frontend | Home, register, reopen; UI-0 implementation evidence, combined QA exception | apps/desktop/ | combined UI-0/UI-1 independent QA and real fixture command tests |
+| UI-1-01 | IMPLEMENTED_UNVERIFIED | Frontend | Freeze typed fixture commands and response schemas; host-only folder scope | apps/desktop/ | real CLI, invalid inputs, cross-project denial, no arbitrary IPC or state path |
+| UI-1-02 | IMPLEMENTED_UNVERIFIED | Frontend | Mac shell, sidebar, Home and empty/loading/error states | apps/desktop/ | approved tokens, existing registry, keyboard and responsive layout |
+| UI-1-03 | IMPLEMENTED_UNVERIFIED | Frontend | Native folder picker, register single disposable repo | apps/desktop/ | cancel, invalid/duplicate folder, typed error, real durable fixture identity |
+| UI-1-04 | IMPLEMENTED_UNVERIFIED | Frontend | Project overview and scoped read-only Session list | apps/desktop/ | paginated data, no invented progress, navigation |
+| UI-1-05 | IMPLEMENTED_UNVERIFIED | Frontend | Project/Session search, unavailable and long-content states | apps/desktop/ | bounded scope, no fake records, keyboard, 100 projects |
+| UI-1-06 | IN_PROGRESS | Frontend/QA | Restart and combined UI-0/UI-1 acceptance | apps/desktop/, tests/UI-0.md, tests/UI-1.md | one exact candidate; all in-scope regression and journey checks, independent QA, user approval |
+| UI-2 | IN_PROGRESS | Frontend | User-approved presentation-only start; integration gated on exposed Conductor and combined acceptance | apps/desktop/ | exact revision/digest, stale refusal, no native dispatch |
+| UI-2-01 | IMPLEMENTED_UNVERIFIED | Frontend | Conductor dock and local draft presentation | apps/desktop/ | existing project scope, no send before contract |
+| UI-2-02 | IMPLEMENTED_UNVERIFIED | Frontend | Routing card presentation | apps/desktop/ | unavailable, stale, disabled confirmations; actual routing blocked |
+| UI-2-03 | IMPLEMENTED_UNVERIFIED | Frontend | Open real listed Session and Conversation layout | apps/desktop/ | actual identity, no fabricated transcript |
+| UI-2-04 | IMPLEMENTED_UNVERIFIED | Frontend | Plan stepper and checks definition presentation | apps/desktop/ | unknown vs empty, no invented results |
+| UI-2-05 | IMPLEMENTED_UNVERIFIED | Frontend | Document pane and safe text presentation | apps/desktop/ | no raw HTML or arbitrary file reads; scoped artifact contract pending |
+| UI-2-06 | IMPLEMENTED_UNVERIFIED | Frontend | Revision/digest approval presentation | apps/desktop/ | disabled without backend, stale state, no optimistic approval |
+| UI-2-07 | BLOCKED | Frontend/QA | Backend wiring and combined independent UI-0/1/2 acceptance | apps/desktop/, tests/UI-2.md | approved committed CLI contract, real end-to-end flow, full QA |
 | UI-3 | TODO | Frontend/QA | Workbench, proof, repair, release review; UI-2, B4-07, diff query | apps/desktop/ | fixture fail → repair → current pass and separate review |
 | UI-4 | TODO | Frontend/runtime | Live execution, stop, permissions; UI-3, B2-10, B4-07, event/message contract | apps/desktop/ | real run and reconnect, stop confirmation |
 | UI-5A | TODO | Frontend/memory | Layered memory; UI-4, B5-05/06/07, scoped API | apps/desktop/ | files, learnings, rules, provenance, retrieval inspector, scope isolation |
@@ -149,3 +162,55 @@ Canonical design handoff: [phases](Docs/design/pods-ui/EXECUTION.md), [design](D
 | UI-7 | TODO | Frontend | Analytics; B5-09, UI-6B | apps/desktop/ | observed metrics only, unknown distinct |
 
 UI-0 checkpoint (2026-12-29): [receipt](tests/UI-0.md). UI-0-01/02 implemented unverified; UI-0-03 registry access/install and requested frontend branch blocked; UI-0-04 remains pending. Owner Codex; actual branch main is unborn, not frontend. The explicit branch request failed HEAD.lock with Operation not permitted; no changes were staged or committed. Preserve all files in place until user creates a writable baseline and frontend worktree.
+
+UI-0-03 follow-up (2026-12-29): Codex owns `frontend` at user-created baseline `a26fb48`; clean branch/worktree verified. User registry metadata supplied exact direct pins; isolated desktop manifest and dependency inventory preparation only. Codex DNS still blocked; terminal script-disabled acquisition and audit pending. No backend or shared lock change. UI-0 remains BLOCKED; next evidence [dependency acquisition](apps/desktop/DEPENDENCIES.md).
+
+UI-0-03 follow-up (2026-12-29): user materialized frozen desktop lock with scripts disabled. 273 packages inspected; exact direct pins and 12 provided integrity values match, no Lucide. React/Tailwind and strict host/renderer build pass; narrow fixture host helper regression passes. Electron binary absent; actual native launch, security and component QA, complete registry, fonts and UI-0-04 remain pending. UI-0-03 remains BLOCKED and UI-0-01/02 not independently accepted.
+
+UI-0-03 catalogue refinement (2026-12-29): reusable overlays/forms/navigation/surfaces and static component contract tests added. Desktop strict typecheck/build and 4 component + 4 fixture/host tests pass. Electron binary and dependency advisory report still absent; local browser preview bind denied EPERM. Actual shadcn registry source acquisition, fonts, full variants and native QA remain pending; UI-0-03 BLOCKED, UI-0-04 not started.
+
+UI-0-03 isolation correction: BUG-041 reproduced (ancestor main workspace links mixed backend types); local generated workspace-only links and launcher preflight added. Root typecheck now passes with correct resolution; prior mixed-worktree fixture evidence is superseded. No backend changes or gate progression.
+
+UI-0-03 native checkpoint (2026-12-29): user-installed Electron 45.8.2 and zero-advisory audit report observed. Strict typecheck/build pass; native Electron SIGABRT in Codex, including standalone version invocation. App-owned native smoke command added; no report produced here. Native Mac-terminal smoke and independent QA pending, along with registry/fonts/remaining variants. UI-0-03 stays BLOCKED; no phase advance.
+
+UI-0-03 BUG-042: user-terminal native smoke reached 30-second cap without report. Source-level Electron ESM startup deadlock candidate corrected and regression proven old fail/new pass. Desktop build/typecheck and 12/12 focused tests pass. Actual Mac native rerun pending; UI-0-03 BLOCKED.
+
+UI-0-03 native smoke success: BUG-042 native timeout no longer reproduces; local report and screenshot hash verified, seven checks passed. BUG-043 visual utility collision corrected with regression, current candidate 13/13 tests pass and native sizing retest pending. UI-0-03 remains BLOCKED for registry/fonts/completeness and independent QA.
+
+UI-0-03 component checkpoint: native BUG-043 recheck passed 8/8, screenshot verified. Added panel tabs and checkbox list plus selected keyboard smoke checks. Strict build/typecheck and 15/15 local tests pass; native keyboard rerun, registry/font acquisition, remaining states and independent QA pending. No phase advance.
+
+UI-0-03 BUG-044: prior native run passed 9/13; four keyboard checks failed. Updated test input driver and diagnostics without weakening checks; 16/16 local tests pass, native rerun pending. Data-only font/shadcn acquisition script prepared because Codex DNS is still blocked. Registry/fonts and independent QA pending; no phase advance.
+
+UI-0-03 source adoption: user native 13/13 passed (BUG-044 no longer reproduced). All 26 downloaded sources verified; 20 WOFF2 files and licenses bundled, seven shadcn registry adapters integrated with existing Graphite styles. 18/18 local tests pass; actual font load and updated native QA pending. Remaining registry, resize dependency review and independent QA block phase acceptance.
+
+UI-0-03: user native font/keyboard smoke 14/14 pass, digest verified. Additional 12 registry adapters aligned with source and new current keyboard checks prepared; 18/18 local tests pass. Exact resizable dependency proposed in desktop manifest; lock deliberately pending user-terminal resolution and strict additive check, then script-disabled materialization/audit. Current native 19 checks and independent QA pending. No phase advance.
+
+UI-0-03: user native 19/19 passed, screenshot and new additive desktop lock digest verified. Resize dependency audit reports zero advisories; reviewed license/lifecycle, integrated reusable Group/Panel/Separator with bounded window-session layout, collapse/restore and Graphite styles. Desktop 19/19 local tests, strict typecheck/build pass. Current native 23-check rerun pending; full sidebar/peek, pointer, VoiceOver, screenshot review and independent QA remain outstanding. UI-0-04 not started.
+
+UI-0-03 BUG-045: native report 21/23, keyboard resize and persistence passed, collapse/restore not exercised due to overwritten selector. Fixed scoped toggle hook, static regression fails before/passes after, 19/19 local tests/build/typecheck pass. Native rerun required; UI-0-03 BLOCKED, no UI-0-04 advance.
+
+UI-0-03: BUG-045 native resize 4/4 pass, full report 22/23 due to intermittent select handoff BUG-046. Added controlled expanded/collapsed sidebar and Base UI peek, source-adapted 21/21 desktop registry definitions represented (not full upstream/mobile API), four native sidebar checks and select focus diagnostics. Desktop 20/20 tests, typecheck/build pass. Current 27 native checks, visual/pointer/accessibility and independent QA pending; no UI-0-04 advance.
+
+UI-0-03: no newer native report, remains BLOCKED. Added desktop build fingerprint/stability assertion and three actual pointer resize assertions; current 31-check native test pending. 21/21 focused local tests/typecheck/build passed. Added manual QA checklist and UI-0-04 preflight plan to receipt; no spike implementation or phase advance.
+
+UI-0-03: Mac native 31/31 passed, verified exact catalogue-only build and screenshot hashes. BUG-046 not reproduced. With UI-0-02/03 implementation evidence available, UI-0-04 begins isolated risk-spike authoring within same UI-0 phase. First event spike baseline has deterministic 10k stop/replay/resume/gap tests, fixed-height virtualization, separate no-preload renderer, native benchmark pending; second diff spike and independent phase QA outstanding. UI-0-03 is IMPLEMENTED_UNVERIFIED, combined-build recheck required; no phase approval.
+
+UI-0-04: implemented isolated diff/workbench baseline as second spike (40 hunks, fold/restore, 340–760 px resizing, D-5 adaptive file column). 27/27 local tests/build/typecheck passed; current 31+14+16 native suite prepared, no new event evidence yet. Comparative library review and independent QA outstanding. No phase advance.
+
+UI-0-04: combined user-terminal native suite passed 61/61 (catalogue 31, events 14, diff 16) on exact build `363a346b511236106659673c5818520d91bcd6b5530d63db8ca1905b46e0be61`. Both synthetic baselines measured; UI-0-04 remains IN_PROGRESS pending comparative library/license decision and ADR review. Independent QA and user phase acceptance remain required; UI-1 not started. See [receipt](tests/UI-0.md).
+
+UI-0 exit preparation: user requested finish and start UI-1. Recorded proposed D-0–D-10 disposition, exact design handoff manifest, optional library deferral recommendation and UI-1 command-gap ownership/implementation order in [UI-0 receipt](tests/UI-0.md). No independent acceptance yet; UI-1 remains TODO until review and phase approval. No backend task change.
+
+UI-0/UI-1 combined checkpoint (2026-12-29): user directed testing together. UI-1 implementation authorized on existing UI-0 evidence without claiming UI-0 accepted; UI-0 status unchanged. Six UI-1 tasks above; incremental author tests remain required, one combined independent native/visual/accessibility/security review and user decision before UI-2. Outstanding UI-0 library decision remains in combined review; no new library needed for UI-1. See ADR-011 timing addendum and [combined QA plan](tests/UI-1.md).
+
+UI-1 first slice (2026-12-29): separate Home renderer and fixed project IPC with host-issued selection token, three disposable Git roots, real fixture project registration and paged Session reads, Home/Session list/loading/error/empty/search states. Local 28/28 checks, strict typecheck/build pass; native picker and UI interaction unverified. UI-1-01 IMPLEMENTED_UNVERIFIED, UI-1-02–05 IN_PROGRESS, restart/100-project and combined QA pending; no UI-0 acceptance or backend change.
+
+UI-1 second checkpoint (2026-12-29): reused collapse/peek sidebar, native menu, bounded Finder drop and token discard; tested 100 actual disposable projects and 51 long-name Sessions (50+1 paging). 28/28 local checks plus scale 1/1, strict typecheck/build and direct root lint/typecheck pass. Two-launch native smoke and combined `test:ui01` prepared, not yet executed on Mac. UI-1-01–05 IMPLEMENTED_UNVERIFIED within bounded fixture scope; UI-1-06 IN_PROGRESS; unresolved design/contract gaps and manual independent QA retained.
+
+UI-0/UI-1 combined native evidence (2026-12-29): all 84/84 checks passed on exact build `aea4336839aca9e4c39554c3bfb0b3f6ae02789e72e3a3210a06802110c64a13`; screenshots verified, same project and Session restored. UI-1-06 remains IN_PROGRESS pending independent manual QA/decision; UI-0 remains BLOCKED and UI-2 TODO. [Combined receipt](tests/UI-1.md).
+
+UI-0/UI-1 independent review (2026-12-29): prior 84/84 evidence independently verified; review did not accept phase due three UI-1 findings and manual/gap checks. BUG-047–049 fixed locally, 33/33 tests and build/typecheck/lint pass; new build `98e080b109918b76702d2c7e2de7465852e3a8e6a0aba7be226e8e504f88fb67` awaits combined native recheck. UI-2 remains gated, additionally needs a non-dispatch Conductor command from backend owner. No B-task status change.
+
+UI-0/UI-1 repaired candidate (2026-12-29): all 85/85 native assertions pass; independent reviewer confirms build `98e080b109918b76702d2c7e2de7465852e3a8e6a0aba7be226e8e504f88fb67`/53, five reports, six screenshot digests and focused 5/5 repair regression. Independent manual/visual/accessibility QA and D/library decisions remain open; UI-1-06 IN_PROGRESS, UI-0 status unchanged. UI-2 BLOCKED pending both phase acceptance and backend owner contract; see [UI-2 preflight](tests/UI-2.md). No backend task changes.
+
+UI-2 presentation checkpoint (2026-12-29): user approved revised sequencing, see ADR-011 second timing addendum. UI-2-01–06 implemented unverified in bounded presentation scope, UI-2-07 BLOCKED. 39/39 local tests, strict desktop build/typecheck, direct root lint/typecheck pass; final desktop fingerprint `2ef20a00c91f5a9596d93a08fb5244606f33c282bd197ea0c18d8b166323db53`/53. Native combined harness now 97 assertions (prior 85 + 12 UI-2 presentation checks), not yet run on current build; previous native reports remain historical. Real Conductor, plan, acceptance, artifact and message integration not claimed. No backend, lock or Git metadata changes.

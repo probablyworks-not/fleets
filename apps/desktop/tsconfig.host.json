@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "strict": true,
+    "rootDir": "src/host",
+    "outDir": "dist/host",
+    "types": ["node"]
+  },
+  "include": ["src/host/**/*.mts", "src/host/**/*.cts"]
+}

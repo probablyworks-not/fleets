@@ -1,0 +1,47 @@
+{
+  "name": "@flock/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": "24.4.1",
+    "pnpm": "10.14.0"
+  },
+  "scripts": {
+    "test:foundation": "node --test tests/foundation.test.ts tests/host.test.ts tests/fixture-links.test.mjs tests/event-spike.test.ts tests/diff-spike.test.ts tests/projects-fixture.test.ts tests/projects-interactions.test.ts",
+    "deps:inventory": "node scripts/dependency-inventory.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.host.json",
+    "build": "tsc -p tsconfig.host.json && vite build",
+    "start": "node scripts/launch.mjs",
+    "test:components": "vite build --ssr tests/component-contract.tsx --outDir dist/component-test --emptyOutDir && node --test dist/component-test/component-contract.js",
+    "fixture:links": "node scripts/fixture-links.mjs",
+    "test": "pnpm run fixture:links && pnpm run test:foundation && pnpm run test:components",
+    "test:native": "pnpm run build && node scripts/launch.mjs --smoke",
+    "test:spike-events": "pnpm run build && node scripts/launch.mjs --events-spike",
+    "test:spike-diff": "pnpm run build && node scripts/launch.mjs --diff-spike",
+    "test:ui0": "pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike",
+    "test:ui01": "pnpm test && pnpm run typecheck && pnpm run test:scale && pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike && node scripts/launch.mjs --projects-smoke",
+    "test:scale": "pnpm run fixture:links && node --test tests/projects-scale.test.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-resizable-panels": "4.28.2",
+    "sonner": "2.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.3.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.2",
+    "shadcn": "4.24.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  },
+  "main": "dist/host/main.mjs"
+}

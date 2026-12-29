@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
@@ -225,5 +226,48 @@ test("Graphite theme matches exact handoff declarations and icon sources agree",
     assert.equal(podsIconPath(name), path);
     assert.ok(svg.includes('id="' + name + '"'), name);
     assert.ok(svg.includes('d="' + path + '"'), name);
+  }
+});
+
+test("bundled font assets match pinned source digests and local CSS", () => {
+  const root = new URL("../", import.meta.url);
+  const manifest = JSON.parse(
+    readFileSync(new URL("src/theme/source-manifest.json", root), "utf8"),
+  ) as {
+    fonts: {
+      package: string;
+      version: string;
+      license: string;
+      files: { file: string; sha256: string }[];
+    }[];
+  };
+  assert.deepEqual(
+    manifest.fonts.map((f) => [f.package, f.version, f.license]),
+    [
+      ["@fontsource-variable/host-grotesk", "6.0.0", "OFL-1.1"],
+      ["@fontsource-variable/geist-mono", "6.0.1", "OFL-1.1"],
+    ],
+  );
+  assert.equal(manifest.fonts.flatMap((f) => f.files).length, 20);
+  for (const font of manifest.fonts) {
+    const slug = font.package.split("/")[1];
+    const css = readFileSync(
+      new URL(`src/theme/fonts/${slug}/font.css`, root),
+      "utf8",
+    );
+    assert.doesNotMatch(css, /https?:|@import/);
+    assert.match(
+      readFileSync(new URL(`public/licenses/${slug}-OFL.txt`, root), "utf8"),
+      /SIL Open Font License/,
+    );
+    for (const item of font.files) {
+      const file = readFileSync(new URL(item.file, root));
+      assert.equal(file.subarray(0, 4).toString(), "wOF2");
+      assert.equal(
+        createHash("sha256").update(file).digest("hex"),
+        item.sha256,
+      );
+      assert.ok(css.includes(item.file.split("/").at(-1)!));
+    }
   }
 });

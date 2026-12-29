@@ -274,3 +274,61 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 
 - ADR-011 records user-approved UI-0–UI-2 fixture-only exception and updated phases, including separate memory, daily coordination, preview, registry and analytics phases. Backend gates unchanged.
 - Isolated `apps/desktop` adds Graphite tokens and typed custom icon lookup from the handoff plus bounded, allowlisted read-only fixture CLI bridge with independent test entry. No product screen, Electron installation or live dispatch. UI-0-01/02 implemented unverified; dependency acquisition and requested frontend branch blocked. See [UI-0 receipt](tests/UI-0.md).
+
+### UI-0-03 — dependency acquisition preparation (2026-12-29)
+
+- On the isolated frontend worktree, added exact proposed desktop dependency pins and metadata-only inventory tooling. User terminal registry works; Codex DNS does not. No packages executed or verified; no shared workspace changes.
+
+- UI-0-03: script-disabled desktop lock materialized; built a sandbox-configured Electron shell, fixture-only launcher/preload and Graphite Base UI component playground. Native binary and actual launch/QA pending. BUG-040 local host temp-root mismatch corrected with regression.
+
+- UI-0-03 catalogue refinement: reusable form/overlay/navigation/surface components; segmented controls, radio menu, dialog states, reference preview, selectable card, table, scroll area, and undo toast examples; static component accessibility checks. No new dependencies. Native launch/QA not yet verified.
+
+- UI-0-03 BUG-041: fixed nested-worktree dependency resolution by preparing and checking only local ignored workspace links; reject foreign aliases. Prior mixed-candidate test results invalidated.
+
+- UI-0-03 native checkpoint: installed binary observed and app-owned fixture-only native smoke command added, with local screenshot/report and signal diagnostics. Build passes; Codex native launch aborts before evidence. No QA acceptance or phase advance.
+
+- UI-0-03 BUG-042: avoid entry-level awaiting Electron readiness; add opt-in startup diagnostics and regression. Native user-terminal result remains unverified.
+
+- UI-0-03: user Mac native smoke passed after BUG-042; inspected screenshot and corrected Tailwind size/outline class collision (BUG-043). Added regression and native sizing check; current candidate awaits recheck.
+
+- UI-0-03: verified native BUG-043 correction; added reusable closable panel tabs, checkbox list, named controls and targeted app-owned native keyboard checks. Current native run pending.
+
+- UI-0-03: BUG-044 recorded four native keyboard failures; isolated key dispatch and added focus snapshots. Prepared data-only font and shadcn source acquisition command. Native rerun and download review pending.
+
+- UI-0-03: native keyboard smoke passed 13/13. Verified source acquisition, bundled Host Grotesk and Geist Mono plus notices, adopted seven reviewed registry adapters without new npm dependencies, added font digest and registry regression checks. Current native font smoke pending.
+
+- UI-0-03: verified native 14/14 including bundled fonts, aligned remaining existing registry wrappers and added targeted menu/select/dialog focus checks. Proposed exact resize dependency and strict additive lock verification; lock/install/audit and current native retest pending.
+
+- UI-0-03: verified 19/19 native checks and additive desktop resize lock/audit; added reusable Graphite split panels, session-local layout persistence, collapse/restore and four native resize assertions. Current 23-check native rerun pending.
+
+- UI-0-03 BUG-045: previous native 21/23, resize and storage passed. Corrected collapse/restore smoke targeting overwritten button slot; added static regression and stage diagnostics. Next native rerun pending.
+
+- UI-0-03: native resize four checks passed; intermittent select handoff recorded as BUG-046 with bounded focus observations. Added controlled collapsible sidebar and Base UI transient peek, static regression and four native assertions. Current 27-check native rerun pending.
+
+- UI-0-03: pin desktop build digest in native smoke, add pointer resize drag/collapse/restore and fingerprint regression; 31 native checks pending, manual review and spike preflight documented.
+
+- UI-0-03: verified 31/31 native catalogue-only checks and pinned evidence; BUG-046 not reproduced. UI-0-04: isolated synthetic 10k event baseline, replay/gap tests, fixed-height windowing, no-preload native benchmark; combined candidate recheck and native timings pending.
+
+- UI-0-04: synthetic unified diff and resizable workbench baseline, D-5 file column threshold, native two-window drag/scroll/fold measurement harness and combined UI-0 command. No new dependency or backend change; native results pending.
+
+- UI-0: recorded combined Mac native implementation evidence (61/61), verified build and screenshot digests and measured both synthetic risk baselines. Comparative library/ADR review and independent phase acceptance remain outstanding. No source or dependency change.
+
+- UI-0 exit preparation: recorded proposed design decisions and UI-1 contract gaps/owner mapping in the existing receipt; implementation and independent gate unchanged.
+
+- UI-0/UI-1: combined QA timing and six UI-1 tasks recorded per user direction; retain individual evidence and independent acceptance gate before UI-2. Planning only.
+
+- UI-1-01–05 first slice: isolated projects Home and fixed fixture IPC, native folder selection token, real disposable repository registration, project cards and paged read-only Session list, local search/typed states; focused real CLI regression. Combined native QA not run. No backend or dependency change.
+
+- UI-1: shared sidebar collapse/peek, native menu actions, bounded Finder-drop selection and discarded token refusal; actual CLI scale test and two-launch fixture smoke harness. Combined UI-0/UI-1 check prepared, native/independent acceptance pending.
+
+- UI-0/UI-1: recorded successful Mac combined native implementation smoke (84/84), pinned exact build and screenshot digests, confirmed fixture project and Session identity on restart. Independent/manual QA and phase acceptance pending.
+
+- UI-1 independent review repair: serialized latest project reads, guarded Cmd+Return registration and specific file-drop guidance (BUG-047–049), five new regressions and native shortcut assertion; new native evidence and manual acceptance pending.
+
+### Frontend integration checkpoint (2026-12-29)
+
+- Recorded exact repaired UI-0/UI-1 native 85/85 and independent evidence/regression review; manual QA and phase acceptance outstanding. Added UI-2 contract handoff and phased integration strategy. No source, dependency, backend or Git changes.
+
+### UI-2 presentation implementation (2026-12-29)
+
+- User-approved timing exception: added Conductor workspace, local scoped drafts, routing card, actual listed Session navigation, Conversation/Checks, plan stepper, approval and document pane. Backend-dependent actions disabled, unknown data explicit, no new IPC/dependencies/backend writes. 39/39 local tests; added 12 native presentation assertions for next combined run.

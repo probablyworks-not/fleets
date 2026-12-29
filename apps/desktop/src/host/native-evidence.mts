@@ -1,0 +1,41 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+
+// Only known desktop build outputs and launch/config files. Never traverse
+// the repo, node_modules, fixture database, user profile or arbitrary paths.
+export function fingerprintDesktopBuild(desktop: string) {
+  const root = realpathSync(desktop);
+  const files: { path: string; sha256: string }[] = [];
+  function visit(relative: string) {
+    const path = join(root, relative);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink() || realpathSync(path) !== path)
+      throw new Error("Aliased desktop evidence input");
+    if (stat.isDirectory()) {
+      for (const entry of readdirSync(path).sort())
+        visit(`${relative}/${entry}`);
+    } else if (stat.isFile()) {
+      files.push({
+        path: relative,
+        sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
+      });
+    } else {
+      throw new Error("Unsupported desktop evidence input");
+    }
+  }
+  for (const relative of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "scripts/launch.mjs",
+    "scripts/fixture-links.mjs",
+    "scripts/fixture-read.ts",
+    "dist/host",
+    "dist/renderer",
+  ])
+    visit(relative);
+  return {
+    sha256: createHash("sha256").update(JSON.stringify(files)).digest("hex"),
+    fileCount: files.length,
+  };
+}
