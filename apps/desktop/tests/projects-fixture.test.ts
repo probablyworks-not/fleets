@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -157,4 +158,134 @@ test("UI-1 selects only owned disposable repos, registers once and reads actual 
   run(state, "project.register", { root: outside });
   assert.equal((await restarted.list()).ok, false);
   assert.equal((await restarted.sessions(registered.result.id)).ok, false);
+});
+
+test("UI-2 real scoped proposal, cancel, creation and replay through the fixture bridge", async (t) => {
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "pods-ui-fixture-")));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const repos = join(state, "repositories");
+  mkdirSync(repos);
+  const captions = join(repos, "Captions"),
+    upstarts = join(repos, "Upstarts");
+  git(captions);
+  git(upstarts);
+  run(state, "init");
+  const host = createProjectsFixture(state, node, cli, cwd);
+  async function register(root: string) {
+    const chosen = await host.choose(async () => root);
+    assert.ok(chosen.ok && chosen.result);
+    const registered = await host.register(chosen.result.token);
+    assert.ok(registered.ok);
+    return registered.result.id;
+  }
+  const project = await register(captions),
+    other = await register(upstarts);
+  const key = randomUUID(),
+    intent = "Implement orchard telemetry";
+  assert.equal((await host.propose(project, "", key)).ok, false);
+  assert.equal((await host.propose(project, "x".repeat(2001), key)).ok, false);
+  const result = await host.propose(project, intent, key);
+  assert.ok(result.ok);
+  const p = result.result;
+  assert.equal(p.recommendation, "create");
+  assert.equal(p.confirmable, true);
+  assert.deepEqual(await host.sessions(project), { ok: true, result: [] });
+  const retry = await host.propose(project, intent, key);
+  assert.ok(retry.ok);
+  assert.equal(retry.result.proposalId, p.proposalId);
+  assert.equal((await host.getProposal(other, p.proposalId)).ok, false);
+  const fetched = await host.getProposal(project, p.proposalId);
+  assert.ok(fetched.ok);
+  assert.equal(fetched.result.digest, p.digest);
+  const wrong = await host.decideProposal(
+    project,
+    p.proposalId,
+    "0".repeat(64),
+    "confirm",
+    randomUUID(),
+  );
+  assert.ok(!wrong.ok);
+  assert.equal(wrong.error.code, "digest_mismatch");
+  assert.equal(
+    (
+      await host.decideProposal(
+        other,
+        p.proposalId,
+        p.digest,
+        "confirm",
+        randomUUID(),
+      )
+    ).ok,
+    false,
+  );
+  assert.deepEqual(await host.sessions(project), { ok: true, result: [] });
+  const confirmationKey = randomUUID();
+  const confirmed = await host.decideProposal(
+    project,
+    p.proposalId,
+    p.digest,
+    "confirm",
+    confirmationKey,
+  );
+  assert.ok(confirmed.ok && confirmed.result.session && confirmed.result.goal);
+  assert.equal(confirmed.result.dispatched, false);
+  assert.equal(confirmed.result.goal.intent, intent);
+  const session = confirmed.result.session;
+  const replay = await host.decideProposal(
+    project,
+    p.proposalId,
+    p.digest,
+    "confirm",
+    confirmationKey,
+  );
+  assert.ok(replay.ok);
+  assert.equal(replay.result.replayed, true);
+  assert.equal(replay.result.session?.id, session.id);
+  const sessions = await host.sessions(project);
+  assert.ok(sessions.ok);
+  assert.equal(sessions.result.length, 1);
+  assert.equal(
+    run(state, "goal.list", { projectId: project, seshId: session.id })[0]
+      .intent,
+    intent,
+  );
+  const goals = await host.goals(project, session.id);
+  assert.ok(goals.ok);
+  assert.equal(goals.result[0].intent, intent);
+  assert.equal((await host.goals(other, session.id)).ok, false);
+  const attach = await host.propose(project, intent, randomUUID());
+  assert.ok(attach.ok);
+  assert.equal(attach.result.recommendation, "attach");
+  assert.equal(attach.result.targetSeshId, session.id);
+  const attached = await host.decideProposal(
+    project,
+    attach.result.proposalId,
+    attach.result.digest,
+    "confirm",
+    randomUUID(),
+  );
+  assert.ok(attached.ok);
+  assert.equal(attached.result.session?.id, session.id);
+  assert.equal(attached.result.action, "attach");
+  const cancel = await host.propose(
+    project,
+    "Build unrelated pineapple import",
+    randomUUID(),
+  );
+  assert.ok(cancel.ok);
+  const canceled = await host.decideProposal(
+    project,
+    cancel.result.proposalId,
+    cancel.result.digest,
+    "cancel",
+    randomUUID(),
+  );
+  assert.ok(canceled.ok);
+  assert.equal(canceled.result.session, null);
+  const final = await host.sessions(project);
+  assert.ok(final.ok);
+  assert.equal(final.result.length, 1);
+  const untouched = await host.sessions(other);
+  assert.ok(untouched.ok);
+  assert.equal(untouched.result.length, 0);
 });

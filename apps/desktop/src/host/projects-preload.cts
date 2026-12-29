@@ -29,6 +29,27 @@ contextBridge.exposeInMainWorld(
     },
     register: (token: string) =>
       ipcRenderer.invoke("pods:projects-register", token),
+    goals: (projectId: string, sessionId: string) =>
+      ipcRenderer.invoke("pods:session-goals", projectId, sessionId),
+    propose: (projectId: string, intent: string, key: string) =>
+      ipcRenderer.invoke("pods:conductor-propose", projectId, intent, key),
+    getProposal: (projectId: string, proposalId: string) =>
+      ipcRenderer.invoke("pods:conductor-get", projectId, proposalId),
+    decideProposal: (
+      projectId: string,
+      proposalId: string,
+      digest: string,
+      decision: "confirm" | "cancel",
+      key: string,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:conductor-decide",
+        projectId,
+        proposalId,
+        digest,
+        decision,
+        key,
+      ),
     sessions: (projectId: string, afterId?: string) =>
       ipcRenderer.invoke("pods:projects-sessions", projectId, afterId),
   }),

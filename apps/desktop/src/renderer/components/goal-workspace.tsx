@@ -3,7 +3,13 @@ import { RegistryTextarea } from "./ui/registry";
 import { Button, Icon, IconButton } from "./primitives";
 import { TabSet } from "./navigation";
 import { EmptyState } from "./surfaces";
-import type { ProjectView, SessionView } from "../../host/projects-fixture.mts";
+import type {
+  ProjectView,
+  SessionView,
+  ProposalView,
+  ConfirmationView,
+  GoalView,
+} from "../../host/projects-fixture.mts";
 
 // Presentation models only. They are not backend command schemas or authorization.
 export type RoutingPresentation = {
@@ -35,10 +41,16 @@ export function GoalComposer({
   value,
   onChange,
   context,
+  onSend,
+  pending = false,
+  locked = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   context: "Conductor" | "Session";
+  onSend?: () => void;
+  pending?: boolean;
+  locked?: boolean;
 }) {
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -47,7 +59,9 @@ export function GoalComposer({
   }, [context]);
   const reason =
     context === "Conductor"
-      ? "Conductor routing is not connected. Your draft stays in this window."
+      ? onSend
+        ? "Review the proposal before confirming. No agent will run."
+        : "Conductor routing is not connected. Your draft stays in this window."
       : "Session messaging is not available in this phase. Your draft stays in this window.";
   return (
     <div className="goal-composer">
@@ -60,6 +74,23 @@ export function GoalComposer({
         className="goal-textarea"
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.nativeEvent.isComposing &&
+            onSend &&
+            !locked &&
+            !pending &&
+            value.trim()
+          ) {
+            event.preventDefault();
+            onSend();
+          }
+        }}
         placeholder={
           context === "Conductor"
             ? "What do you want to get done?"
@@ -67,6 +98,8 @@ export function GoalComposer({
         }
         aria-describedby={`${id}-reason`}
         rows={3}
+        maxLength={context === "Conductor" ? 2000 : undefined}
+        readOnly={locked || pending}
       />
       <div className="goal-composer-actions">
         <span className="muted" id={`${id}-reason`}>
@@ -74,7 +107,9 @@ export function GoalComposer({
         </span>
         <Button
           variant="default"
-          disabled
+          disabled={!onSend || locked || !value.trim()}
+          loading={pending}
+          onClick={onSend}
           aria-label={context === "Conductor" ? "Send goal" : "Send message"}
           aria-describedby={`${id}-reason`}
         >
@@ -143,16 +178,226 @@ export function RoutingCard({ proposal }: { proposal?: RoutingPresentation }) {
   );
 }
 
+export type ConductorFlow = {
+  proposal?: ProposalView;
+  receipt?: ConfirmationView;
+  pending?: boolean;
+  error?: { code: string; message: string };
+  requestKey?: string;
+  requestIntent?: string;
+  decisionAttempt?: { key: string; decision: "confirm" | "cancel" };
+};
+type ConductorActions = {
+  propose: () => void;
+  refresh: () => void;
+  decide: (decision: "confirm" | "cancel") => void;
+  reset: () => void;
+  openSession: (session: SessionView) => void;
+};
+function ConnectedRoutingCard({
+  flow,
+  actions,
+}: {
+  flow: ConductorFlow;
+  actions: ConductorActions;
+}) {
+  const p = flow.proposal,
+    receipt = flow.receipt;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!p || receipt) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [p, receipt]);
+  const expired = !!p && Date.parse(p.expiresAt) <= now;
+  const definitiveStale = [
+    "expired",
+    "stale_revision",
+    "digest_mismatch",
+    "already_decided",
+  ].includes(flow.error?.code ?? "");
+  const uncertain =
+    flow.error?.code === "backend_unavailable" && !!flow.decisionAttempt;
+  const pending = !!flow.pending;
+  const canConfirm =
+    !!p &&
+    !pending &&
+    !receipt &&
+    !definitiveStale &&
+    (uncertain
+      ? flow.decisionAttempt?.decision === "confirm"
+      : p.confirmable && !expired);
+  const canCancel =
+    !!p &&
+    !pending &&
+    !receipt &&
+    !definitiveStale &&
+    (uncertain
+      ? flow.decisionAttempt?.decision === "cancel"
+      : p.state === "open" && !expired);
+  return (
+    <section className="goal-card routing-card" aria-label="Routing proposal">
+      <div className="goal-card-heading">
+        <h2>
+          <Icon name="route" /> Routing proposal
+        </h2>
+        <span className="muted">
+          {receipt
+            ? receipt.decision === "cancel"
+              ? "Canceled"
+              : "Confirmed"
+            : p
+              ? p.recommendation === "attach"
+                ? "Existing Session"
+                : p.recommendation === "create"
+                  ? "New Session"
+                  : "Needs decision"
+              : "Ready"}
+        </span>
+      </div>
+      <div className="goal-card-body">
+        {receipt ? (
+          <>
+            {receipt.session && receipt.goal ? (
+              <>
+                <p role="status">
+                  Goal recorded in {receipt.session.title}. No agent dispatched.
+                </p>
+                <p>{receipt.goal.intent}</p>
+                <p className="muted">
+                  Goal {receipt.goal.goalId} · Revision {receipt.goal.revision}
+                </p>
+                <Button onClick={() => actions.openSession(receipt.session!)}>
+                  Open Session
+                </Button>
+              </>
+            ) : (
+              <p role="status">
+                Proposal canceled. No Session or goal was created.
+              </p>
+            )}
+            <Button onClick={actions.reset}>Draft another goal</Button>
+          </>
+        ) : p ? (
+          <>
+            <p>{p.reason}</p>
+            <div className="routing-facts">
+              <div>
+                <span>Goal to record</span>
+                <p>{p.intent}</p>
+              </div>
+              <div>
+                <span>Target</span>
+                <p>
+                  {p.recommendation === "attach"
+                    ? (p.candidates.find((c) => c.seshId === p.targetSeshId)
+                        ?.title ?? p.targetSeshId)
+                    : p.recommendation === "create"
+                      ? p.title
+                      : "Ambiguous"}
+                </p>
+                {p.targetSeshVersion !== null && (
+                  <p className="muted">Session version {p.targetSeshVersion}</p>
+                )}
+              </div>
+            </div>
+            {!!p.candidates.length && (
+              <details>
+                <summary>Compared Sessions ({p.candidates.length})</summary>
+                <ul>
+                  {p.candidates.map((c) => (
+                    <li key={c.seshId}>
+                      {c.title} — {c.score.toFixed(3)} ({c.comparedOn})
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <div>
+              <strong>Assumptions and risks</strong>
+              <ul>
+                {[...p.assumptions, ...p.risks].map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+            <p className="muted">
+              Proposal digest <code>{p.digest}</code>
+            </p>
+            <p className="muted">
+              {expired
+                ? "Proposal expired."
+                : (p.blockedReason ??
+                  "Nothing is scheduled. Review the exact goal before confirming.")}
+            </p>
+            <div className="goal-card-actions">
+              <Button
+                variant="default"
+                disabled={!canConfirm}
+                onClick={() => actions.decide("confirm")}
+              >
+                {uncertain && flow.decisionAttempt?.decision === "confirm"
+                  ? "Retry confirmation"
+                  : p.recommendation === "attach"
+                    ? "Add to Session"
+                    : "Create Session"}
+              </Button>
+              <Button
+                disabled={!canCancel}
+                onClick={() => actions.decide("cancel")}
+              >
+                {uncertain && flow.decisionAttempt?.decision === "cancel"
+                  ? "Retry cancel"
+                  : "Cancel proposal"}
+              </Button>
+              {!flow.decisionAttempt && (
+                <Button disabled={pending} onClick={actions.refresh}>
+                  Refresh proposal
+                </Button>
+              )}
+              {!uncertain &&
+                (definitiveStale || expired || p.state !== "open") && (
+                  <Button disabled={pending} onClick={actions.reset}>
+                    Revise goal
+                  </Button>
+                )}
+            </div>
+          </>
+        ) : (
+          <p className="muted">
+            Describe the outcome, then send the goal to review the routing
+            proposal.
+          </p>
+        )}
+        {flow.error && (
+          <p role="alert" className="field-error">
+            {flow.error.message} ({flow.error.code})
+          </p>
+        )}
+        {pending && (
+          <p role="status" className="muted">
+            Reading backend response…
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
 export function ConductorWorkspace({
   project,
   draft,
   onDraftChange,
   onClose,
+  flow,
+  actions,
 }: {
   project: ProjectView;
   draft: string;
   onDraftChange: (value: string) => void;
   onClose: () => void;
+  flow?: ConductorFlow;
+  actions?: ConductorActions;
 }) {
   return (
     <section className="conductor-workspace" aria-label="Conductor">
@@ -164,12 +409,16 @@ export function ConductorWorkspace({
           <div>
             <h2>Conductor</h2>
             <p className="muted">
-              Draft a goal for {project.name}. Routing will check for an
-              existing Session before anything is created.
+              Draft a goal for {project.name}. Routing checks for an existing
+              Session before anything is created.
             </p>
           </div>
         </div>
-        <RoutingCard />
+        {flow && actions ? (
+          <ConnectedRoutingCard flow={flow} actions={actions} />
+        ) : (
+          <RoutingCard />
+        )}
       </div>
       <aside className="conductor-dock" aria-label="Chat with the Conductor">
         <header className="goal-pane-header">
@@ -179,12 +428,15 @@ export function ConductorWorkspace({
         </header>
         <div className="conductor-dock-body">
           <div className="goal-unavailable" role="status">
-            <Icon name="circleAlert" />
+            <Icon name={actions ? "shield" : "circleAlert"} />
             <div>
-              <strong>Conductor unavailable</strong>
+              <strong>
+                {actions ? "Fixture routing only" : "Conductor unavailable"}
+              </strong>
               <p className="muted">
-                The backend proposal and confirmation commands are not
-                connected.
+                {actions
+                  ? "Lexical routing through the local backend. No provider or scheduler dispatch."
+                  : "The backend proposal and confirmation commands are not connected."}
               </p>
             </div>
           </div>
@@ -192,6 +444,9 @@ export function ConductorWorkspace({
             value={draft}
             onChange={onDraftChange}
             context="Conductor"
+            onSend={actions?.propose}
+            pending={flow?.pending}
+            locked={!!flow?.proposal}
           />
         </div>
       </aside>
@@ -360,10 +615,18 @@ export function SessionWorkspace({
   session,
   draft,
   onDraftChange,
+  goals,
+  goalsLoading = false,
+  goalsError,
+  retryGoals,
 }: {
   session: SessionView;
   draft: string;
   onDraftChange: (value: string) => void;
+  goals?: readonly GoalView[];
+  goalsLoading?: boolean;
+  goalsError?: string;
+  retryGoals?: () => void;
 }) {
   const [documents, setDocuments] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -405,6 +668,48 @@ export function SessionWorkspace({
                     <p className="muted">
                       Conversation history is unavailable for this Session.
                     </p>
+                    <section className="goal-card" aria-label="Session goals">
+                      <div className="goal-card-heading">
+                        <h2>
+                          <Icon name="flag" /> Goals
+                        </h2>
+                        <span className="muted">
+                          {goals ? goals.length : ""}
+                        </span>
+                      </div>
+                      <div className="goal-card-body">
+                        {goalsLoading ? (
+                          <p role="status" className="muted">
+                            Loading goals…
+                          </p>
+                        ) : goalsError ? (
+                          <>
+                            <p role="alert" className="field-error">
+                              {goalsError}
+                            </p>
+                            {retryGoals && (
+                              <Button onClick={retryGoals}>Retry goals</Button>
+                            )}
+                          </>
+                        ) : goals === undefined ? (
+                          <p className="muted">Goals unavailable.</p>
+                        ) : goals.length === 0 ? (
+                          <p className="muted">No goals recorded.</p>
+                        ) : (
+                          goals.map((goal) => (
+                            <div className="goal-record" key={goal.goalId}>
+                              <p>{goal.intent}</p>
+                              <p className="muted">
+                                Revision {goal.revision} · {goal.goalId}
+                              </p>
+                            </div>
+                          ))
+                        )}
+                        {goals?.length === 50 && (
+                          <p className="muted">Showing the first 50 goals.</p>
+                        )}
+                      </div>
+                    </section>
                     <PlanStepper />
                     <ContractApproval />
                     <GoalComposer

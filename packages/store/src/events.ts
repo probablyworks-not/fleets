@@ -63,7 +63,15 @@ export function sqliteCommandJournal(
   db: DatabaseSync,
   clock: () => Date,
   createId: () => string,
+  /**
+   * True when the caller already holds a write transaction, as the Conductor
+   * intake store does: command execution then joins that transaction instead
+   * of opening a second one, which SQLite would refuse.
+   */
+  inTransaction = false,
 ) {
+  const atomically = <T>(work: () => T): T =>
+    inTransaction ? work() : immediateTransaction(db, work);
   const records = sqliteSeshes(db);
   // execute() owns the outer transaction; the participating Sesh service shares it.
   const seshes = seshService(
@@ -126,7 +134,7 @@ export function sqliteCommandJournal(
       const fingerprint = createHash("sha256")
         .update(JSON.stringify(command))
         .digest("hex");
-      return immediateTransaction(db, () => {
+      return atomically(() => {
         const previous = findCommand.get(projectId, idempotencyKey);
         if (previous) {
           if (previous.fingerprint !== fingerprint) {

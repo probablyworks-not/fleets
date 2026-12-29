@@ -304,6 +304,26 @@ async function start() {
     ipcMain.handle("pods:projects-register", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 1 ? projects.register(args[0]) : denied,
     );
+    ipcMain.handle("pods:session-goals", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 2
+        ? projects.goals(args[0], args[1])
+        : denied,
+    );
+    ipcMain.handle("pods:conductor-propose", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 3
+        ? projects.propose(args[0], args[1], args[2])
+        : denied,
+    );
+    ipcMain.handle("pods:conductor-get", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 2
+        ? projects.getProposal(args[0], args[1])
+        : denied,
+    );
+    ipcMain.handle("pods:conductor-decide", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 5
+        ? projects.decideProposal(args[0], args[1], args[2], args[3], args[4])
+        : denied,
+    );
     ipcMain.handle("pods:projects-sessions", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 2
         ? projects.sessions(args[0], args[1])

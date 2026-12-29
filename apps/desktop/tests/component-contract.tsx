@@ -426,3 +426,72 @@ test("Session and Conductor shells show actual input identity, not simulated res
   assert.match(conductor, /Actual project title/);
   assert.match(conductor, /Conductor unavailable/);
 });
+
+test("connected conductor only enables a nonblank draft and explicit digest-bound review", () => {
+  const actions = {
+    propose: () => {},
+    refresh: () => {},
+    decide: () => {},
+    reset: () => {},
+    openSession: () => {},
+  };
+  const project = { id: "fixture-id", name: "Fixture project", dirty: null };
+  const render = (
+    draft: string,
+    flow: Parameters<typeof ConductorWorkspace>[0]["flow"],
+  ) =>
+    renderToStaticMarkup(
+      <GoalTooltip.Provider>
+        <ConductorWorkspace
+          project={project}
+          draft={draft}
+          onDraftChange={() => {}}
+          onClose={() => {}}
+          flow={flow}
+          actions={actions}
+        />
+      </GoalTooltip.Provider>,
+    );
+  const idle = render("Real local draft", {});
+  assert.match(idle, /Fixture routing only/);
+  assert.doesNotMatch(idle, /Conductor unavailable/);
+  const send = idle.match(/<button[^>]*aria-label="Send goal"[^>]*>/)?.[0];
+  assert.ok(send);
+  assert.doesNotMatch(send, /disabled=""/);
+  const p = {
+    proposalId: "proposal",
+    digest: "a".repeat(64),
+    projectId: project.id,
+    state: "open" as const,
+    title: "Fixture title",
+    intent: "Real local draft",
+    recommendation: "create" as const,
+    targetSeshId: null,
+    targetSeshVersion: null,
+    reason: "No matching Session",
+    confirmable: true,
+    blockedReason: null,
+    expiresAt: "2099-01-01T00:00:00.000Z",
+    candidates: [],
+    assumptions: [],
+    risks: ["Lexical only"],
+  };
+  const proposed = render("Real local draft", { proposal: p });
+  assert.match(proposed, /Proposal digest/);
+  assert.match(proposed, /Lexical only/);
+  assert.match(proposed, /Create Session/);
+  assert.match(proposed, /readonly=""/i);
+  const stale = render("Real local draft", {
+    proposal: p,
+    error: { code: "stale_revision", message: "Changed" },
+  });
+  assert.match(stale, /Revise goal/);
+  assert.match(stale, /stale_revision/);
+  const uncertain = render("Real local draft", {
+    proposal: p,
+    error: { code: "backend_unavailable", message: "Unknown result" },
+    decisionAttempt: { key: "same", decision: "confirm" },
+  });
+  assert.match(uncertain, /Retry confirmation/);
+  assert.doesNotMatch(uncertain, /Revise goal/);
+});

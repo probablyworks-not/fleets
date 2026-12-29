@@ -31,3 +31,7 @@ Latest sidebar checkpoint: previous native resize 4/4 passed; overall 22/23 due 
 ### UI-2 presentation registry (user-approved timing exception)
 
 CMP-17 GoalComposer/Conductor dock, CMP RoutingCard, PlanStepper, ContractApproval and DocumentViewer are shared in `src/renderer/components/goal-workspace.tsx`. Reuse Base UI/shadcn-derived controls and Pods icons. Presentation models are not command DTOs. Current runtime exposes only unavailable actions plus real existing project/Session identities; six component tests with isolated test data verify read-only/disabled semantics and escaped text. Plan is inside Conversation pending phase design acceptance; no full Markdown parser, artifact fetch or UI-3 workbench integration.
+
+### UI-2 connected routing
+
+GoalComposer and RoutingCard now consume the mapped B4-08 proposal and confirmation views on the disposable fixture path. Draft, loading, actual recommendation, exact digest, stale/refused, uncertain reply/retry and persisted receipt are distinct states. Only the recommended create/attach action is enabled for a pending proposal; a conflict cannot be confirmed. Session Conversation displays scoped persisted goals, not fabricated responses. PlanStepper, ContractApproval and DocumentViewer remain presentation-only until their contracts are wired. Tokens, fonts, icon system and dependencies are unchanged.

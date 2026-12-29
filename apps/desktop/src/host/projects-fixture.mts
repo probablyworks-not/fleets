@@ -17,6 +17,39 @@ export type SessionView = {
   status: "draft" | "canceled";
   changedAt: string;
 };
+export type ProposalView = {
+  proposalId: string;
+  digest: string;
+  projectId: string;
+  state: "open" | "confirmed" | "canceled";
+  title: string;
+  intent: string;
+  recommendation: "attach" | "create" | "conflict";
+  targetSeshId: string | null;
+  targetSeshVersion: number | null;
+  reason: string;
+  confirmable: boolean;
+  blockedReason: string | null;
+  expiresAt: string;
+  candidates: {
+    seshId: string;
+    title: string;
+    score: number;
+    comparedOn: "goal" | "title";
+  }[];
+  assumptions: string[];
+  risks: string[];
+};
+export type GoalView = { goalId: string; revision: number; intent: string };
+export type ConfirmationView = {
+  proposalId: string;
+  decision: "confirm" | "cancel";
+  action: "attach" | "create" | null;
+  session: SessionView | null;
+  goal: GoalView | null;
+  dispatched: false;
+  replayed: boolean;
+};
 export type Selection = { token: string; name: string };
 export type Result<T> =
   | { ok: true; result: T }
@@ -33,6 +66,23 @@ export type ProjectsAPI = {
   discard: (token: string) => Promise<Result<null>>;
   drop: (file: File) => Promise<Result<Selection | null>>;
   onMenu: (callback: (action: ProjectMenuAction) => void) => () => void;
+  goals: (projectId: string, sessionId: string) => Promise<Result<GoalView[]>>;
+  propose: (
+    projectId: string,
+    intent: string,
+    key: string,
+  ) => Promise<Result<ProposalView>>;
+  getProposal: (
+    projectId: string,
+    proposalId: string,
+  ) => Promise<Result<ProposalView>>;
+  decideProposal: (
+    projectId: string,
+    proposalId: string,
+    digest: string,
+    decision: "confirm" | "cancel",
+    key: string,
+  ) => Promise<Result<ConfirmationView>>;
   sessions: (
     projectId: string,
     afterId?: string,
@@ -61,7 +111,131 @@ const errors: Record<string, string> = {
   not_found: "Project not found.",
   project_not_found: "Project not found.",
   invalid_input: "The request was not valid.",
+  unauthorized: "This proposal cannot be confirmed by this actor.",
+  needs_decision: "Routing is ambiguous. Revise the goal.",
+  digest_mismatch: "Proposal digest does not match. Review a fresh proposal.",
+  expired: "This proposal expired. Request a new proposal.",
+  stale_revision: "The Session or routing changed. Review a new proposal.",
+  already_decided: "This proposal has already been decided.",
+  idempotency_conflict:
+    "This request key already belongs to a different action.",
+  invalid_proposal: "The backend refused the proposal.",
 };
+
+const text = (value: unknown, max = 4096): value is string =>
+  typeof value === "string" && value.length <= max;
+const digestValue = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const timestamp = (value: unknown): value is string =>
+  text(value, 64) && Number.isFinite(Date.parse(value));
+const boundedStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= 250 && value.every((v) => text(v));
+function sessionView(
+  value: unknown,
+  projectId: string,
+): SessionView | undefined {
+  const row = object(value);
+  if (
+    !row ||
+    !id(row.id) ||
+    row.projectId !== projectId ||
+    !text(row.title) ||
+    (row.status !== "draft" && row.status !== "canceled") ||
+    !timestamp(row.changedAt)
+  )
+    return;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    changedAt: row.changedAt,
+  };
+}
+function proposalView(
+  value: unknown,
+  projectId: string,
+): ProposalView | undefined {
+  const row = object(value);
+  const goal = object(row?.goal);
+  if (
+    !row ||
+    row.projectId !== projectId ||
+    !id(row.proposalId) ||
+    !digestValue(row.digest) ||
+    (row.state !== "open" &&
+      row.state !== "confirmed" &&
+      row.state !== "canceled") ||
+    !text(row.title, 200) ||
+    !text(goal?.intent, 2000) ||
+    (row.recommendation !== "attach" &&
+      row.recommendation !== "create" &&
+      row.recommendation !== "conflict") ||
+    (row.targetSeshId !== null && !id(row.targetSeshId)) ||
+    (row.targetSeshVersion !== null &&
+      (typeof row.targetSeshVersion !== "number" ||
+        !Number.isSafeInteger(row.targetSeshVersion))) ||
+    !text(row.reason) ||
+    typeof row.confirmable !== "boolean" ||
+    (row.blockedReason !== null && !text(row.blockedReason)) ||
+    !timestamp(row.expiresAt) ||
+    !boundedStrings(row.assumptions) ||
+    !boundedStrings(row.risks) ||
+    !Array.isArray(row.candidates) ||
+    row.candidates.length > 250
+  )
+    return;
+  if (
+    row.confirmable &&
+    (row.state !== "open" ||
+      row.recommendation === "conflict" ||
+      row.blockedReason !== null)
+  )
+    return;
+  if (
+    row.recommendation === "attach" &&
+    (!row.targetSeshId || row.targetSeshVersion === null)
+  )
+    return;
+  const candidates: ProposalView["candidates"] = [];
+  for (const value of row.candidates) {
+    const candidate = object(value);
+    if (
+      !candidate ||
+      !id(candidate.seshId) ||
+      !text(candidate.title) ||
+      typeof candidate.score !== "number" ||
+      !Number.isFinite(candidate.score) ||
+      candidate.score < 0 ||
+      candidate.score > 1 ||
+      (candidate.comparedOn !== "goal" && candidate.comparedOn !== "title")
+    )
+      return;
+    candidates.push({
+      seshId: candidate.seshId,
+      title: candidate.title,
+      score: candidate.score,
+      comparedOn: candidate.comparedOn,
+    });
+  }
+  return {
+    proposalId: row.proposalId,
+    digest: row.digest,
+    projectId,
+    state: row.state,
+    title: row.title,
+    intent: goal.intent,
+    recommendation: row.recommendation,
+    targetSeshId: row.targetSeshId,
+    targetSeshVersion: row.targetSeshVersion,
+    reason: row.reason,
+    confirmable: row.confirmable,
+    blockedReason: row.blockedReason,
+    expiresAt: row.expiresAt,
+    candidates,
+    assumptions: row.assumptions,
+    risks: row.risks,
+  };
+}
 
 // Only the trusted launcher may supply state and executable paths. The renderer
 // receives opaque tokens, never a state path, raw repository path or CLI payload.
@@ -114,7 +288,14 @@ export function createProjectsFixture(
     return { id: row.id, name: basename(row.canonicalRoot), dirty: row.dirty };
   }
   async function command(
-    operation: "project.list" | "project.register" | "sesh.list",
+    operation:
+      | "project.list"
+      | "project.register"
+      | "sesh.list"
+      | "conductor.propose"
+      | "conductor.get"
+      | "conductor.confirm"
+      | "goal.list",
     input: object,
   ): Promise<Result<unknown>> {
     try {
@@ -184,8 +365,181 @@ export function createProjectsFixture(
       return unavailable();
     return { ok: true, result: rows as ProjectView[] };
   }
+  async function scope(projectId: unknown): Promise<Result<string>> {
+    if (!id(projectId)) return fail("invalid_input", errors.invalid_input);
+    const projects = await list();
+    if (!projects.ok) return projects;
+    return projects.result.some((row) => row.id === projectId)
+      ? { ok: true, result: projectId }
+      : fail("not_found", errors.not_found);
+  }
   return {
     pickerRoot: repositories,
+    goals(projectId: unknown, sessionId: unknown): Promise<Result<GoalView[]>> {
+      return exclusive(async () => {
+        if (!id(sessionId)) return fail("invalid_input", errors.invalid_input);
+        const scoped = await scope(projectId);
+        if (!scoped.ok) return scoped;
+        const response = await command("goal.list", {
+          projectId: scoped.result,
+          seshId: sessionId,
+          limit: 50,
+        });
+        if (!response.ok) return response;
+        if (!Array.isArray(response.result) || response.result.length > 50)
+          return unavailable();
+        const goals: GoalView[] = [];
+        for (const value of response.result) {
+          const row = object(value);
+          if (
+            !row ||
+            !id(row.goalId) ||
+            row.seshId !== sessionId ||
+            typeof row.revision !== "number" ||
+            !Number.isSafeInteger(row.revision) ||
+            row.revision < 1 ||
+            !text(row.intent, 2000)
+          )
+            return unavailable();
+          goals.push({
+            goalId: row.goalId,
+            revision: row.revision,
+            intent: row.intent,
+          });
+        }
+        return { ok: true, result: goals };
+      });
+    },
+    propose(
+      projectId: unknown,
+      intent: unknown,
+      key: unknown,
+    ): Promise<Result<ProposalView>> {
+      return exclusive(async () => {
+        if (!text(intent, 2000) || !intent.trim() || !id(key))
+          return fail("invalid_input", errors.invalid_input);
+        const scoped = await scope(projectId);
+        if (!scoped.ok) return scoped;
+        const result = await command("conductor.propose", {
+          projectId: scoped.result,
+          intent,
+          idempotencyKey: key,
+        });
+        if (!result.ok) return result;
+        const row = proposalView(
+          object(result.result)?.proposal,
+          scoped.result,
+        );
+        return row ? { ok: true, result: row } : unavailable();
+      });
+    },
+    getProposal(
+      projectId: unknown,
+      proposalId: unknown,
+    ): Promise<Result<ProposalView>> {
+      return exclusive(async () => {
+        if (!id(proposalId)) return fail("invalid_input", errors.invalid_input);
+        const scoped = await scope(projectId);
+        if (!scoped.ok) return scoped;
+        const result = await command("conductor.get", {
+          projectId: scoped.result,
+          proposalId,
+        });
+        if (!result.ok) return result;
+        const row = proposalView(result.result, scoped.result);
+        return row && row.proposalId === proposalId
+          ? { ok: true, result: row }
+          : unavailable();
+      });
+    },
+    decideProposal(
+      projectId: unknown,
+      proposalId: unknown,
+      digest: unknown,
+      decision: unknown,
+      key: unknown,
+    ): Promise<Result<ConfirmationView>> {
+      return exclusive<ConfirmationView>(async () => {
+        if (
+          !id(proposalId) ||
+          !digestValue(digest) ||
+          !id(key) ||
+          (decision !== "confirm" && decision !== "cancel")
+        )
+          return fail("invalid_input", errors.invalid_input);
+        const scoped = await scope(projectId);
+        if (!scoped.ok) return scoped;
+        const result = await command("conductor.confirm", {
+          projectId: scoped.result,
+          proposalId,
+          digest,
+          decision,
+          idempotencyKey: key,
+        });
+        if (!result.ok) return result;
+        const row = object(result.result);
+        if (
+          !row ||
+          row.proposalId !== proposalId ||
+          row.decision !== decision ||
+          row.dispatched !== false ||
+          typeof row.replayed !== "boolean"
+        )
+          return unavailable();
+        if (decision === "cancel") {
+          if (
+            row.state !== "canceled" ||
+            row.action !== null ||
+            row.sesh !== null ||
+            row.goal !== null
+          )
+            return unavailable();
+          return {
+            ok: true,
+            result: {
+              proposalId,
+              decision,
+              action: null,
+              session: null,
+              goal: null,
+              dispatched: false,
+              replayed: row.replayed,
+            },
+          };
+        }
+        const session = sessionView(row.sesh, scoped.result),
+          goal = object(row.goal);
+        if (
+          row.state !== "confirmed" ||
+          (row.action !== "attach" && row.action !== "create") ||
+          !session ||
+          !goal ||
+          !id(goal.goalId) ||
+          goal.seshId !== session.id ||
+          typeof goal.revision !== "number" ||
+          !Number.isSafeInteger(goal.revision) ||
+          goal.revision < 1 ||
+          !text(goal.intent, 2000)
+        )
+          return unavailable();
+        return {
+          ok: true,
+          result: {
+            proposalId,
+            decision,
+            action: row.action,
+            session,
+            goal: {
+              goalId: goal.goalId,
+              revision: goal.revision,
+              intent: goal.intent,
+            },
+            dispatched: false,
+            replayed: row.replayed,
+          },
+        };
+      });
+    },
     list: () => exclusive(list),
     async choose(
       pick: () => Promise<string | null>,

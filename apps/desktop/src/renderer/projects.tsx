@@ -10,11 +10,13 @@ import { Card, EmptyState, Skeleton } from "./components/surfaces";
 import {
   ConductorWorkspace,
   SessionWorkspace,
+  type ConductorFlow,
 } from "./components/goal-workspace";
 import type {
   ProjectsAPI,
   ProjectView,
   SessionView,
+  GoalView,
   Selection,
   Result,
 } from "../host/projects-fixture.mts";
@@ -58,18 +60,171 @@ function ProjectsApp() {
   const [conductorOpen, setConductorOpen] = useState(false);
   const conductorToggle = useRef<HTMLButtonElement>(null);
   const [selectedSession, setSelectedSession] = useState<SessionView>();
+  const [goalRows, setGoalRows] = useState<GoalView[]>();
+  const [goalIdentity, setGoalIdentity] = useState<string>();
+  const [goalLoading, setGoalLoading] = useState(false);
+  const [goalError, setGoalError] = useState<string>();
+  const [goalRetry, setGoalRetry] = useState(0);
   // Drafts belong to the active project/Session and remain in renderer memory.
   // No draft is transmitted, persisted to the backend or inserted into a transcript.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [flows, setFlows] = useState<Record<string, ConductorFlow>>({});
+  const flowBusy = useRef(new Set<string>());
+  function updateFlow(projectId: string, patch: Partial<ConductorFlow>) {
+    setFlows((previous) => ({
+      ...previous,
+      [projectId]: { ...previous[projectId], ...patch },
+    }));
+  }
+  function resetFlow(projectId: string) {
+    if (flowBusy.current.has(projectId)) return;
+    setFlows((previous) => ({ ...previous, [projectId]: {} }));
+  }
+  async function proposeGoal(projectId: string) {
+    const intent = drafts[`project:${projectId}`] ?? "",
+      flow = flows[projectId] ?? {};
+    if (
+      !intent.trim() ||
+      intent.length > 2000 ||
+      flow.proposal ||
+      flowBusy.current.has(projectId)
+    )
+      return;
+    const key =
+      flow.requestIntent === intent && flow.requestKey
+        ? flow.requestKey
+        : crypto.randomUUID();
+    flowBusy.current.add(projectId);
+    updateFlow(projectId, {
+      pending: true,
+      error: undefined,
+      requestKey: key,
+      requestIntent: intent,
+    });
+    try {
+      const result = await queue.current.run(() =>
+        request(() => window.podsProjects?.propose(projectId, intent, key)),
+      );
+      updateFlow(
+        projectId,
+        result.ok
+          ? { proposal: result.result, error: undefined }
+          : { error: result.error },
+      );
+    } finally {
+      flowBusy.current.delete(projectId);
+      updateFlow(projectId, { pending: false });
+    }
+  }
+  async function refreshProposal(projectId: string) {
+    const flow = flows[projectId],
+      p = flow?.proposal;
+    if (
+      !p ||
+      flow.receipt ||
+      flow.decisionAttempt ||
+      flowBusy.current.has(projectId)
+    )
+      return;
+    flowBusy.current.add(projectId);
+    updateFlow(projectId, { pending: true, error: undefined });
+    try {
+      const result = await queue.current.run(() =>
+        request(() =>
+          window.podsProjects?.getProposal(projectId, p.proposalId),
+        ),
+      );
+      updateFlow(
+        projectId,
+        result.ok ? { proposal: result.result } : { error: result.error },
+      );
+    } finally {
+      flowBusy.current.delete(projectId);
+      updateFlow(projectId, { pending: false });
+    }
+  }
+  async function decideGoal(projectId: string, decision: "confirm" | "cancel") {
+    const flow = flows[projectId],
+      p = flow?.proposal;
+    if (!p || flow.receipt || flowBusy.current.has(projectId)) return;
+    // Unknown response: repeat only the exact decision/key, never create a second action.
+    if (
+      flow.decisionAttempt &&
+      flow.error?.code === "backend_unavailable" &&
+      flow.decisionAttempt.decision !== decision
+    )
+      return;
+    if (decision === "confirm" && !p.confirmable && !flow.decisionAttempt)
+      return;
+    const key =
+      flow.decisionAttempt?.decision === decision
+        ? flow.decisionAttempt.key
+        : crypto.randomUUID();
+    flowBusy.current.add(projectId);
+    updateFlow(projectId, {
+      pending: true,
+      error: undefined,
+      decisionAttempt: { key, decision },
+    });
+    try {
+      const result = await queue.current.run(() =>
+        request(() =>
+          window.podsProjects?.decideProposal(
+            projectId,
+            p.proposalId,
+            p.digest,
+            decision,
+            key,
+          ),
+        ),
+      );
+      updateFlow(
+        projectId,
+        result.ok
+          ? { receipt: result.result, error: undefined }
+          : { error: result.error },
+      );
+    } finally {
+      flowBusy.current.delete(projectId);
+      updateFlow(projectId, { pending: false });
+    }
+  }
   function writeDraft(key: string, value: string) {
     setDrafts((previous) => ({ ...previous, [key]: value }));
   }
   function returnToSessions() {
     setConductorOpen(false);
     setSelectedSession(undefined);
+    if (active) void loadSessions(active);
   }
   const sessionGeneration = useRef(0);
   const queue = useRef(createSerialQueue());
+  useEffect(() => {
+    const projectId = active?.id,
+      sessionId = selectedSession?.id;
+    setGoalIdentity(
+      projectId && sessionId ? `${projectId}:${sessionId}` : undefined,
+    );
+    setGoalRows(undefined);
+    setGoalError(undefined);
+    setGoalLoading(!!projectId && !!sessionId);
+    if (!projectId || !sessionId) return;
+    let current = true;
+    void queue.current
+      .latest(
+        () => current,
+        () => request(() => window.podsProjects?.goals(projectId, sessionId)),
+      )
+      .then((result) => {
+        if (!current || !result) return;
+        if (result.ok) setGoalRows(result.result);
+        else setGoalError(`${result.error.message} (${result.error.code})`);
+        setGoalLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [active?.id, selectedSession?.id, goalRetry]);
   async function refresh() {
     setLoading(true);
     setError(undefined);
@@ -105,13 +260,15 @@ function ProjectsApp() {
     setSessionLoading(false);
   }
   function showProject(project: ProjectView) {
-    returnToSessions();
+    setConductorOpen(false);
+    setSelectedSession(undefined);
     setActive(project);
     setQuery("");
     void loadSessions(project);
   }
   function home() {
-    returnToSessions();
+    setConductorOpen(false);
+    setSelectedSession(undefined);
     sessionGeneration.current++;
     setActive(undefined);
     setQuery("");
@@ -238,7 +395,10 @@ function ProjectsApp() {
                   ref={conductorToggle}
                   variant={conductorOpen ? "default" : "outline"}
                   aria-expanded={conductorOpen}
-                  onClick={() => setConductorOpen((value) => !value)}
+                  onClick={() => {
+                    if (conductorOpen) void loadSessions(active);
+                    setConductorOpen((value) => !value);
+                  }}
                 >
                   <Icon name="crown" /> Conductor
                 </Button>
@@ -328,6 +488,21 @@ function ProjectsApp() {
               <SessionWorkspace
                 key={selectedSession.id}
                 session={selectedSession}
+                goals={
+                  goalIdentity === `${active.id}:${selectedSession.id}`
+                    ? goalRows
+                    : undefined
+                }
+                goalsLoading={
+                  goalIdentity !== `${active.id}:${selectedSession.id}` ||
+                  goalLoading
+                }
+                goalsError={
+                  goalIdentity === `${active.id}:${selectedSession.id}`
+                    ? goalError
+                    : undefined
+                }
+                retryGoals={() => setGoalRetry((value) => value + 1)}
                 draft={
                   drafts[`session:${active.id}:${selectedSession.id}`] ?? ""
                 }
@@ -342,13 +517,27 @@ function ProjectsApp() {
           ) : active && conductorOpen ? (
             <section className="projects-section">
               <ConductorWorkspace
+                key={active.id}
                 project={active}
+                flow={flows[active.id] ?? {}}
+                actions={{
+                  propose: () => void proposeGoal(active.id),
+                  refresh: () => void refreshProposal(active.id),
+                  decide: (decision) => void decideGoal(active.id, decision),
+                  reset: () => resetFlow(active.id),
+                  openSession: (session) => {
+                    setConductorOpen(false);
+                    setSelectedSession(session);
+                    void loadSessions(active);
+                  },
+                }}
                 draft={drafts[`project:${active.id}`] ?? ""}
                 onDraftChange={(value) =>
                   writeDraft(`project:${active.id}`, value)
                 }
                 onClose={() => {
                   setConductorOpen(false);
+                  void loadSessions(active);
                   conductorToggle.current?.focus();
                 }}
               />

@@ -2,9 +2,17 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (desktop Conductor integration)
+
+### Added
+
+- UI-2: connected scoped disposable-fixture proposal, exact-digest create/attach/cancel, idempotent retry and persisted Session/goal readback against B4-08 in incoming main `411aaa0`. No new dependencies, backend code edits or dispatch; plan, acceptance, documents and messages remain pending. 41/41 desktop local tests passed; combined 104-check native harness and independent acceptance remain unverified. See `tests/UI-2.md`.
+
 ## [Unreleased] — 2026-12-29 (memory foundation)
 
 ### Added
+
+- B4-08 Conductor proposal and confirmation commands (IMPLEMENTED_UNVERIFIED, not reviewed, not accepted): `conductor.propose`, `conductor.get` and `conductor.confirm`, closing the gap the UI-2 backend handoff named — "Conductor propose/route is described in API-CONTRACT.md but absent in CLI". Migration 26 adds `conductor_proposals` and `conductor_confirmations`, both STRICT, with triggers that refuse any edit to a proposal's content, digest, recommendation, target or proposer, refuse a second decision, and refuse deletion of either a proposal or a receipt; schema version 26. **A proposal creates nothing**: it writes one proposal row and the tests assert the row counts of `seshes`, `goal_revisions`, `plan_revisions`, `runs`, `assignments` and `workspace_leases` are unchanged by it, and still zero for plans, runs, assignments and leases after a confirmation. `conductor.confirm` is the only path that creates or attaches, and it carries a literal `dispatched: false` — no provider, scheduler or workspace is touched. Confirmation is bound on five axes, each with its own refusal: content digest (`digest_mismatch`), authority (`unauthorized`), finality (`already_decided`, enforced again by the storage update's own `WHERE` clause), freshness (`expired`) and the current world (`stale_revision`, when reclassification no longer gives the same outcome and target, or the attach target's version moved, or it is no longer draft). A proposal in another project is refused **identically** to one that does not exist, so the refusal is not an existence oracle. Duplicates replay: the same confirm key returns the original receipt and creates nothing twice, a new key on a decided proposal is `already_decided`, and a create registers through the journaled `sesh.register` path keyed by the proposal id so even a bypassed receipt check yields one Session. Routing reuses the **unchanged** deterministic B2-06 classifier; `assumptions` and `risks` are derived from the same scores the caller can see, always state that routing compares goal wording only, and **no model is consulted anywhere in this path**. **No dependency added.** Evidence: 24 tests in `tests/conductor-intake.test.ts` — 23 against a real SQLite store plus one driving the real CLI binary end to end over a real `git init` fixture — five guards proven to bite by reverting them in isolation; full suite 308 declared, 306 pass, 0 fail, 2 pre-existing Funes skips; receipt `tests/B4-08.md`. The contract is a **candidate**: B4-06's freeze and the UI-2 phase gate remain separate decisions, and B2-10, B4-03 and B4-07 stay BLOCKED.
 
 - OSS-08 and OSS-09 **evaluated against running processes** (2026-12-29, ADR-016): both candidate tools installed and run, closing the gap the B5-06 and B5-08 receipts left open. **Neither adopted as a dependency**; nothing entered the Flock workspace. New `packages/integrations/src/funes.ts` — a real read-only `MemoryEvidenceSource` over `funes recall`, invoking one subcommand with `shell: false` and argument vectors only, refusing `hf://` memories, and yielding no evidence on failure so approved knowledge never depends on it. New `tests/funes.test.ts`: five deterministic tests pinning the text contract and the evidence/knowledge separation, plus two live tests skipped unless `FLOCK_FUNES_BIN` and `FLOCK_FUNES_HOME` are set — **7/7 against real Funes 1.15.0**, 5 pass and 2 skip offline, so the suite installs nothing. Measured: OpenSpec **silently applies a stale delta** (validating B5-08's `stale_revision` refusal), Funes recalls across a **zero-term-overlap query** (validating the B5-06 seam), warm recall 0.23–0.44 s, index 80 KB for 6 chunks.
 
@@ -306,6 +314,19 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 ### Fixed — BUG-035 build-profile flake
 
 - `tests/build.test.ts` waited a fixed 50 ms for a child process to exit and then asserted it had; under suite load it sometimes had not. It now polls the observed state to a deadline. No product code changed, no assertion weakened. 12 consecutive full-suite runs at 282/0, against ~5 failures in ~24 runs before; a clustered flake cannot be proven absent by any finite run count.
+
+### Investigation — native dispatch H1 comparison (2026-12-29)
+
+- User-authorized direct Codex task succeeded outside the agent execution environment (12.15 s, exit 0, actual fixture read, exact acknowledgment, unchanged SHA-256). Agent-session loopback bind failed with EPERM; normal Terminal bind succeeded. Recorded [evidence and limitations](Docs/engineering/B4-07-NATIVE-DISPATCH-BLOCKER.md#h1-comparison--2026-12-29).
+- Documentation only; no implementation defect reproduced, no fix or new BUG ID, no gate advancement. T3 Codex and Claude outcomes remain separate investigations.
+
+### Investigation — T3 Codex supervised pause (2026-12-29)
+
+- A plain-Terminal isolated T3 Codex turn started and reached supervised approval for an in-scope read command. CLI exit 2 waiting, 15.61 s; shutdown cancelled the request, no acknowledgment. Old provider startup error not reproduced. Documentation only; no implementation fix, bug ID or gate movement.
+
+### Investigation — Claude native completion and temporary Codex harness correction (2026-12-29)
+
+- One T3 Claude supervised read task completed, actual Read tool and result verified in isolated evidence. Prior timeout not reproduced. Second T3 Codex task paused for approval and diagnostic harness rejected valid -c wrapper; BUG-041 offline fix in scratch only, no further live execution or Flock source change. No gate advancement.
 
 ### UI-0-03 — dependency acquisition preparation (2026-12-29)
 

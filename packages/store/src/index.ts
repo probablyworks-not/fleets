@@ -139,3 +139,4 @@ export {
 } from "./memory.ts";
 export { sqliteContext } from "./context.ts";
 export { sqliteSpecs } from "./specs.ts";
+export { sqliteConductor } from "./conductor.ts";

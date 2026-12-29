@@ -194,8 +194,8 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector('.projects-shell')?.getAttribute('data-sidebar-state') === 'expanded'`,
         ));
-      // UI-2 presentation-only smoke, after existing UI-1 reopen checks.
-      // No new CLI commands, writes or simulated proposals are invoked.
+      // UI-2 real Conductor journey after the frozen UI-1 checks, only in
+      // the disposable app fixture. No provider or scheduler dispatch.
       checks.conductorOpened =
         (await script<boolean>(button("Conductor"))) &&
         (await wait(`document.querySelector('.conductor-workspace') !== null`));
@@ -203,9 +203,9 @@ export async function runNativeProjects(
         const root=document.querySelector('.conductor-workspace');
         const send=root?.querySelector('button[aria-label="Send goal"]');
         const confirmations=[...root?.querySelectorAll('.routing-card button') ?? []];
-        return Boolean(send?.disabled && confirmations.length===2 && confirmations.every(b=>b.disabled) && root.innerText.includes("Conductor unavailable") && !window.podsProjects.propose && !window.podsProjects.confirm);
+        return Boolean(send?.disabled && confirmations.length===0 && root.innerText.includes("Fixture routing only") && typeof window.podsProjects.propose==="function" && typeof window.podsProjects.getProposal==="function" && typeof window.podsProjects.decideProposal==="function" && !window.podsProjects.confirm);
       })()`);
-      const draft = "Disposable UI-2 draft only";
+      const draft = "Implement orchard telemetry";
       const focused = await script<boolean>(`(() => {
         const field=document.querySelector('.conductor-dock textarea'); if(!field) return false;
         field.focus(); return document.activeElement===field;
@@ -225,6 +225,27 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector('.conductor-dock textarea')?.value === ${JSON.stringify(draft)}`,
         ));
+      checks.proposalCreated =
+        (await script<boolean>(
+          `(() => {const b=document.querySelector('button[aria-label="Send goal"]');if(!b||b.disabled)return false;b.click();return true;})()`,
+        )) &&
+        (await wait(
+          `document.querySelector('.routing-card')?.innerText.includes("New Session") === true && document.querySelector('.routing-card')?.innerText.includes("Proposal digest") === true`,
+        ));
+      const beforeConfirmation = projectId
+        ? await script<{ ok: boolean; result?: { id: string }[] }>(
+            `window.podsProjects.sessions(${JSON.stringify(projectId)})`,
+          )
+        : undefined;
+      checks.noPrematureSession =
+        beforeConfirmation?.ok === true &&
+        beforeConfirmation.result?.length === 1 &&
+        beforeConfirmation.result[0]?.id === sessionId;
+      checks.proposalRefresh =
+        (await script<boolean>(button("Refresh proposal"))) &&
+        (await wait(
+          `[...document.querySelectorAll('.routing-card button')].some(b=>b.textContent.trim()==="Create Session" && !b.disabled)`,
+        ));
       checks.conductorScreenshot = await captureUI2("ui2-conductor.png");
       const closed = await script<boolean>(
         `(() => {const b=document.querySelector('button[aria-label="Close Conductor"]'); if(!b)return false; b.click(); return true;})()`,
@@ -238,18 +259,36 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector('.conductor-dock textarea')?.value === ${JSON.stringify(draft)}`,
         ));
-      const closedAgain = await script<boolean>(
-        `(() => {const b=document.querySelector('button[aria-label="Close Conductor"]'); if(!b)return false; b.click(); return true;})()`,
+      checks.proposalRetained = await wait(
+        `document.querySelector('.routing-card')?.innerText.includes("Proposal digest") === true`,
       );
-      checks.sessionOpened =
-        closedAgain &&
-        (await wait(`document.querySelector('.session-row')!==null`)) &&
-        (await script<boolean>(
-          `(() => {const b=document.querySelector('.session-row'); if(!b)return false;b.click();return true;})()`,
-        )) &&
+      checks.confirmed =
+        (await script<boolean>(button("Create Session"))) &&
         (await wait(
-          `document.querySelector('.session-workspace-head h2')?.textContent === "Restart fixture Session"`,
+          `document.querySelector('.routing-card')?.innerText.includes("No agent dispatched.") === true`,
         ));
+      const afterConfirmation = projectId
+        ? await script<{
+            ok: boolean;
+            result?: { id: string; title: string }[];
+          }>(`window.podsProjects.sessions(${JSON.stringify(projectId)})`)
+        : undefined;
+      const createdSession = afterConfirmation?.result?.find(
+        (row) => row.title === draft,
+      );
+      checks.persistedNewSession =
+        afterConfirmation?.ok === true &&
+        afterConfirmation.result?.length === 2 &&
+        !!createdSession &&
+        createdSession.id !== sessionId;
+      checks.sessionOpened =
+        (await script<boolean>(button("Open Session"))) &&
+        (await wait(
+          `document.querySelector('.session-workspace-head h2')?.textContent === ${JSON.stringify(draft)}`,
+        ));
+      checks.persistedGoalVisible = await wait(
+        `document.querySelector('.goal-record')?.innerText.includes(${JSON.stringify(draft)}) === true`,
+      );
       checks.sessionGuards = await script<boolean>(`(() => {
         const root=document.querySelector('.session-workspace');
         const decisions=[...root?.querySelectorAll('.approval-card button')??[]];
@@ -278,10 +317,11 @@ export async function runNativeProjects(
             `window.podsProjects.sessions(${JSON.stringify(projectId)})`,
           )
         : undefined;
-      checks.noSessionCreated =
+      checks.noAdditionalSessionCreated =
         after?.ok === true &&
-        after.result?.length === 1 &&
-        after.result[0]?.id === sessionId;
+        after.result?.length === 2 &&
+        after.result.some((row) => row.id === sessionId) &&
+        after.result.some((row) => row.id === createdSession?.id);
       checks.backToSessions =
         (await script<boolean>(button("Sessions"))) &&
         (await wait(
@@ -304,7 +344,7 @@ export async function runNativeProjects(
     fingerprintDesktopBuild(desktop).sha256 === initial.sha256;
   const passed =
     !failure &&
-    Object.keys(checks).length === (stage === "first" ? 13 : 23) &&
+    Object.keys(checks).length === (stage === "first" ? 13 : 30) &&
     Object.values(checks).every(Boolean);
   const report = {
     passed,
@@ -317,7 +357,7 @@ export async function runNativeProjects(
     desktopBuild: initial,
     failure,
     limitations:
-      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 only checks the unavailable presentation, draft isolation, unchanged Session identity and navigation; no Conductor or approval contract is exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
+      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 exercises real scoped Conductor proposal/read/confirm and actual Session identity in the disposable fixture. Plan/acceptance/artifact integration and live execution are not exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
   };
   writeFileSync(
     join(fixture, `projects-${stage}.json`),
