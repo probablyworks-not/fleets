@@ -159,3 +159,53 @@ test("the scan actually sees Flock's source", () => {
     [],
   );
 });
+
+/**
+ * B5-15's law is enforced by the reducer, which only binds callers that use it.
+ * A caller reading `envelope.suggestion` directly would sidestep the law
+ * entirely, so the same architectural approach is applied: advice may be opened
+ * only where it is validated and where it is reduced.
+ */
+const adviceReaders = new Map([
+  ["packages/runtime/src/conductor/advisor.ts", "where advice is validated"],
+  ["packages/runtime/src/conductor/monotonic.ts", "where advice is reduced"],
+]);
+
+test("advice is opened only where it is validated and where it is reduced", () => {
+  const offenders: string[] = [];
+  for (const path of sources()) {
+    const name = relative(root, path).split("\\").join("/");
+    if (adviceReaders.has(name)) continue;
+    const text = readFileSync(path, "utf8");
+    // Reading a suggestion's fields off an envelope is the bypass. Declaring
+    // the types is not, so a type-only reference is not a violation.
+    if (/\.suggestion\s*[.[]/.test(text)) {
+      offenders.push(`${name} reads advice fields directly`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "a caller opened an advisor suggestion outside the reducer, sidestepping the monotonicity law",
+  );
+});
+
+test("the advice rule would catch a bypass", () => {
+  // The detector must fire on the real shape, or the rule proves nothing.
+  assert.match(
+    "const risks = envelope.suggestion.risks;",
+    /\.suggestion\s*[.[]/,
+  );
+  assert.match('envelope.suggestion["routing"]', /\.suggestion\s*[.[]/);
+  // Declaring the field in a type is not reading it.
+  assert.doesNotMatch(
+    "  suggestion: AdvisorSuggestion;",
+    /\.suggestion\s*[.[]/,
+  );
+  for (const [name, reason] of adviceReaders) {
+    assert.ok(
+      statSync(join(root, name)).isFile(),
+      `${name} (${reason}) does not exist`,
+    );
+  }
+});

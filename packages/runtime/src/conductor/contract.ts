@@ -358,3 +358,97 @@ export type SituationStore = {
   contextSpecs(contextId: string): readonly ConductorContextSpec[];
   contextOmissions(contextId: string): readonly ConductorContextOmission[];
 };
+
+/* ------------------------------------------------------------------ *
+ * Advisor port and the monotonicity law (B5-14, B5-15)                 *
+ * ------------------------------------------------------------------ */
+
+/** What an advisor is shown. It sees a situation; it never sees authority. */
+export type AdvisorRequest = Readonly<{
+  projectId: string;
+  /** The B5-13 snapshot the advice must answer. */
+  contextId: string;
+  contextDigest: string;
+  goal: Readonly<{
+    intent: string;
+    examples: readonly string[];
+    exclusions: readonly string[];
+  }>;
+  /** What the deterministic floor already decided. */
+  floor: Classification;
+  candidates: readonly ProposalCandidate[];
+  authorizedScope: readonly Scope[];
+  maxTasks: number;
+}>;
+
+/** What an advisor may suggest. Every field is a suggestion, never a decision. */
+export type AdvisorSuggestion = Readonly<{
+  /** A clearer reading of the goal. The recorded goal stays the user's text. */
+  restatedIntent: string | null;
+  routing: Readonly<{
+    outcome: ClassificationOutcome;
+    seshId: string | null;
+    reason: string;
+  }> | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  template: string | null;
+  roles: readonly string[];
+  plan: PlanContract | null;
+  scope: readonly Scope[] | null;
+  maxTasks: number | null;
+  /** Memory and specification ids the advice rests on. */
+  citations: readonly string[];
+}>;
+
+/**
+ * One piece of advice with everything needed to audit it. Advice is not
+ * reproducible — a model is not a function — so the envelope records what it
+ * saw and what produced it instead. Auditable, not repeatable.
+ */
+export type AdvisorEnvelope = Readonly<{
+  schemaVersion: number;
+  promptDigest: string;
+  contextDigest: string;
+  model: string;
+  effort: string;
+  receivedAt: string;
+  suggestion: AdvisorSuggestion;
+}>;
+
+/** An advisor. Returns one envelope, or null when none is available. */
+export type ConductorAdvisor = (
+  request: AdvisorRequest,
+) => Promise<unknown | null>;
+
+/** What the deterministic floor decided, before any advice. */
+export type FloorDecision = Readonly<{
+  outcome: ClassificationOutcome;
+  seshId: string | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  scope: readonly Scope[];
+  maxTasks: number;
+  needsHuman: boolean;
+}>;
+
+/** A suggestion that would have reduced caution, and why it did not apply. */
+export type AdviceRefusal = Readonly<{
+  ordinal: number;
+  axis: "routing" | "scope" | "maxTasks" | "needsHuman";
+  detail: string;
+}>;
+
+/** The floor combined with advice, never less cautious than the floor. */
+export type AdvisedDecision = Readonly<{
+  outcome: ClassificationOutcome;
+  seshId: string | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  scope: readonly Scope[];
+  maxTasks: number;
+  needsHuman: boolean;
+  /** Whether any advice was considered at all. */
+  advised: boolean;
+  refusals: readonly AdviceRefusal[];
+}>;

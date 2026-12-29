@@ -22,4 +22,20 @@ export {
   maxSituationSpecs,
 } from "./situation.ts";
 export type { KnowledgeAssembler } from "./situation.ts";
+export {
+  advisorSchemaVersion,
+  validateAdvisorEnvelope,
+  fakeAdvisor,
+  scopeCovers,
+  maxAdvisorRisks,
+  maxAdvisorQuestions,
+  maxAdvisorRoles,
+  maxAdvisorCitations,
+} from "./advisor.ts";
+export {
+  reduceWithAdvice,
+  isMonotonic,
+  isAtLeastAsCautious,
+  cautionRank,
+} from "./monotonic.ts";
 export type { SeshDirectory, Dispatcher } from "./service.ts";
