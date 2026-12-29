@@ -102,3 +102,23 @@ Test quality findings, all accepted: the 10e acknowledgement case asserted on an
 **What the reviewers confirmed held:** transactional consistency (one `setState` caller, one `remove()` caller, both inside `records.transaction`, no path producing a transition without an event or the reverse); `remove()` ordering against `memory_state_no_delete`; no cross-scope cascade through `superseded_by`; `insertEvent`'s binding and the `IS ?` scope filter; cursor paging with no gap, repeat or missed row; the four scope CHECKs jointly complete; full use of `memory_events_scope_sequence`; privacy — every surviving column after a `forget` dumped and no title, summary, body, body digest or revision digest retained; migration 21 strictly additive with no earlier frozen evidence invalidated; and ADR-012's SQLite `ALTER TABLE` claim, verified directly and if anything understated. All five claimed command results reproduced, and the falsification claim reproduced exactly at 27 pass / 6 fail — one reviewer caught that pnpm's `node_modules/@flock/store` symlink initially resolved back into the real repository, giving a false green, and rewired its copy before trusting the number.
 
 **Limits, stated by the reviewers and not resolved:** no git history exists, so scope attribution rests on file mtimes, which weakens "independently verify the current candidate" for every task in this repository; both reviewers are the same model family as the implementer, so **this is not the human reviewer gate**; concurrency was tested single-process only, so two writers contending for the new tables is unverified; a mid-transaction process kill and consumer-crash recovery remain unexercised; and one reviewer did not run the full integration suite.
+
+## Third-party QA — Codex (2026-12-29)
+
+Requested from Codex specifically because it is a **different model family** from the implementer and from both earlier reviewers, who each declared that shared lineage as a limit on their own independence. Read-only on the repository; Codex disclosed writing a temporary hook and script into the working directory during crash-probe setup and restoring `packages/store/src/memory.ts` byte-for-byte, which was verified — `git status --short` and `git diff` are empty and the memory tests pass 37/37.
+
+**Finding accepted, reproduced:** the receipt claimed disabling event emission turns six tests red; it turns **ten** red (27 pass / 10 fail). The six figure predated the BUG-036..038 tests and was not re-measured when the total went from 33 to 37. Corrected, with the original claim preserved and attributed. Codex's accompanying breakdown dispute is a classification difference, not an arithmetic error — thirteen tests carry the BUG- prefix — but the row was ambiguous and now names the range.
+
+**Gaps closed that neither earlier reviewer covered:** 24 concurrent CLI writers produced 24 consistent states, transitions, events and outbox rows with sequences 1-24 and no duplicate transition keys; a SIGKILL between the writes and the commit left nothing behind on reopen; immutability held against UPDATE, DELETE and INSERT OR REPLACE on all three unique keys with foreign keys both on and off; a post-`forget` dump of every column retained none of the proposal's content or digests; and consumer recovery was characterised rather than assumed — an acknowledged event is not redelivered by `pendingEvents`, but `memory.events` and `memory_transitions` still hold it.
+
+**Also established:** the repository is no longer an unborn branch. The user committed baseline `a26fb48` on 2026-12-29, so a tracked tree now exists and later reviews can diff; the two earlier reviews attributed scope by file mtime because no history existed at the time, and that is not re-done here.
+
+**Codex's stated limits:** the concurrency run did not hold a lock to the 5-second `busy_timeout`, and the schema-20 upgrade was simulated by stripping migration 21-22 objects from a current schema rather than replaying an archived schema-20 file. **This is still not the human reviewer gate.**
+
+## Human reviewer gate — CLOSED, accepted (2026-12-29)
+
+The user reviewed the candidate and **accepted B5-05**; the task moves to VERIFIED. See ADR-013 for the decision and its deliberately narrow scope.
+
+This closes the gate that none of the three model review rounds could close. Accepted with dependency B4-07 still BLOCKED, an explicit out-of-order decision taken after the risk was stated. The three questions put to the user at the gate were not answered and remain open; acceptance does not resolve them.
+
+The findings above stand as written. Nothing in this section revises an earlier round's outcome: rounds one and two did request changes, and those requests were real.

@@ -137,3 +137,5 @@ export {
   restoreMemoryBodies,
   sqliteMemory,
 } from "./memory.ts";
+export { sqliteContext } from "./context.ts";
+export { sqliteSpecs } from "./specs.ts";

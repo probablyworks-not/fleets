@@ -28,12 +28,18 @@ import { verificationCommands, verificationDispatch } from "./verification.ts";
 
 import { memoryCommands, memoryDispatch } from "./memory.ts";
 
+import { contextCommands, contextDispatch } from "./context.ts";
+
+import { specCommands, specDispatch } from "./specs.ts";
+
 import { nativeCapabilities } from "./native-capabilities.ts";
 
 export const commands = [
   "runtime.capabilities",
   ...verificationCommands,
   ...memoryCommands,
+  ...contextCommands,
+  ...specCommands,
   "init",
   "project.register",
   "project.get",
@@ -155,6 +161,21 @@ export function dispatch(
       memoryObjects,
       actor,
       command as (typeof memoryCommands)[number],
+      input,
+    );
+  if ((contextCommands as readonly string[]).includes(command))
+    return contextDispatch(
+      db,
+      memoryObjects,
+      actor,
+      command as (typeof contextCommands)[number],
+      input,
+    );
+  if ((specCommands as readonly string[]).includes(command))
+    return specDispatch(
+      db,
+      actor,
+      command as (typeof specCommands)[number],
       input,
     );
   const clock = () => new Date();

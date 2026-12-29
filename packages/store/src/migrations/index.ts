@@ -707,6 +707,279 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'Memory events are immutable'); END;
   CREATE UNIQUE INDEX memory_events_one_deletion
     ON memory_events(memory_id) WHERE type = 'memory.forgotten';`,
+  // B5-06. A search index over curated memory, not a second source of truth:
+  // every row is derived from memory_revisions and can be rebuilt from it.
+  // FTS5 virtual tables cannot be STRICT and take no triggers of their own.
+  `CREATE VIRTUAL TABLE memory_search USING fts5(
+    memory_id UNINDEXED,
+    revision UNINDEXED,
+    title,
+    summary,
+    subject,
+    tags,
+    body,
+    tokenize = 'unicode61'
+  );`,
+
+  // B5-07. A context pack is a generated, versioned snapshot of what knowledge
+  // was put in front of one task at one instant, with the reasons it was chosen
+  // and everything that was left out. It is never an editable memory store:
+  // regenerating produces a new pack, so these rows are append-only. Items keep
+  // only a reference and a body digest, never the body text, so forgetting a
+  // memory still removes its content and the inspector reports the gap.
+  `CREATE TABLE context_packs (
+    id TEXT PRIMARY KEY NOT NULL,
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('global','project','sesh','agent')),
+    project_id TEXT REFERENCES projects(id),
+    sesh_id TEXT,
+    role TEXT,
+    task_id TEXT NOT NULL,
+    task_title TEXT NOT NULL,
+    task_goal TEXT NOT NULL,
+    task_digest TEXT NOT NULL CHECK (length(task_digest) = 64 AND task_digest NOT GLOB '*[^0-9a-f]*'),
+    query TEXT,
+    at TEXT NOT NULL,
+    assembled_at TEXT NOT NULL,
+    assembled_by TEXT NOT NULL,
+    budget_bytes INTEGER NOT NULL CHECK (budget_bytes >= 1),
+    used_bytes INTEGER NOT NULL CHECK (used_bytes >= 0 AND used_bytes <= budget_bytes),
+    item_count INTEGER NOT NULL CHECK (item_count >= 0),
+    omission_count INTEGER NOT NULL CHECK (omission_count >= 0),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id),
+    CHECK (
+      (scope_kind = 'global' AND project_id IS NULL AND sesh_id IS NULL AND role IS NULL) OR
+      (scope_kind = 'project' AND project_id IS NOT NULL AND sesh_id IS NULL AND role IS NULL) OR
+      (scope_kind = 'sesh' AND project_id IS NOT NULL AND sesh_id IS NOT NULL AND role IS NULL) OR
+      (scope_kind = 'agent' AND project_id IS NOT NULL AND sesh_id IS NULL AND role IS NOT NULL)
+    )
+  ) STRICT;
+  CREATE INDEX context_packs_scope ON context_packs(scope_kind, project_id, sesh_id, role, id);
+  CREATE INDEX context_packs_task ON context_packs(task_id, assembled_at);
+  CREATE TABLE context_pack_items (
+    pack_id TEXT NOT NULL REFERENCES context_packs(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    memory_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    kind TEXT NOT NULL CHECK (kind IN (
+      'observed_fact','user_decision','agent_observation','inference',
+      'learning','rule','skill','historical_record')),
+    authority INTEGER NOT NULL CHECK (authority >= 0),
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body_digest TEXT NOT NULL CHECK (length(body_digest) = 64 AND body_digest NOT GLOB '*[^0-9a-f]*'),
+    revision_digest TEXT NOT NULL CHECK (length(revision_digest) = 64 AND revision_digest NOT GLOB '*[^0-9a-f]*'),
+    bytes INTEGER NOT NULL CHECK (bytes >= 0),
+    relevance REAL NOT NULL,
+    task_match INTEGER NOT NULL CHECK (task_match IN (0,1)),
+    reason TEXT NOT NULL,
+    PRIMARY KEY (pack_id, ordinal),
+    UNIQUE (pack_id, memory_id)
+  ) STRICT;
+  CREATE TABLE context_pack_omissions (
+    pack_id TEXT NOT NULL REFERENCES context_packs(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    memory_id TEXT,
+    revision INTEGER CHECK (revision IS NULL OR revision >= 1),
+    reason TEXT NOT NULL CHECK (reason IN (
+      'budget_exhausted','unresolved_conflict','body_unreadable','limit_reached')),
+    detail TEXT NOT NULL,
+    PRIMARY KEY (pack_id, ordinal)
+  ) STRICT;
+  CREATE TRIGGER context_packs_no_replace BEFORE INSERT ON context_packs
+  WHEN EXISTS (SELECT 1 FROM context_packs WHERE id = NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'Context packs are immutable'); END;
+  CREATE TRIGGER context_packs_no_update BEFORE UPDATE ON context_packs
+  BEGIN SELECT RAISE(ABORT, 'Context packs are immutable'); END;
+  CREATE TRIGGER context_packs_no_delete BEFORE DELETE ON context_packs
+  BEGIN SELECT RAISE(ABORT, 'Context packs are immutable'); END;
+  CREATE TRIGGER context_pack_items_no_replace BEFORE INSERT ON context_pack_items
+  WHEN EXISTS (SELECT 1 FROM context_pack_items WHERE pack_id = NEW.pack_id AND ordinal = NEW.ordinal)
+  BEGIN SELECT RAISE(ABORT, 'Context pack items are immutable'); END;
+  CREATE TRIGGER context_pack_items_no_update BEFORE UPDATE ON context_pack_items
+  BEGIN SELECT RAISE(ABORT, 'Context pack items are immutable'); END;
+  CREATE TRIGGER context_pack_items_no_delete BEFORE DELETE ON context_pack_items
+  BEGIN SELECT RAISE(ABORT, 'Context pack items are immutable'); END;
+  CREATE TRIGGER context_pack_omissions_no_replace BEFORE INSERT ON context_pack_omissions
+  WHEN EXISTS (SELECT 1 FROM context_pack_omissions WHERE pack_id = NEW.pack_id AND ordinal = NEW.ordinal)
+  BEGIN SELECT RAISE(ABORT, 'Context pack omissions are immutable'); END;
+  CREATE TRIGGER context_pack_omissions_no_update BEFORE UPDATE ON context_pack_omissions
+  BEGIN SELECT RAISE(ABORT, 'Context pack omissions are immutable'); END;
+  CREATE TRIGGER context_pack_omissions_no_delete BEFORE DELETE ON context_pack_omissions
+  BEGIN SELECT RAISE(ABORT, 'Context pack omissions are immutable'); END;`,
+
+  // B5-08. A specification is the accepted statement of required behaviour for
+  // a project. It has exactly one way to change: a change proposal carrying
+  // deltas, which a human decides on. Accepting one appends a new immutable
+  // spec version; nothing edits a version in place, and a rejected proposal
+  // never becomes a version. Requirements reference an acceptance contract or a
+  // check by id and never restate its definition, so the spec is not a second
+  // source of truth for anything the control plane already owns.
+  `CREATE TABLE specs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    PRIMARY KEY (project_id, id)
+  ) STRICT;
+  CREATE TABLE spec_versions (
+    project_id TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version >= 0),
+    change_id TEXT,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    requirement_count INTEGER NOT NULL CHECK (requirement_count >= 0),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (project_id, spec_id, version),
+    FOREIGN KEY (project_id, spec_id) REFERENCES specs(project_id, id),
+    CHECK ((version = 0) = (change_id IS NULL))
+  ) STRICT;
+  CREATE TABLE spec_requirements (
+    project_id TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    requirement_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    statement TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    contract_id TEXT,
+    check_id TEXT,
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (project_id, spec_id, version, requirement_id),
+    FOREIGN KEY (project_id, spec_id, version)
+      REFERENCES spec_versions(project_id, spec_id, version)
+  ) STRICT;
+  CREATE TABLE spec_changes (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    base_version INTEGER NOT NULL CHECK (base_version >= 0),
+    title TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('proposed','accepted','rejected','withdrawn')),
+    proposed_by TEXT NOT NULL,
+    proposed_at TEXT NOT NULL,
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (project_id, id),
+    FOREIGN KEY (project_id, spec_id) REFERENCES specs(project_id, id)
+  ) STRICT;
+  CREATE INDEX spec_changes_spec ON spec_changes(project_id, spec_id, status, id);
+  CREATE TABLE spec_change_deltas (
+    project_id TEXT NOT NULL,
+    change_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    operation TEXT NOT NULL CHECK (operation IN ('add','modify','remove')),
+    requirement_id TEXT NOT NULL,
+    statement TEXT,
+    rationale TEXT,
+    contract_id TEXT,
+    check_id TEXT,
+    expected_digest TEXT CHECK (expected_digest IS NULL OR
+      (length(expected_digest) = 64 AND expected_digest NOT GLOB '*[^0-9a-f]*')),
+    PRIMARY KEY (project_id, change_id, ordinal),
+    UNIQUE (project_id, change_id, requirement_id),
+    FOREIGN KEY (project_id, change_id) REFERENCES spec_changes(project_id, id),
+    -- An addition or a modification must carry the new text; a removal must not,
+    -- and must name the exact text it expects to remove.
+    CHECK (
+      (operation IN ('add','modify') AND statement IS NOT NULL AND rationale IS NOT NULL) OR
+      (operation = 'remove' AND statement IS NULL AND rationale IS NULL)
+    ),
+    CHECK ((operation = 'add') = (expected_digest IS NULL))
+  ) STRICT;
+  CREATE TABLE spec_change_decisions (
+    project_id TEXT NOT NULL,
+    change_id TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('accepted','rejected','withdrawn')),
+    actor TEXT NOT NULL,
+    reason TEXT,
+    decided_at TEXT NOT NULL,
+    proposal_digest TEXT NOT NULL CHECK (length(proposal_digest) = 64 AND
+      proposal_digest NOT GLOB '*[^0-9a-f]*'),
+    resulting_version INTEGER CHECK (resulting_version IS NULL OR resulting_version >= 1),
+    PRIMARY KEY (project_id, change_id),
+    FOREIGN KEY (project_id, change_id) REFERENCES spec_changes(project_id, id),
+    CHECK ((decision = 'accepted') = (resulting_version IS NOT NULL))
+  ) STRICT;
+  CREATE TRIGGER spec_versions_no_replace BEFORE INSERT ON spec_versions
+  WHEN EXISTS (SELECT 1 FROM spec_versions
+    WHERE project_id = NEW.project_id AND spec_id = NEW.spec_id AND version = NEW.version)
+  BEGIN SELECT RAISE(ABORT, 'Spec versions are immutable'); END;
+  CREATE TRIGGER spec_versions_no_update BEFORE UPDATE ON spec_versions
+  BEGIN SELECT RAISE(ABORT, 'Spec versions are immutable'); END;
+  CREATE TRIGGER spec_versions_no_delete BEFORE DELETE ON spec_versions
+  BEGIN SELECT RAISE(ABORT, 'Spec versions are immutable'); END;
+  CREATE TRIGGER spec_requirements_no_update BEFORE UPDATE ON spec_requirements
+  BEGIN SELECT RAISE(ABORT, 'Spec requirements are immutable'); END;
+  CREATE TRIGGER spec_requirements_no_delete BEFORE DELETE ON spec_requirements
+  BEGIN SELECT RAISE(ABORT, 'Spec requirements are immutable'); END;
+  CREATE TRIGGER spec_change_deltas_no_update BEFORE UPDATE ON spec_change_deltas
+  BEGIN SELECT RAISE(ABORT, 'Spec change deltas are immutable'); END;
+  CREATE TRIGGER spec_change_deltas_no_delete BEFORE DELETE ON spec_change_deltas
+  BEGIN SELECT RAISE(ABORT, 'Spec change deltas are immutable'); END;
+  CREATE TRIGGER spec_change_decisions_no_update BEFORE UPDATE ON spec_change_decisions
+  BEGIN SELECT RAISE(ABORT, 'A spec change decision is final'); END;
+  CREATE TRIGGER spec_change_decisions_no_delete BEFORE DELETE ON spec_change_decisions
+  BEGIN SELECT RAISE(ABORT, 'A spec change decision is final'); END;`,
+
+  // B5-10 follow-up. Two gaps the OpenSpec evaluation exposed (ADR-016):
+  //
+  //  1. A requirement stated what must hold but never what behaviour to expect.
+  //     Scenarios carry that, in the WHEN/THEN form OpenSpec uses, as rows
+  //     rather than prose so they can be read and checked individually.
+  //  2. Nothing connected a requirement to the memory that motivated it, so the
+  //     path from a recorded learning to the rule it became was manual. The
+  //     reference is to a memory id and revision, never a copy of its content:
+  //     memory stays the single source of truth for what was learned.
+  //
+  // Both are carried on the delta too, because a requirement's scenarios and its
+  // motivation must be decided in the same proposal as its text.
+  `ALTER TABLE spec_requirements ADD COLUMN memory_id TEXT;
+  ALTER TABLE spec_requirements ADD COLUMN memory_revision INTEGER;
+  ALTER TABLE spec_change_deltas ADD COLUMN memory_id TEXT;
+  ALTER TABLE spec_change_deltas ADD COLUMN memory_revision INTEGER;
+  CREATE TABLE spec_requirement_scenarios (
+    project_id TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    requirement_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    name TEXT NOT NULL,
+    whens TEXT NOT NULL CHECK (json_valid(whens) AND json_type(whens) = 'array'),
+    thens TEXT NOT NULL CHECK (json_valid(thens) AND json_type(thens) = 'array'),
+    PRIMARY KEY (project_id, spec_id, version, requirement_id, ordinal),
+    UNIQUE (project_id, spec_id, version, requirement_id, name),
+    FOREIGN KEY (project_id, spec_id, version, requirement_id)
+      REFERENCES spec_requirements(project_id, spec_id, version, requirement_id)
+  ) STRICT;
+  CREATE TABLE spec_change_delta_scenarios (
+    project_id TEXT NOT NULL,
+    change_id TEXT NOT NULL,
+    requirement_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    name TEXT NOT NULL,
+    whens TEXT NOT NULL CHECK (json_valid(whens) AND json_type(whens) = 'array'),
+    thens TEXT NOT NULL CHECK (json_valid(thens) AND json_type(thens) = 'array'),
+    PRIMARY KEY (project_id, change_id, requirement_id, ordinal),
+    UNIQUE (project_id, change_id, requirement_id, name)
+  ) STRICT;
+  CREATE TRIGGER spec_requirement_scenarios_no_update
+  BEFORE UPDATE ON spec_requirement_scenarios
+  BEGIN SELECT RAISE(ABORT, 'Spec requirement scenarios are immutable'); END;
+  CREATE TRIGGER spec_requirement_scenarios_no_delete
+  BEFORE DELETE ON spec_requirement_scenarios
+  BEGIN SELECT RAISE(ABORT, 'Spec requirement scenarios are immutable'); END;
+  CREATE TRIGGER spec_change_delta_scenarios_no_update
+  BEFORE UPDATE ON spec_change_delta_scenarios
+  BEGIN SELECT RAISE(ABORT, 'Spec change delta scenarios are immutable'); END;
+  CREATE TRIGGER spec_change_delta_scenarios_no_delete
+  BEFORE DELETE ON spec_change_delta_scenarios
+  BEGIN SELECT RAISE(ABORT, 'Spec change delta scenarios are immutable'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;
