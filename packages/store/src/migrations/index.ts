@@ -1029,6 +1029,14 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are immutable'); END;
   CREATE TRIGGER conductor_confirmations_no_delete BEFORE DELETE ON conductor_confirmations
   BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are retained'); END;`,
+  // B5-11: a context pack's subject generalizes from a task to any consumer.
+  // Additive, with defaults that describe what every existing row already is,
+  // so packs assembled before this migration keep verifying against their own
+  // digests rather than being rewritten.
+  `ALTER TABLE context_packs ADD COLUMN consumer_kind TEXT NOT NULL DEFAULT 'task'
+    CHECK (consumer_kind IN ('task', 'conductor', 'assignment', 'verifier', 'reviewer', 'client'));
+  ALTER TABLE context_packs ADD COLUMN consumer_role TEXT NOT NULL DEFAULT 'task';
+  CREATE INDEX context_packs_consumer ON context_packs(consumer_kind, task_id, assembled_at);`,
 ] as const;
 
 export const schemaVersion = migrations.length;

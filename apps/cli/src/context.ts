@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { contextService } from "@flock/domain";
-import type { ContextRequest } from "@flock/domain";
+import { contextConsumerKinds, contextService } from "@flock/domain";
+import type { ContextConsumer, ContextRequest } from "@flock/domain";
 import { sqliteContext, sqliteMemory } from "@flock/store";
-import { integer, object, string } from "./inputs.ts";
+import { choice, integer, object, string } from "./inputs.ts";
 import { memoryScopeOf } from "./memory.ts";
 
 export const contextCommands = [
@@ -15,16 +15,40 @@ export const contextCommands = [
   "context.verify",
 ] as const;
 
+function consumerOf(value: unknown): ContextConsumer {
+  const input = object(value);
+  return {
+    kind: choice(input.kind, contextConsumerKinds),
+    id: string(input.id),
+    role: string(input.role),
+    title: string(input.title),
+    goal: input.goal === undefined ? "" : string(input.goal),
+  };
+}
+
 function requestOf(value: unknown): ContextRequest {
   const input = object(value);
-  const task = object(input.task);
+  // Exactly one of consumer or task; the service refuses both and neither.
+  // `task` is the pre-B5-11 spelling and stays accepted so existing callers
+  // and their stored packs are not invalidated by the generalization.
+  const subject =
+    input.consumer !== undefined
+      ? { consumer: consumerOf(input.consumer) }
+      : input.task !== undefined
+        ? {
+            task: (() => {
+              const task = object(input.task);
+              return {
+                taskId: string(task.taskId),
+                title: string(task.title),
+                goal: task.goal === undefined ? "" : string(task.goal),
+              };
+            })(),
+          }
+        : {};
   return {
     scope: memoryScopeOf(input.scope),
-    task: {
-      taskId: string(task.taskId),
-      title: string(task.title),
-      goal: task.goal === undefined ? "" : string(task.goal),
-    },
+    ...subject,
     query:
       input.query === undefined || input.query === null
         ? null

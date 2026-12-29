@@ -37,7 +37,46 @@ import type {
   MemoryScope,
 } from "./memory.ts";
 
-/** The task a pack is assembled for. Identity only — never a second task store. */
+/**
+ * Who a pack is assembled for (B5-11, ADR-017). The subject of a context pack
+ * generalizes from a task to any consumer, because context is a **shared
+ * service**: the Conductor's intake, an agent's assignment, the verifier, a
+ * reviewer and a client all read knowledge through this one surface, under the
+ * same authority ladder, with the same recorded omissions. Identity only —
+ * never a second store for any of them.
+ */
+export type ContextConsumerKind =
+  | "task"
+  | "conductor"
+  | "assignment"
+  | "verifier"
+  | "reviewer"
+  | "client";
+
+export const contextConsumerKinds: readonly ContextConsumerKind[] = [
+  "task",
+  "conductor",
+  "assignment",
+  "verifier",
+  "reviewer",
+  "client",
+];
+
+export type ContextConsumer = Readonly<{
+  kind: ContextConsumerKind;
+  /** The consumer's own id: a task id, a proposal id, an assignment id. */
+  id: string;
+  /** The role the consumer acts as, which a policy may restrict on. */
+  role: string;
+  title: string;
+  goal: string;
+}>;
+
+/**
+ * The original task-shaped subject, retained because packs assembled before
+ * B5-11 are stored with it and must keep verifying against their own digests.
+ * New callers pass a `consumer`.
+ */
 export type ContextTask = Readonly<{
   taskId: string;
   title: string;
@@ -46,7 +85,10 @@ export type ContextTask = Readonly<{
 
 export type ContextRequest = Readonly<{
   scope: MemoryScope;
-  task: ContextTask;
+  /** The consumer this pack is for. Exactly one of `consumer` or `task`. */
+  consumer?: ContextConsumer;
+  /** Legacy task subject, equivalent to a consumer of kind `task`. */
+  task?: ContextTask;
   /** Optional free-text query; relevance ranks within authority, never above it. */
   query: string | null;
   /** Hard byte budget for item bodies. */
@@ -59,8 +101,8 @@ export type ContextPack = Readonly<{
   packId: string;
   schemaVersion: number;
   scope: MemoryScope;
-  task: ContextTask;
-  taskDigest: string;
+  consumer: ContextConsumer;
+  consumerDigest: string;
   query: string | null;
   /** The instant knowledge was evaluated at. */
   at: string;
@@ -87,7 +129,11 @@ export type ContextPackItem = Readonly<{
   revisionDigest: string;
   bytes: number;
   relevance: number;
-  /** Whether the memory's applicability or tags name this exact task. */
+  /**
+   * Whether the memory's applicability or tags name this consumer's exact id.
+   * The field keeps its original name so packs assembled before B5-11 still
+   * verify against their recorded digests.
+   */
   taskMatch: boolean;
   /** Why this item is here, in the order it is. */
   reason: string;
@@ -159,28 +205,82 @@ function positiveInteger(value: unknown, field: string, max: number): number {
   return value as number;
 }
 
-export function validateContextTask(task: ContextTask): ContextTask {
+export function validateContextConsumer(
+  consumer: ContextConsumer,
+): ContextConsumer {
+  if (!consumer || typeof consumer !== "object") {
+    throw new MemoryError("invalid_input", "Expected a context consumer");
+  }
+  if (!contextConsumerKinds.includes(consumer.kind)) {
+    throw new MemoryError("invalid_input", "Invalid context consumer kind");
+  }
+  if (!label(consumer.id, 128)) {
+    throw new MemoryError("invalid_input", "Invalid context consumer id");
+  }
+  if (!label(consumer.role, 128)) {
+    throw new MemoryError("invalid_input", "Invalid context consumer role");
+  }
+  if (!label(consumer.title)) {
+    throw new MemoryError("invalid_input", "Invalid context consumer title");
+  }
+  if (typeof consumer.goal !== "string" || consumer.goal.length > 4096) {
+    throw new MemoryError("invalid_input", "Invalid context consumer goal");
+  }
+  return Object.freeze({
+    kind: consumer.kind,
+    id: consumer.id,
+    role: consumer.role,
+    title: consumer.title,
+    goal: consumer.goal,
+  });
+}
+
+/** The legacy task subject as a consumer. Kept exactly digest-compatible. */
+export function taskAsConsumer(task: ContextTask): ContextConsumer {
   if (!task || typeof task !== "object") {
     throw new MemoryError("invalid_input", "Expected a task");
   }
-  if (!label(task.taskId, 128)) {
-    throw new MemoryError("invalid_input", "Invalid task id");
-  }
-  if (!label(task.title)) {
-    throw new MemoryError("invalid_input", "Invalid task title");
-  }
-  if (typeof task.goal !== "string" || task.goal.length > 4096) {
-    throw new MemoryError("invalid_input", "Invalid task goal");
-  }
-  return Object.freeze({
-    taskId: task.taskId,
+  return validateContextConsumer({
+    kind: "task",
+    id: task.taskId,
+    role: "task",
     title: task.title,
     goal: task.goal,
   });
 }
 
+export function validateContextTask(task: ContextTask): ContextTask {
+  const consumer = taskAsConsumer(task);
+  return Object.freeze({
+    taskId: consumer.id,
+    title: consumer.title,
+    goal: consumer.goal,
+  });
+}
+
+/**
+ * The preimage a consumer's digest is taken over.
+ *
+ * A consumer of kind `task` hashes exactly the three fields the pre-B5-11
+ * subject hashed, in the same order, so **every pack assembled before B5-11
+ * still verifies against its recorded digest**. Any other kind hashes its kind
+ * and role as well, so two consumers that differ only in who they are cannot
+ * collide.
+ */
+export function contextConsumerPreimage(consumer: ContextConsumer): string {
+  return consumer.kind === "task"
+    ? JSON.stringify([consumer.id, consumer.title, consumer.goal])
+    : JSON.stringify([
+        consumer.kind,
+        consumer.id,
+        consumer.role,
+        consumer.title,
+        consumer.goal,
+      ]);
+}
+
 export function contextTaskPreimage(task: ContextTask): string {
-  return JSON.stringify([task.taskId, task.title, task.goal]);
+  return contextConsumerPreimage(taskAsConsumer(task));
 }
 
 /**
@@ -197,7 +297,7 @@ export function contextPackPreimage(
   return JSON.stringify([
     pack.schemaVersion,
     pack.scope,
-    pack.taskDigest,
+    pack.consumerDigest,
     pack.query,
     pack.at,
     pack.budgetBytes,
@@ -260,12 +360,31 @@ function selectionReason(candidate: Candidate): string {
   return parts.join("; ");
 }
 
+/**
+ * Whether `actor` may assemble context for this consumer in this scope
+ * (B5-11). Scope authorization alone says what knowledge exists; this says who
+ * may ask for it on whose behalf, so an assignment cannot request a reviewer's
+ * context by relabelling itself. A refusal is explicit: the caller is told it
+ * may not read, and is never handed a silently narrowed pack instead.
+ */
+export type ContextConsumerAuthorization = (
+  actor: string,
+  scope: MemoryScope,
+  consumer: ContextConsumer,
+) => boolean;
+
 export function contextService(
   records: ContextRepository,
   memories: MemoryRepository,
   authorize: MemoryAuthorization,
   clock: () => Date,
   createId: () => string,
+  /**
+   * Optional per-consumer policy. The default permits any consumer the actor
+   * is already authorized to read the scope for, which preserves pre-B5-11
+   * behaviour exactly; a transport supplies a stricter one.
+   */
+  authorizeConsumer: ContextConsumerAuthorization = () => true,
 ) {
   function now(): string {
     return clock()
@@ -281,6 +400,20 @@ export function contextService(
       throw new MemoryError(
         "unauthorized",
         "Actor is not authorized to read memory in this scope",
+      );
+    }
+  }
+
+  function permitConsumer(
+    actor: string,
+    scope: MemoryScope,
+    consumer: ContextConsumer,
+  ) {
+    permit(actor, scope);
+    if (!authorizeConsumer(actor, scope, consumer)) {
+      throw new MemoryError(
+        "unauthorized",
+        `Actor is not authorized to assemble ${consumer.kind} context in this scope`,
       );
     }
   }
@@ -324,8 +457,17 @@ export function contextService(
         throw new MemoryError("invalid_input", "Expected a context request");
       }
       const scope = requireScope(request.scope);
-      permit(actor, scope);
-      const task = validateContextTask(request.task);
+      if ((request.consumer === undefined) === (request.task === undefined)) {
+        throw new MemoryError(
+          "invalid_input",
+          "Expected exactly one of consumer or task",
+        );
+      }
+      const consumer =
+        request.consumer === undefined
+          ? taskAsConsumer(request.task as ContextTask)
+          : validateContextConsumer(request.consumer);
+      permitConsumer(actor, scope, consumer);
       const budgetBytes = positiveInteger(
         request.budgetBytes,
         "context budget",
@@ -361,8 +503,8 @@ export function contextService(
             authority: memoryAuthority(record.entry.kind),
             relevance: relevance.get(record.entry.memoryId) ?? 0,
             taskMatch:
-              record.revision.applicability.includes(task.taskId) ||
-              record.revision.tags.includes(task.taskId),
+              record.revision.applicability.includes(consumer.id) ||
+              record.revision.tags.includes(consumer.id),
             effectiveFrom: record.revision.effectiveFrom,
           }))
           .sort(compareCandidates);
@@ -457,8 +599,8 @@ export function contextService(
           packId: createId(),
           schemaVersion: 1,
           scope,
-          task,
-          taskDigest: memories.digest(contextTaskPreimage(task)),
+          consumer,
+          consumerDigest: memories.digest(contextConsumerPreimage(consumer)),
           query,
           at,
           assembledAt: at,
@@ -601,7 +743,9 @@ export function contextService(
       const lines: string[] = [];
       lines.push(`# Context pack ${view.pack.packId}`);
       lines.push("");
-      lines.push(`- Task: ${view.pack.task.taskId} — ${view.pack.task.title}`);
+      lines.push(
+        `- For: ${view.pack.consumer.kind} ${view.pack.consumer.id} (role ${view.pack.consumer.role}) — ${view.pack.consumer.title}`,
+      );
       lines.push(`- Scope: ${view.pack.scope.kind}`);
       lines.push(
         `- Assembled: ${view.pack.assembledAt} by ${view.pack.assembledBy}`,

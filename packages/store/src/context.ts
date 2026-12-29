@@ -8,14 +8,15 @@
  * removes its content from disk.
  */
 
-import { MemoryError } from "@flock/domain";
+import { contextConsumerKinds, MemoryError } from "@flock/domain";
 import type {
   ContextPack,
   ContextPackItem,
   ContextPackOmission,
   ContextOmissionReason,
   ContextRepository,
-  ContextTask,
+  ContextConsumer,
+  ContextConsumerKind,
   MemoryKind,
   MemoryScope,
 } from "@flock/domain";
@@ -113,9 +114,18 @@ function scopeOf(row: Row): MemoryScope {
   }
 }
 
-function taskOf(row: Row): ContextTask {
+function consumerOf(row: Row): ContextConsumer {
+  const kind = text(row.consumer_kind, "consumer_kind");
+  if (!contextConsumerKinds.includes(kind as ContextConsumerKind)) {
+    throw new Error(`Context pack has an unknown consumer kind: ${kind}`);
+  }
+  // The subject columns predate B5-11 and are reused as the consumer's
+  // identity; a row written before that migration reads back as kind `task`
+  // and role `task`, which is exactly what it was.
   return Object.freeze({
-    taskId: text(row.task_id, "task_id"),
+    kind: kind as ContextConsumerKind,
+    id: text(row.task_id, "task_id"),
+    role: text(row.consumer_role, "consumer_role"),
     title: text(row.task_title, "task_title"),
     goal: text(row.task_goal, "task_goal"),
   });
@@ -126,8 +136,8 @@ function packOf(row: Row): ContextPack {
     packId: text(row.id, "id"),
     schemaVersion: count(row.schema_version, "schema_version"),
     scope: scopeOf(row),
-    task: taskOf(row),
-    taskDigest: text(row.task_digest, "task_digest"),
+    consumer: consumerOf(row),
+    consumerDigest: text(row.task_digest, "task_digest"),
     query: optionalText(row.query, "query"),
     at: text(row.at, "at"),
     assembledAt: text(row.assembled_at, "assembled_at"),
@@ -175,8 +185,8 @@ export function sqliteContext(db: DatabaseSync): ContextRepository {
       id, schema_version, scope_kind, project_id, sesh_id, role,
       task_id, task_title, task_goal, task_digest, query, at,
       assembled_at, assembled_by, budget_bytes, used_bytes,
-      item_count, omission_count, digest
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      item_count, omission_count, digest, consumer_kind, consumer_role
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `);
   const insertItem = db.prepare(`
     INSERT INTO context_pack_items (
@@ -241,10 +251,10 @@ export function sqliteContext(db: DatabaseSync): ContextRepository {
         projectId,
         seshId,
         role,
-        pack.task.taskId,
-        pack.task.title,
-        pack.task.goal,
-        pack.taskDigest,
+        pack.consumer.id,
+        pack.consumer.title,
+        pack.consumer.goal,
+        pack.consumerDigest,
         pack.query,
         pack.at,
         pack.assembledAt,
@@ -254,6 +264,8 @@ export function sqliteContext(db: DatabaseSync): ContextRepository {
         pack.itemCount,
         pack.omissionCount,
         pack.digest,
+        pack.consumer.kind,
+        pack.consumer.role,
       );
       for (const item of items) {
         insertItem.run(
