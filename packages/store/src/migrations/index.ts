@@ -980,6 +980,55 @@ const migrations = [
   CREATE TRIGGER spec_change_delta_scenarios_no_delete
   BEFORE DELETE ON spec_change_delta_scenarios
   BEGIN SELECT RAISE(ABORT, 'Spec change delta scenarios are immutable'); END;`,
+  `CREATE TABLE conductor_proposals (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    idempotency_key TEXT NOT NULL,
+    request_fingerprint TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    proposed_by TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    recommendation TEXT NOT NULL CHECK (recommendation IN ('attach', 'create', 'conflict')),
+    target_sesh_id TEXT,
+    target_sesh_version INTEGER CHECK (target_sesh_version IS NULL OR target_sesh_version >= 1),
+    content TEXT NOT NULL CHECK (json_valid(content) AND json_type(content) = 'object'),
+    state TEXT NOT NULL CHECK (state IN ('open', 'confirmed', 'canceled')),
+    decided_by TEXT,
+    decided_at TEXT,
+    CHECK ((recommendation = 'attach') = (target_sesh_id IS NOT NULL)),
+    CHECK ((target_sesh_id IS NULL) = (target_sesh_version IS NULL)),
+    CHECK ((state = 'open') = (decided_at IS NULL)),
+    CHECK ((decided_at IS NULL) = (decided_by IS NULL)),
+    UNIQUE (project_id, idempotency_key)
+  ) STRICT;
+  CREATE INDEX conductor_proposals_project ON conductor_proposals(project_id, id);
+  CREATE TRIGGER conductor_proposals_no_content_change BEFORE UPDATE ON conductor_proposals
+  WHEN NEW.content IS NOT OLD.content OR NEW.digest IS NOT OLD.digest
+    OR NEW.recommendation IS NOT OLD.recommendation
+    OR NEW.target_sesh_id IS NOT OLD.target_sesh_id
+    OR NEW.target_sesh_version IS NOT OLD.target_sesh_version
+    OR NEW.proposed_by IS NOT OLD.proposed_by
+  BEGIN SELECT RAISE(ABORT, 'A Conductor proposal is immutable once written'); END;
+  CREATE TRIGGER conductor_proposals_decided_once BEFORE UPDATE ON conductor_proposals
+  WHEN OLD.state <> 'open'
+  BEGIN SELECT RAISE(ABORT, 'A Conductor proposal is decided once'); END;
+  CREATE TRIGGER conductor_proposals_no_delete BEFORE DELETE ON conductor_proposals
+  BEGIN SELECT RAISE(ABORT, 'Conductor proposals are retained'); END;
+  CREATE TABLE conductor_confirmations (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    idempotency_key TEXT NOT NULL,
+    proposal_id TEXT NOT NULL REFERENCES conductor_proposals(id),
+    fingerprint TEXT NOT NULL,
+    result TEXT NOT NULL CHECK (json_valid(result) AND json_type(result) = 'object'),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, idempotency_key)
+  ) STRICT;
+  CREATE TRIGGER conductor_confirmations_no_update BEFORE UPDATE ON conductor_confirmations
+  BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are immutable'); END;
+  CREATE TRIGGER conductor_confirmations_no_delete BEFORE DELETE ON conductor_confirmations
+  BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

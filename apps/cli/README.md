@@ -16,6 +16,9 @@ The CLI exits after each command. On success it emits `{"ok":true,"result":...}`
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `project.register`                         | `root`                                                                                                                             |
 | `project.get`, `project.inspect`           | `projectId`; inspect also takes `root` and optional `requireClean`                                                                 |
+| `conductor.propose`                        | `projectId`, `idempotencyKey`, `intent`, optional `examples`, `exclusions`, `title`, `correlationId`, `ttlSeconds`                 |
+| `conductor.get`                            | `projectId`, `proposalId`                                                                                                          |
+| `conductor.confirm`                        | `projectId`, `proposalId`, `digest`, `idempotencyKey`, `decision` as `confirm` or `cancel`, optional `correlationId`               |
 | `sesh.register`                            | `projectId`, `title`, `idempotencyKey`, optional `correlationId`                                                                   |
 | `sesh.cancel`, `sesh.reopen`               | `projectId`, `seshId`, `expectedVersion`, `idempotencyKey`, optional `correlationId`                                               |
 | `sesh.get`, `goal.list`                    | `projectId`, `seshId`; goal list accepts optional `afterId` and `limit`                                                            |

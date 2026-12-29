@@ -8,6 +8,7 @@ import {
   SeshError,
   SpecError,
 } from "@flock/domain";
+import { ConductorError } from "@flock/runtime";
 import { openStore, schemaVersion } from "@flock/store";
 import { commands, dispatch } from "./commands.ts";
 import { choice, CliError, object } from "./inputs.ts";
@@ -69,7 +70,8 @@ try {
     error instanceof AcceptanceError ||
     error instanceof MemoryError ||
     error instanceof SpecError ||
-    error instanceof JournalError;
+    error instanceof JournalError ||
+    error instanceof ConductorError;
   process.stderr.write(
     JSON.stringify({
       ok: false,

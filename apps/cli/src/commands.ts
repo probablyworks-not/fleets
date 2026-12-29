@@ -34,12 +34,15 @@ import { specCommands, specDispatch } from "./specs.ts";
 
 import { nativeCapabilities } from "./native-capabilities.ts";
 
+import { conductorCommands, conductorDispatch } from "./conductor.ts";
+
 export const commands = [
   "runtime.capabilities",
   ...verificationCommands,
   ...memoryCommands,
   ...contextCommands,
   ...specCommands,
+  ...conductorCommands,
   "init",
   "project.register",
   "project.get",
@@ -169,6 +172,13 @@ export function dispatch(
       memoryObjects,
       actor,
       command as (typeof contextCommands)[number],
+      input,
+    );
+  if ((conductorCommands as readonly string[]).includes(command))
+    return conductorDispatch(
+      db,
+      actor,
+      command as (typeof conductorCommands)[number],
       input,
     );
   if ((specCommands as readonly string[]).includes(command))
