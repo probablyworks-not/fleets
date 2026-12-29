@@ -1037,6 +1037,80 @@ const migrations = [
     CHECK (consumer_kind IN ('task', 'conductor', 'assignment', 'verifier', 'reviewer', 'client'));
   ALTER TABLE context_packs ADD COLUMN consumer_role TEXT NOT NULL DEFAULT 'task';
   CREATE INDEX context_packs_consumer ON context_packs(consumer_kind, task_id, assembled_at);`,
+  // B5-13: the Conductor's situational snapshot. A generated, versioned,
+  // read-only projection, immutable by trigger, on the same discipline as a
+  // context pack (ADR-014): it records references and counts, never bodies,
+  // and every source that contributed nothing is recorded as an omission.
+  `CREATE TABLE conductor_contexts (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    at TEXT NOT NULL,
+    assembled_by TEXT NOT NULL,
+    knowledge_pack_id TEXT,
+    knowledge_pack_digest TEXT
+      CHECK (knowledge_pack_digest IS NULL OR
+        (length(knowledge_pack_digest) = 64 AND knowledge_pack_digest NOT GLOB '*[^0-9a-f]*')),
+    knowledge_item_count INTEGER NOT NULL CHECK (knowledge_item_count >= 0),
+    knowledge_omission_count INTEGER NOT NULL CHECK (knowledge_omission_count >= 0),
+    session_count INTEGER NOT NULL CHECK (session_count >= 0),
+    spec_count INTEGER NOT NULL CHECK (spec_count >= 0),
+    omission_count INTEGER NOT NULL CHECK (omission_count >= 0),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    CHECK ((knowledge_pack_id IS NULL) = (knowledge_pack_digest IS NULL))
+  ) STRICT;
+  CREATE INDEX conductor_contexts_project ON conductor_contexts(project_id, at, id);
+  CREATE TABLE conductor_context_sessions (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    sesh_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('draft', 'canceled')),
+    sesh_version INTEGER NOT NULL CHECK (sesh_version >= 1),
+    changed_at TEXT NOT NULL,
+    goal_count INTEGER NOT NULL CHECK (goal_count >= 0),
+    goal_id TEXT,
+    goal_revision INTEGER CHECK (goal_revision IS NULL OR goal_revision >= 1),
+    intent TEXT,
+    PRIMARY KEY (context_id, ordinal),
+    CHECK ((goal_id IS NULL) = (goal_revision IS NULL))
+  ) STRICT;
+  CREATE TABLE conductor_context_specs (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    spec_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version >= 0),
+    requirement_count INTEGER NOT NULL CHECK (requirement_count >= 0),
+    digest TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TABLE conductor_context_omissions (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    source TEXT NOT NULL CHECK (source IN
+      ('sessions', 'specs', 'knowledge', 'verification', 'blockers')),
+    reason TEXT NOT NULL CHECK (reason IN
+      ('source_empty', 'limit_reached', 'source_unsupported', 'unauthorized')),
+    detail TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TRIGGER conductor_contexts_no_update BEFORE UPDATE ON conductor_contexts
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_contexts_no_delete BEFORE DELETE ON conductor_contexts
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_sessions_no_update BEFORE UPDATE ON conductor_context_sessions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_sessions_no_delete BEFORE DELETE ON conductor_context_sessions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_specs_no_update BEFORE UPDATE ON conductor_context_specs
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_specs_no_delete BEFORE DELETE ON conductor_context_specs
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_omissions_no_update BEFORE UPDATE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_omissions_no_delete BEFORE DELETE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

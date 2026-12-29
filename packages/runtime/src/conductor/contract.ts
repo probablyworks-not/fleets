@@ -244,3 +244,117 @@ export type ProposalStore = {
     content: GoalContent,
   ): GoalRevision;
 };
+
+/* ------------------------------------------------------------------ *
+ * Situational snapshot: conductor.context (B5-13)                      *
+ * ------------------------------------------------------------------ */
+
+/** A draft Session as the situational snapshot records it. */
+export type ConductorContextSession = Readonly<{
+  ordinal: number;
+  seshId: string;
+  title: string;
+  status: "draft" | "canceled";
+  seshVersion: number;
+  changedAt: string;
+  goalCount: number;
+  /** The latest goal revision, or null when the Session has no goal yet. */
+  goalId: string | null;
+  goalRevision: number | null;
+  intent: string | null;
+}>;
+
+/** An accepted specification head as the snapshot records it. */
+export type ConductorContextSpec = Readonly<{
+  ordinal: number;
+  specId: string;
+  title: string;
+  version: number;
+  requirementCount: number;
+  digest: string;
+}>;
+
+export type ConductorContextOmissionSource =
+  | "sessions"
+  | "specs"
+  | "knowledge"
+  | "verification"
+  | "blockers";
+
+export type ConductorContextOmissionReason =
+  | "source_empty"
+  | "limit_reached"
+  | "source_unsupported"
+  | "unauthorized";
+
+/** Why a source contributed nothing. Never an absence, always a record. */
+export type ConductorContextOmission = Readonly<{
+  ordinal: number;
+  source: ConductorContextOmissionSource;
+  reason: ConductorContextOmissionReason;
+  detail: string;
+}>;
+
+/**
+ * Approved knowledge enters the snapshot as a reference to a context pack
+ * assembled for a `conductor` consumer, never as text, so forgetting a memory
+ * leaves no readable copy here.
+ */
+export type KnowledgeReference = Readonly<{
+  packId: string;
+  digest: string;
+  itemCount: number;
+  omissionCount: number;
+}>;
+
+export type ConductorContext = Readonly<{
+  contextId: string;
+  projectId: string;
+  schemaVersion: number;
+  at: string;
+  assembledBy: string;
+  knowledgePackId: string | null;
+  knowledgePackDigest: string | null;
+  knowledgeItemCount: number;
+  knowledgeOmissionCount: number;
+  sessionCount: number;
+  specCount: number;
+  omissionCount: number;
+  digest: string;
+}>;
+
+export type ConductorContextView = Readonly<{
+  context: ConductorContext;
+  sessions: readonly ConductorContextSession[];
+  specs: readonly ConductorContextSpec[];
+  omissions: readonly ConductorContextOmission[];
+}>;
+
+/** Storage for situational snapshots. Every method runs inside `transaction`. */
+export type SituationStore = {
+  transaction<T>(work: () => T): T;
+  hasProject(projectId: string): boolean;
+  /** Draft Sessions with their latest goal and goal count, ordered by id. */
+  situationSeshes(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextSession, "ordinal">[];
+  /** Accepted specification heads, ordered by id. */
+  specHeads(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextSpec, "ordinal">[];
+  insertContext(
+    context: ConductorContext,
+    sessions: readonly ConductorContextSession[],
+    specs: readonly ConductorContextSpec[],
+    omissions: readonly ConductorContextOmission[],
+  ): void;
+  getContext(
+    projectId: string,
+    contextId: string,
+  ): ConductorContext | undefined;
+  contextSessions(contextId: string): readonly ConductorContextSession[];
+  contextSpecs(contextId: string): readonly ConductorContextSpec[];
+  contextOmissions(contextId: string): readonly ConductorContextOmission[];
+};

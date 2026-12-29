@@ -14,4 +14,12 @@ export {
   maxProposalTtlSeconds,
 } from "./intake.ts";
 export type { ProposeRequest, ConfirmRequest } from "./intake.ts";
+export {
+  conductorSituation,
+  situationPreimage,
+  situationSources,
+  maxSituationSessions,
+  maxSituationSpecs,
+} from "./situation.ts";
+export type { KnowledgeAssembler } from "./situation.ts";
 export type { SeshDirectory, Dispatcher } from "./service.ts";

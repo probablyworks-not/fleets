@@ -140,3 +140,4 @@ export {
 export { sqliteContext } from "./context.ts";
 export { sqliteSpecs } from "./specs.ts";
 export { sqliteConductor } from "./conductor.ts";
+export { sqliteSituation } from "./situation.ts";
