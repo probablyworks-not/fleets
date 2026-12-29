@@ -213,3 +213,18 @@ Fixed on user instruction, in `tests/build.test.ts` ("a profile process that exi
 - **Falsification.** With the deadline set to 0 — that is, a single immediate check with no waiting — the test fails. The wait is therefore load-bearing rather than decorative.
 - **Verification.** **12 consecutive full-suite runs, 282 tests, 0 failures**, plus 5 runs of `tests/build.test.ts` alone. Stated honestly: at the previously observed ~1-in-5 rate, 12 clean runs would occur by chance about 7% of the time, so this is strong evidence rather than proof. What raises confidence above the run count is that the fix removes the identified root cause directly, and that the falsification shows the new wait is doing the work.
 - **Not claimed.** No other fixed sleep in the suite was audited; `tests/build.test.ts` was the only file with this pattern (`grep setTimeout(resolve` returns one hit, now replaced).
+
+
+## Native dispatch investigation checkpoint — 2026-12-29 (no BUG ID)
+
+The direct Codex initialization error was not reproduced in plain Terminal: exact CLI flags, matching synthetic fixture hash, exit 0, 12.15 seconds and observed local file read plus exact expected output. Agent-session loopback bind reproduced EPERM; plain Terminal bind succeeded. No Flock defect was reproduced, so assigning a BUG ID or inventing a regression fix would be misleading. The T3 Codex exit 1 and Claude 100-second timeout remain separate investigations/unverified; no retry yet and no timeout changed. Evidence, commands and limitations: [H1 comparison](Docs/engineering/B4-07-NATIVE-DISPATCH-BLOCKER.md#h1-comparison--2026-12-29).
+
+## T3 Codex diagnostic checkpoint — 2026-12-29 (no BUG ID)
+
+The earlier exit-1 provider startup failure did not reproduce from plain Terminal. T3 exit 2 waiting after 15.61 seconds was correlated with an actual Codex native turn and a supervised in-scope read command approval request; it was cancelled on intentional shutdown. No new implementation defect demonstrated; do not weaken approvals, widen deadlines or invent fixes. Claude's prior timeout remains investigation/unverified. [Evidence](Docs/engineering/B4-07-NATIVE-DISPATCH-BLOCKER.md#t3-codex-environment-comparison--2026-12-29).
+
+## BUG-041 — temporary diagnostic harness rejects Codex's valid read wrapper (2026-12-29)
+
+- Scope: investigator-owned scratch runner only, not Flock production implementation. Expected: the exact frozen read command at the fixture cwd reaches explicit user approval. Actual: second T3 Codex diagnostic returned exit 2 waiting; valid /bin/zsh -c wrapper was refused with `Unrecognized shell wrapper; refusing.` Approval never executed; server shutdown cancelled the run.
+- Root cause: temporary wrapper validator accepted only -lc. Corrected copy `/tmp/flock-t3-codex-complete-fixed.sevv406c/run.py` allows -c or -lc but requires exact literal quoted command and previously verified cwd/request identity. The original runner and failure evidence remain untouched.
+- Regression: actual extracted original validator returned false for the captured command; corrected validator returned true. Eight corrected cases passed, including -lc and rejection of extra commands, redirect, outside target, unknown wrapper/executable and unquoted regex. Offline fix verified; live recheck unverified, no additional authorized attempt. No product defect or gate advancement. [Evidence](Docs/engineering/B4-07-NATIVE-DISPATCH-BLOCKER.md#claude-and-supervised-codex-follow-up--2026-12-29).
