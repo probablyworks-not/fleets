@@ -10,6 +10,8 @@ export { conductorService } from "./service.ts";
 export {
   conductorIntake,
   proposalDigest,
+  proposalSchemaVersion,
+  defaultMaxTasks,
   defaultProposalTtlSeconds,
   maxProposalTtlSeconds,
 } from "./intake.ts";

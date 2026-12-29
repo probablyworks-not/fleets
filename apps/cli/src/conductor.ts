@@ -3,7 +3,7 @@ import { conductorIntake, conductorSituation } from "@flock/runtime";
 import type { KnowledgeAssembler } from "@flock/runtime";
 import { sqliteConductor, sqliteSituation } from "@flock/store";
 import type { DatabaseSync } from "node:sqlite";
-import { array, choice, integer, string } from "./inputs.ts";
+import { array, choice, integer, object, string } from "./inputs.ts";
 import { conductorKnowledge } from "./context.ts";
 
 export const conductorCommands = [
@@ -81,6 +81,22 @@ export function conductorDispatch(
           input.ttlSeconds === undefined
             ? undefined
             : integer(input.ttlSeconds),
+        contextId: optionalText(input.contextId),
+        contextDigest: optionalText(input.contextDigest),
+        // Advice is accepted, never produced here: no model is wired to this
+        // CLI, and B5-19 owns obtaining advice. Passing an envelope exercises
+        // the validated path; the CLI never invents one.
+        advice: input.advice,
+        authorizedScope:
+          input.authorizedScope === undefined
+            ? undefined
+            : array(input.authorizedScope, (value) => {
+                const item = object(value);
+                return {
+                  path: string(item.path),
+                  access: choice(item.access, ["read", "write"] as const),
+                };
+              }),
       });
     case "conductor.get":
       return intake.get(string(input.projectId), string(input.proposalId));

@@ -600,6 +600,12 @@ test("isMonotonic itself rejects a decision that lowered caution", () => {
     needsHuman: false,
     advised: true,
     refusals: [],
+    restatedIntent: null,
+    template: null,
+    roles: [],
+    plan: null,
+    citations: [],
+    provenance: null,
   };
   assert.equal(isMonotonic(base, cheating), false);
   assert.equal(isMonotonic(base, reduceWithAdvice(base, null)), true);

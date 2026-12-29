@@ -27,7 +27,7 @@
  * the advisor proposed and why it did not take effect.
  */
 
-import type { Scope } from "@flock/domain";
+import type { PlanContract as _PlanContract, Scope } from "@flock/domain";
 import type {
   AdvisorEnvelope,
   AdvisedDecision,
@@ -90,6 +90,12 @@ export function reduceWithAdvice(
       needsHuman: floor.needsHuman,
       advised: false,
       refusals: Object.freeze([]),
+      restatedIntent: null,
+      template: null,
+      roles: Object.freeze([]),
+      plan: null,
+      citations: Object.freeze([]),
+      provenance: null,
     });
   }
 
@@ -183,6 +189,17 @@ export function reduceWithAdvice(
     needsHuman,
     advised: true,
     refusals: Object.freeze(refusals),
+    restatedIntent: suggestion.restatedIntent,
+    template: suggestion.template,
+    roles: suggestion.roles,
+    plan: suggestion.plan,
+    citations: suggestion.citations,
+    provenance: Object.freeze({
+      model: advice.model,
+      effort: advice.effort,
+      promptDigest: advice.promptDigest,
+      contextDigest: advice.contextDigest,
+    }),
   });
 }
 

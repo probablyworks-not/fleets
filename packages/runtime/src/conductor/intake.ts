@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { GoalContent } from "@flock/domain";
 import { attachThreshold, classifyGoal } from "./classify.ts";
+import { validateAdvisorEnvelope } from "./advisor.ts";
+import { reduceWithAdvice } from "./monotonic.ts";
 import {
   ConductorError,
+  type AdvisorRequest,
   type Classification,
   type ConfirmOutcome,
   type ProposalCandidate,
@@ -10,13 +13,21 @@ import {
   type ProposalStore,
   type ProposalView,
   type ProposeOutcome,
+  type FloorDecision,
   type RoutingCandidate,
   type StoredProposal,
 } from "./contract.ts";
+import type { Scope } from "@flock/domain";
 
 /** Printable single-line text, the same shape the rest of the domain accepts. */
 const label = /^[\x20-\x7e]{1,200}$/;
 const digestPattern = /^[0-9a-f]{64}$/;
+
+/** The proposal content schema this build writes and understands. */
+export const proposalSchemaVersion = 2;
+
+/** The task limit the floor allows a proposed plan, before any advice. */
+export const defaultMaxTasks = 24;
 
 export const defaultProposalTtlSeconds = 1800;
 export const maxProposalTtlSeconds = 86_400;
@@ -34,6 +45,22 @@ export type ProposeRequest = Readonly<{
   title?: string;
   correlationId?: string;
   ttlSeconds?: number;
+  /* --- B5-16 --- */
+  /**
+   * The situational snapshot (B5-13) the advice answers. Required with advice,
+   * so a proposal can never carry advice about a situation nobody recorded.
+   */
+  contextId?: string;
+  contextDigest?: string;
+  /**
+   * A raw advisor envelope, validated and reduced here rather than by whoever
+   * fetched it. Obtaining advice is asynchronous and belongs to the transport;
+   * **deciding what it is allowed to change is not**, and happens inside this
+   * authority boundary, inside the same transaction.
+   */
+  advice?: unknown;
+  /** Scope a proposed plan may touch. Advice may narrow it, never widen it. */
+  authorizedScope?: readonly Scope[];
 }>;
 
 export type ConfirmRequest = Readonly<{
@@ -273,6 +300,37 @@ export function conductorIntake(
         );
       }
 
+      // Advice must name the situation it answers. Advice without a snapshot
+      // is refused outright: a proposal may never carry advice about a
+      // situation nobody recorded, because then nothing could check it.
+      const advice = request?.advice;
+      const contextId =
+        request?.contextId === undefined
+          ? null
+          : identifier(request.contextId, "Context ID");
+      const contextDigest =
+        request?.contextDigest === undefined
+          ? null
+          : text(request.contextDigest, "Context digest");
+      if (contextDigest !== null && !digestPattern.test(contextDigest)) {
+        throw new ConductorError(
+          "invalid_input",
+          "Context digest must be 64 lowercase hex characters",
+        );
+      }
+      if ((contextId === null) !== (contextDigest === null)) {
+        throw new ConductorError(
+          "invalid_input",
+          "A context ID and its digest are given together or not at all",
+        );
+      }
+      if (advice !== undefined && contextId === null) {
+        throw new ConductorError(
+          "invalid_input",
+          "Advice must name the situational snapshot it answers",
+        );
+      }
+
       const fingerprint = sha256(
         canonical({
           projectId,
@@ -282,6 +340,11 @@ export function conductorIntake(
           title,
           correlationId,
           ttlSeconds,
+          contextId,
+          contextDigest,
+          // Advice is inside the fingerprint, so replaying a key with
+          // different advice is a conflict rather than a silent swap.
+          advice: advice === undefined ? null : canonical(advice),
           actor,
         }),
       );
@@ -315,18 +378,86 @@ export function conductorIntake(
           candidates,
           goal,
         );
+
+        // The deterministic floor. Everything below may raise its caution and
+        // add to it; nothing below may lower or remove any part of it.
+        const authorizedScope: readonly Scope[] =
+          request?.authorizedScope === undefined
+            ? Object.freeze([])
+            : request.authorizedScope;
+        const floor: FloorDecision = {
+          outcome: classification.outcome,
+          seshId: classification.seshId,
+          risks,
+          questions: Object.freeze([]),
+          scope: authorizedScope,
+          maxTasks: defaultMaxTasks,
+          needsHuman: classification.outcome === "conflict",
+        };
+
+        // Validated once, here, inside the transaction and inside the authority
+        // boundary; then reduced. The reduced decision is the only thing read
+        // from here on, so the monotonicity law is not sidestepped.
+        const advised = reduceWithAdvice(
+          floor,
+          advice === undefined || contextId === null || contextDigest === null
+            ? null
+            : validateAdvisorEnvelope(advice, {
+                projectId: id,
+                contextId,
+                contextDigest,
+                goal,
+                floor: classification,
+                candidates,
+                authorizedScope,
+                maxTasks: defaultMaxTasks,
+              } satisfies AdvisorRequest),
+        );
+
+        // Routing may have been raised. The target follows the reduced
+        // outcome, never the advisor's preference.
+        const routedTarget =
+          advised.outcome === "attach"
+            ? (seshes.find((sesh) => sesh.seshId === advised.seshId) ?? null)
+            : null;
+        if (advised.outcome === "attach" && !routedTarget) {
+          throw new ConductorError(
+            "invalid_proposal",
+            "Reduced routing names a Sesh that is not open",
+            "unknown_sesh",
+          );
+        }
+
         const content: ProposalContent = {
+          schemaVersion: proposalSchemaVersion,
           projectId: id,
           title,
           goal,
           normalizedIntent: classification.normalizedIntent,
-          recommendation: classification.outcome,
-          targetSeshId: target?.seshId ?? null,
-          targetSeshVersion: target?.seshVersion ?? null,
-          reason: classification.reason,
+          recommendation: advised.outcome,
+          targetSeshId: routedTarget?.seshId ?? null,
+          targetSeshVersion: routedTarget?.seshVersion ?? null,
+          reason:
+            advised.outcome === classification.outcome
+              ? classification.reason
+              : `${classification.reason}; raised to ${advised.outcome} on advice`,
           candidates,
           assumptions,
-          risks,
+          risks: advised.risks,
+          contextId: contextId ?? null,
+          contextDigest: contextDigest ?? null,
+          restatedIntent: advised.restatedIntent,
+          questions: advised.questions,
+          needsHuman: advised.needsHuman,
+          advice: advised.provenance
+            ? {
+                model: advised.provenance.model,
+                effort: advised.provenance.effort,
+                promptDigest: advised.provenance.promptDigest,
+                citations: advised.citations,
+              }
+            : null,
+          refusals: advised.refusals,
         };
         const createdAt = now();
         const stored: StoredProposal = {

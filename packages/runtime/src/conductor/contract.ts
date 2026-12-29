@@ -119,6 +119,8 @@ export type ProposalCandidate = Readonly<{
  * between proposal and confirmation without the confirmation failing.
  */
 export type ProposalContent = Readonly<{
+  /** The proposal content schema. An older or newer one is not interpreted. */
+  schemaVersion: number;
   projectId: string;
   title: string;
   goal: Readonly<{
@@ -134,6 +136,32 @@ export type ProposalContent = Readonly<{
   candidates: readonly ProposalCandidate[];
   assumptions: readonly string[];
   risks: readonly string[];
+  /* --- B5-16: what an advisor contributed, if anything --- */
+  /** The situational snapshot the advice answered, when advice was given. */
+  contextId: string | null;
+  contextDigest: string | null;
+  /**
+   * A clearer reading of the goal, offered for a person to read. The recorded
+   * goal is always the user's own text; this never replaces it.
+   */
+  restatedIntent: string | null;
+  /** Questions a person should answer. Added by anyone, removed by no one. */
+  questions: readonly string[];
+  /**
+   * True when no automated path may proceed without a person. Confirmation is
+   * itself a person, so this does not block `conductor.confirm`; it tells an
+   * automated caller to stop.
+   */
+  needsHuman: boolean;
+  /** Provenance of the advice. Auditable, deliberately not reproducible. */
+  advice: Readonly<{
+    model: string;
+    effort: string;
+    promptDigest: string;
+    citations: readonly string[];
+  }> | null;
+  /** Suggestions that would have reduced caution, and why they did not apply. */
+  refusals: readonly AdviceRefusal[];
 }>;
 
 /** A proposal as it is stored and read back. */
@@ -451,4 +479,22 @@ export type AdvisedDecision = Readonly<{
   /** Whether any advice was considered at all. */
   advised: boolean;
   refusals: readonly AdviceRefusal[];
+  /**
+   * Informational advice, carried through untouched because it adds knowledge
+   * rather than relaxing a constraint. It passes through the reducer so that
+   * the reducer stays the single reader of a suggestion: a caller that opened
+   * the envelope itself would not be bound by the monotonicity law.
+   */
+  restatedIntent: string | null;
+  template: string | null;
+  roles: readonly string[];
+  plan: PlanContract | null;
+  citations: readonly string[];
+  /** Provenance of the advice that was considered, when there was any. */
+  provenance: Readonly<{
+    model: string;
+    effort: string;
+    promptDigest: string;
+    contextDigest: string;
+  }> | null;
 }>;
