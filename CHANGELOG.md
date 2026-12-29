@@ -1,0 +1,276 @@
+# Changelog
+
+All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
+
+## [Unreleased] — 2026-12-29 (memory foundation)
+
+### Added
+
+- B5-05 event-ledger review fixes: migration 22 (schema version 22) recreates `memory_events_no_replace` covering the `(memory_id, transition_sequence)` unique key and adds the partial unique index `memory_events_one_deletion`. `memory.events.pending` now takes the scope it reads and filters in SQL rather than after `LIMIT`, so a scope-restricted consumer is never starved behind events it may not read; acknowledgement refuses an unknown and an unreadable sequence identically. `writeState` asserts it is inside a transaction. Fixes BUG-036 (blocking), BUG-037, BUG-038 and BUG-039, each with a regression test proven to fail against its own pre-fix code. ADR-012 corrected on two inaccuracies it stated: the uniqueness guarantee and the ledger's start at migration 21.
+
+- B5-05 memory foundation (M1, IMPLEMENTED_UNVERIFIED, not accepted): scoped versioned memory records in `packages/domain/src/memory.ts` and `packages/store/src/memory.ts`, schema migration 19 adding `memories`, `memory_revisions`, `memory_sources`, `memory_state`, `memory_decisions`, `memory_transitions` and `memory_tombstones` with immutability triggers. Global, project, Sesh and agent-role scopes; candidate/approved/rejected/superseded/revoked/expired lifecycle; approval bound to an exact revision digest; provenance references to artifacts, bugs, tasks, check receipts, approvals, events, documents and user statements; deterministic authority ordering with explicit conflict surfacing; recorded deletion with tombstone; Markdown projection derived from the same canonical state. Evidence: `tests/memory.test.ts`, 17 assertions against real persisted state; receipt `tests/B5-05.md`.
+- Fourteen headless `memory.*` CLI commands in `apps/cli/src/memory.ts`, wired through `apps/cli/src/commands.ts`; `MemoryError` codes now surface as typed CLI failures. A private `memory-objects` content-addressed directory keeps memory bodies separate from Sesh artifact objects.
+- B5-05 memory domain events (ADR-012), added on explicit user instruction: migration 21 adds `memory_events` and `memory_event_outbox` with immutability and retention triggers; schema version 21. Every `memory_state` transition emits exactly one event inside the transition's own transaction, so a refused or rolled-back transition leaves no event and an event never exists without its transition; `forget` emits `memory.forgotten` with a null transition sequence. Three new commands: `memory.events` (scoped cursor read), `memory.events.pending` and `memory.events.acknowledge` (authorized per event scope). Events carry no memory content and cannot cause a transition. **Design consequence recorded in ADR-012: Flock now has three event ledgers — `domain_events` (Sesh), `verification_events`, `memory_events` — with no total order across them; unifying them is deferred work needing its own task.** `domain_events` was deliberately not widened: its `sesh_id`, `sesh_version` and `draft|canceled` status are NOT NULL and SQLite cannot drop NOT NULL by ALTER, so widening would rebuild the table B1-06's frozen evidence was taken against. Evidence: six new tests in `tests/memory.test.ts` (33 total), each proven to fail with emission disabled.
+- OSS-08 (Funes) and OSS-09 (OpenSpec) desk-evaluation records with pinned commits, licenses, boundaries and rollback; Make0 Brain rejected as a second authoritative memory database. **No dependency added to the workspace.**
+
+### Fixed
+
+- BUG-024: a state directory created before B5-05, or restored from a backup, lacked `memory-objects` and failed every later CLI command. `statePaths` now creates that derived directory on open instead of only during `init`.
+
+### Changed
+
+- B5-05 independent review (2026-12-29) requested changes; the candidate is not accepted. Overstated acceptance claims in `tests/B5-05.md` corrected in place: case 10 (transactional consistency between memory transitions and events) recorded **UNMET** because memory emits no domain events, cases 8 and 9 recorded partially met. `Docs/engineering/API-CONTRACT.md` corrected: `memory.decide` takes `revision`, not `expectedRevision`. Review record: `Docs/engineering/B5-05-INDEPENDENT-REVIEW.md`.
+
+### Fixed
+
+- BUG-025, BUG-026, BUG-031 and BUG-032, the four blocking defects from the independent review, each with a regression test proven to fail against the pre-fix code: a single state-writing path that always appends a transition, body unlink moved to after the transaction commits, authority ranking applied in SQL with a whole-scope keyset cursor and `conflicts()` paging every entry in effect, and `backupMemoryBodies`/`restoreMemoryBodies` with a new `memory.verify` command (15 memory commands in total). Recheck: `pnpm test` 209/209, memory tests 21/21.
+
+### Known defects
+
+- BUG-027, BUG-028, BUG-029, BUG-030, BUG-033 and BUG-034 are now **fixed** as well: canonical second-precision timestamps, expiry validated against the resolved effective date, revision digests recomputed on read, a `memory_state` delete guard in migration 20 (schema version 20), reentrant transactions with snapshot-consistent reads, and validated body-digest removal. Each has a regression test proven to fail against the pre-fix code. `pnpm test` 215/215, memory tests 27/27.
+- Acceptance case 10 remains unmet: memory emits no domain events. That is an open design decision, not a defect.
+- BUG-035: `tests/build.test.ts:140` is a pre-existing load-sensitive timing flake, unrelated to memory, recorded rather than retried away.
+- Superseded by the Fixed entry above: BUG-025, BUG-026, BUG-031 and BUG-032 were originally recorded here as unfixed. Blocking: BUG-025 state and audit history diverge when a superseding memory is forgotten; BUG-026 body objects unlinked before commit, a data-loss window; BUG-031 authority ordering and conflict surfacing are page-local, which falsifies a guarantee documented in `MEMORY.md`; BUG-032 memory bodies are outside backup and restore, so a restored store can serve approved knowledge whose content is unrecoverable.
+
+### Security
+
+- Stored memory content is inert: authorization stays injected into the memory service, and a hostile memory that asks to be treated as policy changes nothing about who may act (covered by test 15).
+- Cross-project reads are refused and reported as `not_found`; cross-project promotion is refused outright as `unsupported` in this phase.
+
+## [Unreleased] — 2026-12-27
+
+### Added
+
+- Planning-only backend-first execution scaffold: identical Claude/Codex instructions, granular tasks, milestone gates, technical contracts, integration sourcing, risks, test plan, mirrored skills and documentation templates.
+- Reconciled earlier PRD/architecture/design work with P0 evidence/preview workflow; included V3 simulated reference.
+
+### Not implemented
+
+No provider integration, runtime, storage migrations, server, CLI, test runner, hooks, preview server or UI implementation. All runtime tasks remain unstarted.
+
+### Changed — B0-01 foundation intake
+
+- Confirmed dedicated Flock folder and missing Git repository; proposed synthetic foundation fixture and recorded approval/access blocker in TASKS and SESSION-LOG. Documentation only; no backend or fixture implementation.
+
+### Changed — B0-01 remote selection
+
+- Recorded the user-selected empty public GitHub remote `probablyworks-not/fleets`; local Git setup and publication remain pending. No uploads or runtime changes.
+
+### Changed — B0-01 start authorization
+
+- Recorded authorization to begin local foundation work, fixture acceptance assumption, and confirmed Git access blocker. No code, fixture, or remote changes.
+
+### Changed — B0-01 planning exit
+
+- User initialized the dedicated local Git repository on main; verified root, remote and current untracked state, then opened B0-02. Nothing staged, committed or pushed.
+
+### Added — B0-02 foundation fixture
+
+- Observed local prerequisite versions and created a dependency-free synthetic TypeScript fixture with frozen contract, test inputs and sentinel. Verified intentional baseline failure plus two successful checks and preserved protected digests. No product backend, native agent call, dependency install or remote publication.
+
+### Added — B0-03 T3 source audit
+
+- Recorded installed T3 v0.1.18, matching released source SHA, license, integration seam and toolchain/security gaps. CLI-first candidate, no fork, package installs or runtime changes.
+
+### Changed — B0-04 provider capability preflight
+
+- Recorded native login readiness and denied loopback bind; no live provider calls or server started. B0-04 blocked, dependent runtime probes unstarted.
+
+### Added — B0-08 verification source audit
+
+- Pinned Friday and Claw, documented MIT license, direct dependency maps, test source coverage, protected-check gaps and adaptation/rollback policy. No imports or upstream tests run. Frozen synthetic baseline rechecked unchanged.
+
+### Changed — B0-04 resumed preflight
+
+- Verified both native login statuses, a disposable fixture Git commit, and isolated T3 loopback startup and shutdown. Rechecked the frozen fixture baseline. Live provider lifecycle proof remains pending.
+
+### Changed — B0-04 supervised launch evidence
+
+- Recorded the approved synthetic T3 launch attempts, confirmed Supervised mode on the failed Codex thread, and captured the Claude launch failure and Codex App Server EPERM. Rechecked fixture integrity and listener shutdown. B0-04 remains blocked.
+
+### Changed — B0-04 local startup isolation
+
+- Reproduced the Codex startup EPERM outside T3 and verified that a local initialize handshake succeeds with an empty temporary Codex home. Subscription-backed startup remains blocked.
+
+### Changed — B0-04 scoped native rerun
+
+- Recorded native Codex startup and correlated terminal model rejection under Supervised T3, plus the repeated Claude launch failure. Both providers remain short of lifecycle acceptance.
+
+### Changed — B0-04 Codex supervised turn
+
+- Queried account-visible Codex models and completed a Supervised synthetic T3 turn with the advertised default. Claude and the remaining lifecycle checks still gate B0-04.
+
+### Changed — B0-04 Claude diagnosis and Codex resume
+
+- Identified and reproduced the Claude adapter lookup failure in T3. Verified Codex Supervised continuation across a server restart on the same native thread.
+
+### Changed — B0-04 Claude startup trace comparison
+
+- Recorded successful Claude driver construction followed by failed adapter lookup after startup, narrowing the next diagnostic to provider and orchestration registry visibility.
+
+### Changed — B0-04 Claude supervised turn
+
+- Identified the installed T3 build's Claude adapter through read-only registry queries. Completed a Supervised synthetic turn using its advertised Sonnet model.
+
+### Changed — B0-04 native lifecycle evidence
+
+- Verified same-native-thread Claude resume and native command decline and active-turn interruption for both providers. Evidence is pending the separate reviewer gate.
+
+### Changed — B0-04 independent acceptance
+
+- Added an offline quota scenario and passed the separate review of provider lifecycle and quota evidence.
+
+### Added — B0-07 isolated worktree and run-profile probe
+
+- Verified writer scope denial, same-scope lease rejection, independent baseline checkout and PID-bound stop preserving the writer's edit. Separate reviewer reproduced the result.
+
+### Added — B0-05 T3 Workflows durability evidence
+
+- Verified crash recovery, early and duplicate signals, approval timeout and decline, cancellation, and recovery of one synthetic effect. Separate reviewer reproduced the fault runs.
+
+### Added — B0-06 scheduler comparison
+
+- Compared the observed T3 results against OpenWorkflow's documented capabilities and recorded the basis for retaining one scheduler.
+
+### Added — B0-09 proposed foundation decision
+
+- Recorded the reviewed foundation evidence, proposed runtime and storage choices, and the approval gate before B1-01.
+
+### Changed — B0-09 accepted
+
+- Recorded user approval of the foundation decision and unlocked B1-01.
+
+### Added — B1-01 TypeScript workspace
+
+- Added strict typechecking, locked development tooling, lint, format checking, and unit and frozen fixture integration checks. Verified a clean frozen install and fixed the nested runner's inherited context.
+
+### Added — B1-02 SQLite store boundary
+
+- Added transactional schema upgrades, foreign-key enforcement, and standalone SQLite snapshots with checksum-verified restore to a new file.
+
+### Added — B1-03 project identity and repository policy
+
+- Added SQLite-backed project registration, exact-root Git inspection, redacted origin metadata and a clean-worktree precondition. The new migration preserves prior project records without granting them a repository identity.
+
+### Added — B1-04 Seshes and immutable goal revisions
+
+- Added project-scoped Sesh registration and listing, append-only goal history, versioned cancellation and reopening, and migration v4 with rollback and restore coverage.
+
+### Added — B1-05 versioned plan and task graph
+
+- Added scoped plan proposals, risk and scope validation, immutable snapshots and deterministic ready-task selection. Verified prior database upgrade and checksum-verified restore.
+
+### Added — B1-06 command journal and event outbox
+
+- Added atomic journaled Sesh lifecycle commands, project-scoped idempotent retries, durable event delivery state, and a replayable status projection. Tested process exit before commit and concurrent retries.
+
+### Added — B1-07 content-addressed artifacts
+
+- Added immutable artifact revisions, guarded repository file import, scoped and digest-verified reads, and retry recovery after interrupted publication.
+
+### Added — B1-08 acceptance contracts and approvals
+
+- Added immutable contract revisions with weighted criteria, required checks, explicit scoped approval or decline, and proof references bound to the current contract and candidate.
+
+### Added — B1-09 headless CLI and integration gate
+
+- Added local JSON commands and a deterministic process-restart demo for project, Sesh, plan, artifact and acceptance persistence, plus journal replay and projection.
+
+### Added — B2-01 offline-tested T3 provider adapter
+
+- Added Supervised native provider discovery, start, continuation, observation and controls with a fake T3 and fake transport contract harness.
+
+### Changed — B2-01 independent acceptance
+
+- Recorded the separate reviewer's PASS for the offline-tested T3 provider adapter after reproducing the candidate hashes, a clean frozen install and all declared checks. Documented that the offline install property could not be reproduced because the local pnpm store is empty. No candidate, contract or dependency change.
+
+### Added — B2-02 scheduler boundary and durable run state
+
+- Added the scheduler port with a T3 workflow adapter behind an injected command peer, the durable run record in migration v9, run-key idempotency with claim-before-dispatch, uncertainty that blocks blind retry, reconcile-owned redispatch, monotonic restart-safe checkpoints, and single-scheduler ownership enforced in the service and in database triggers. Offline tests only; awaiting independent review.
+
+### Added — B2-03 permission policy and external action journal
+
+- Added default-deny permission evaluation with a closed operation registry, task scope and contract binding, real-path containment that defeats symlink escape, protected read-only paths, process argv, cwd and environment allowlists, and approvals bound to scope, revision, operation and exact target with expiry. Added the managed external action journal in migration v10, recording intent before the effect and the receipt after, journaling denials as evidence, refusing duplicate and concurrent effects, and blocking every retry of an uncertain action until reconciliation. Redacted summaries keep no argument, environment or query values. Offline tests only; awaiting independent review.
+
+### Fixed — BUG-008, BUG-009 and BUG-010 reconcile-path defects
+
+- Scheduler reconcile now verifies the supplied intent against the recorded fingerprint instead of dispatching a substituted payload. External action retries re-evaluate permission, so an approval revoked after an uncertain outcome no longer allows the effect, and a retry cannot substitute a different action. A failed cancel is recorded uncertain in migration v11 and blocks further cancels until reconciled, instead of leaving a possibly cancelled run marked live. Five regression tests added, each confirmed to fail against the unfixed code.
+
+### Added — B2-04 worktree ownership, scope leases and fencing
+
+- Added linked Git worktree lifecycle confined outside the repository root, with branch and base-commit validation performed at the boundary rather than delegated to Git, and bounded allowlisted invocation. Added write-scope leases with monotonic never-reused fencing tokens, recorded process identity, and expiry that authorizes no work while still holding the scope. Disjoint writers run in parallel and overlapping scope is refused by the domain rule the plan graph already uses, now exported as `scopesConflict`. Uncommitted work is preserved: a dirty worktree refuses release and can be abandoned with its changes intact. Migration v12 retains immutable lease history. Offline and local only; awaiting independent review.
+
+### Added — B2-05 assignments, attempts, bounded retries and cancellation
+
+- Added one-owner-per-task assignments with an explicit attempt cap, attempts mapped to scheduler runs by deterministic run key so a repeated start cannot duplicate a dispatch, lease re-checked on every start, bounded retries that close the assignment at the cap, idempotent cancellation after which nothing relaunches, uncertain dispatch that blocks relaunch, and survivor reconciliation that reclaims an assignment only when its process is certainly gone. Migration v13 retains immutable assignment and attempt history. Offline and local only; awaiting independent review.
+
+### Added — B2-06 Conductor classification and proposal validation
+
+- Added deterministic pre-model goal classification that reads only the intent and returns attach, create or conflict with every candidate score for audit, independent of input order. Ambiguity is reported for a person to resolve rather than guessed, canceled Seshes are excluded, and a goal in another script starts its own Sesh instead of being refused. Added structured proposal validation reusing the domain plan rules for cycles, dangling dependencies and scope conflict, with bounded fanout, scope-authority enforcement so a model cannot widen its permission, and refusal of any proposal that contradicts or redirects the deterministic classification. Invalid model output never reaches the dispatcher. Awaiting independent review.
+
+### Added — B2-07 approval signals, pause/resume, decline/timeout and dedup
+
+- Added approval requests raised before any gated effect, with the effect reachable only while the request is approved and that approval still inside its validity window: pending, declined, timed out, cancelled and expired all keep it from being called. The request key pins the whole question including its scope, so an approval cannot be reaimed, and one signal key has one effective delivery, enforced by a unique index as well as by the service. A signal answering a different contract version is stale and leaves the request pending. A signal arriving before its request is retained for the record and never applied, so nobody's approval is inferred from an answer to a question they were not shown. The decision deadline and the approval's validity are separate, and timing out is a refusal that never becomes an approval. Every delivery is recorded with its disposition. Migration v14 retains immutable approval and signal history. Offline and local only; awaiting independent review.
+
+### Fixed — BUG-011 and BUG-012 approval identity defects
+
+- A request key now pins the Sesh, plan revision and task as well as the operation, target digest and contract version, so an approval given for one task can no longer authorize another through a reused key. A signal key delivered again for a different request is refused as a conflict instead of being reported as a duplicate of a decision made about something else. Both found by probing beyond the test suite; two regression tests added, each confirmed to fail against the unfixed code.
+
+### Added — B2-08 provider status, quota and auth handling, model/effort and context handoff
+
+- Added provider health derived from observed capabilities by a closed ordered mapping in which unknown is a real state and is never read as ready, including for an instance the provider did not report. An unhealthy provider is an explicit block or pause and never a substitution: authentication failure, unavailability and unknown state all block with their reason even when a ready sibling exists and a fallback is permitted, because a fallback covers a quota block and not a broken provider. A quota block pauses with the reported reset time, and moving work off it happens only under a fallback the user declared, within one billing account unless crossing was explicitly permitted. A Sesh stays on the account it was first bound to, with bindings appended and never edited. Allowed models and their effort levels are declared by policy rather than inferred, and a ready instance must also offer the model. A change of instance or model is reported as a context handoff and never marked resumable. Unreported token counts stay unknown and are named, never defaulted to zero, and a total is produced only when every count is known. Migration v15 retains immutable provider binding history. Offline and local only; awaiting independent review.
+
+### Fixed — BUG-013 and BUG-014 routing trust defects
+
+- A quota reset time is now believed only when it parses and round-trips as an ISO instant, so unreadable provider text no longer reads as a cleared block and can no longer authorize further spending. Model and billing-account lookups use own-property access, so a model named after an Object.prototype member can no longer bypass the policy allowlist and crash on an inherited value instead of being refused. Both found by probing beyond the test suite; two regression tests added, each confirmed to fail against the unfixed code.
+
+### Added — B2-09 startup reconciliation and action recovery
+
+- Added a read-only scan across the durable boundaries that reports what a crash left behind, proven not to write by hashing the database file, and a recovery pass that settles only what the owning boundary can establish and turns everything else into an explicit blocking uncertainty. A crash around launch asks the scheduler and either adopts an existing run or establishes that it certainly never arrived, never dispatching anything itself. A mutation recorded without a receipt is never retried and holds the project for a person. An attempt whose owner is certainly gone is abandoned, one still holding its lease is left unchanged, and one whose process state is unknown is left exactly as it is. An overdue approval is timed out, which is a refusal and the only finding that does not block. An expired lease is surfaced and never released, because its worktree may hold uncommitted work. Readiness is explicit and one resolved finding never makes a project ready while another stands. Store-side scans reuse the owning stores' own row decoders, which are now exported, so recovery cannot read a row more loosely than the boundary that wrote it. Offline and local only; awaiting independent review.
+
+### Fixed — BUG-015 attempt orphaned under an ended assignment
+
+- Ending an assignment and its live attempt is now a single transaction in both `cancel` and `reconcileSurvivor`, closing the crash window that could leave a live attempt under a terminal assignment. The recovery scan no longer filters by assignment state, so an orphan left by an earlier crash is reported rather than silently making a readiness claim false, and it is closed through the attempt boundary. Found by probing beyond the test suite. This changed B2-05 source, so that task's receipt is stale for `packages/runtime/src/attempts/service.ts`.
+
+### Added — B2-10 fault suite and receipt review (gate not passed)
+
+- Added an end-to-end fault suite composing the real scheduler, attempt, approval, policy-journal, recovery and provider boundaries over one SQLite store, with faults injected at each seam and every effect an injected function whose call count is asserted. It covers the run event stream from a fixture, no duplicate effect under transport faults and concurrent claims, stop that stays stopped and a failed stop that blocks until reconciled, resume that waits for a real approval, four kinds of out-of-scope effect each refused with the effect uncalled, and a mutation whose outcome is unknown blocking every retry until a certain probe authorizes exactly one. The receipt review found that every B2-01 to B2-09 receipt is stale for shared files, in two categories, with current hashes recorded for re-pinning; the B2-05 receipt is stale for a file whose behaviour changed. The gate itself is **not passed**: the one controlled live native task it also requires was not run, because it would contact a real provider under the user's native login without authorization, so B2 remains ungated and no B2 task becomes DONE.
+
+### Changed — B2 independent review (2026-12-28)
+
+- Re-pinned stale file hashes in B2-01 through B2-09 receipts while preserving each original hash table. Current-tree format, lint, typecheck and 1-unit/167-integration test suite passed. Independent adversarial probes found BUG-016 through BUG-020 in concurrent scheduler reconciliation, action retry reconciliation, retry scope binding, approval/probe ordering and cancellation during an in-flight start. B2 remains ungated; production implementation was not modified, and the live native task was not run.
+
+### Fixed — B2 review defects (implementation unverified)
+
+- Added durable compare-and-set claims for scheduler redispatch and uncertain action retries, bound retry identity to the complete originating task and contract scope, and moved approval re-evaluation after the read-only completion probe. Added assignment cancellation-request persistence so a cancellation racing a start waits for the run reference and cancels it before closing the assignment. Migrations v16 and v17 append the required state. Regression coverage includes concurrent scheduler and action reconciliation in the B2-10 fault suite, plus BUG-016 through BUG-020 cases. The selected Codex live task could not start: local app-server initialization returned `Operation not permitted` before a provider turn. Current candidate checks and hashes are recorded in the B2-10 repair update. B2 remains ungated pending the live task and independent review.
+
+### Added — B3-01 local run-profile boundary (implemented, unverified)
+
+- Added version 1 approved run profiles with content-bound approval metadata, explicit argv/cwd/environment, exact candidate identity, child-process ownership, health and terminal checkpoints. Candidate capture binds Git HEAD, tracked diff/index and non-ignored untracked bytes, and rechecks the checkout for concurrent changes. Changed candidates and wrong repository identities fail before launch. Added five local integration tests using temporary fixtures and a real short-lived child process. No dependency added. Status remains IN_PROGRESS until full checks, review and remaining limitations are resolved.
+
+### Added — B3 verification candidate (implemented, unverified)
+
+- Deterministic frozen Node TAP checks with named expected outcomes, baseline-failure distinction, verifier manifest, exact candidate and executable binding, timeout/output bounds and protected-path preflight.
+- Schema v18 append-only, hashed verification events; receipt lineage, evidence-only weighted score, mandatory blockers, bounded owner repair, deduplicated goal/task-linked issues and separate digest-bound release review.
+- Scoped, clean, approved fast-forward serial Git integration; fixture rechecks the final candidate without deployment. B3-01 fixes BUG-021 and BUG-022. No package or copied upstream source added.
+- B3-10 exercises the real disposable Git/SQLite/Node fixture; independent review and B2-10 remain blocked. General untrusted-code isolation, upstream fixture replay, provider repair dispatch and divergent merge support are not proved.
+
+### Added — B4 local CLI slice (candidate, not gated)
+
+- CLI candidate capture and frozen check creation, actual B3 receipt execution, scoped historical cursor, owner repair, issue feedback, current fixture gate/release review and immutable docs draft. Native run.start refuses explicitly; read-only runtime.status and run.get expose bounded checkpoint/uncertainty information without raw action summaries.
+- Real disposable CLI pilot implements case-insensitive investor deduplication and repairs numeric-prefix names by a manually authored fixture commit; checks approval, stale/tampered proof, duplicate decision, uncertainty, blocked docs, historical receipt and verified SQLite backup with separately copied artifact objects. No native provider task, production edits, external action or UI.
+
+### Fixed — actual T3 integration contract (BUG-023)
+
+- Replaced unsupported workflow flags and response assumptions with the installed v0.1.18 CLI's real start/show/list/cancel contract; scope-hashed keys, bounded reconciliation, actual persisted timestamps and terminal cancellation confirmation. New adapter identity prevents old-key adoption.
+- Added explicit read-only `runtime.capabilities` using short-lived local scoped T3 sessions supplied via environment; no credentials returned/persisted; native command dispatch still unavailable. CLI awaits read-only discovery before closing SQLite. Workspace runtime link only, no external dependency added.
+- Actual no-provider T3 probe passed start/replay/scoped lookup/reopen/wait/cancel plus provider capability discovery. Codex fixture failed with provider process exit 1; Claude fixture timed out and persisted cancelled. Neither returned marker or changed fixture. No retry, provider fallback or gate advancement.
+
+### Added — temporary developer test bench
+
+- Local-only dashboard for the real headless CLI and disposable Git/SQLite fixture. Stepwise or full workflow, approval refusal, predefined repair, stale and tampered evidence injection, read-only record inspection, execution log, and targeted scheduler/recovery, verification and backend pilot suites. No native provider calls or production UI implementation. No milestone advancement.
+
+### Added — UI-0 isolated frontend foundation (2026-12-29)
+
+- ADR-011 records user-approved UI-0–UI-2 fixture-only exception and updated phases, including separate memory, daily coordination, preview, registry and analytics phases. Backend gates unchanged.
+- Isolated `apps/desktop` adds Graphite tokens and typed custom icon lookup from the handoff plus bounded, allowlisted read-only fixture CLI bridge with independent test entry. No product screen, Electron installation or live dispatch. UI-0-01/02 implemented unverified; dependency acquisition and requested frontend branch blocked. See [UI-0 receipt](tests/UI-0.md).

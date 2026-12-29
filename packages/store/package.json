@@ -1,0 +1,12 @@
+{
+  "name": "@flock/store",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@flock/domain": "workspace:*",
+    "@flock/runtime": "workspace:*",
+    "@flock/integrations": "workspace:*"
+  }
+}

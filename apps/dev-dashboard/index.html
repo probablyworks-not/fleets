@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="flock-session" content="__SESSION_TOKEN__" />
+    <title>Flock · Developer bench</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">F</span>
+        <div>
+          <strong>Flock</strong><span class="slash"> / </span>Developer bench
+        </div>
+      </div>
+      <div class="top-status">
+        <span class="live-dot" id="connection"></span
+        ><span id="connection-text">Connecting</span
+        ><span class="mode">Local fixture</span>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1>Execution test bench</h1>
+          <p>
+            Run the real CLI against an isolated Git repository and inspect its
+            SQLite evidence.
+          </p>
+        </div>
+        <div class="actions">
+          <button id="reset" class="secondary" type="button">
+            Reset fixture</button
+          ><button id="all" type="button">Run full fixture</button>
+        </div>
+      </div>
+      <div id="notice" class="notice" role="status">
+        Native agent dispatch is unavailable. The fixture repair is predefined,
+        not agent-generated.
+      </div>
+      <div class="summary" id="summary"></div>
+      <div class="workbench">
+        <section class="panel workflow">
+          <div class="panel-head">
+            <h2>Workflow</h2>
+            <span id="completion" class="mono dim">0 / 6</span>
+          </div>
+          <div id="steps" class="steps"></div>
+          <button type="button" id="next" class="full">Run next step</button>
+          <div class="subsection">
+            <h3>Fault probes</h3>
+            <p>Intentionally exercise refusal paths.</p>
+            <button type="button" id="stale" class="secondary full">
+              Try stale evidence
+            </button>
+            <div id="stale-result" class="fault-result"></div>
+            <button type="button" id="tamper" class="secondary full">
+              Tamper protected check
+            </button>
+            <div id="tamper-result" class="fault-result"></div>
+          </div>
+        </section>
+        <section class="panel inspector">
+          <div class="panel-head">
+            <h2>Backend records</h2>
+            <span class="mono dim">SQLite · read only</span>
+          </div>
+          <nav
+            id="record-tabs"
+            class="tabs"
+            aria-label="Backend record types"
+          ></nav>
+          <div class="record-head">
+            <h3 id="record-title">Verification receipts</h3>
+            <span id="record-count" class="dim mono"></span>
+          </div>
+          <div id="record-list" class="record-list"></div>
+          <div class="detail-head">
+            <h3>Record JSON</h3>
+            <button id="copy" class="small secondary" type="button">
+              Copy
+            </button>
+          </div>
+          <pre id="detail" tabindex="0">
+Select a record to inspect its stored fields.</pre
+          >
+        </section>
+        <section class="panel logs">
+          <div class="panel-head">
+            <h2>Execution log</h2>
+            <span class="mono dim" id="log-count">0 events</span>
+          </div>
+          <div id="logs" class="log-feed" aria-live="polite"></div>
+          <div class="detail-head"><h3>Command result</h3></div>
+          <pre id="log-detail" tabindex="0">
+Select a command to inspect its actual result.</pre
+          >
+        </section>
+      </div>
+      <section class="panel suite-panel">
+        <div class="panel-head">
+          <h2>Backend test suites</h2>
+          <span class="dim">Runs in separate disposable fixtures</span>
+        </div>
+        <div id="suites" class="suite-grid"></div>
+        <details id="suite-details">
+          <summary>Test process output</summary>
+          <pre id="suite-output">Run a suite to see its output.</pre>
+        </details>
+      </section>
+      <footer>
+        Temporary developer tooling · No production state, deploys, or native
+        provider turns.
+      </footer>
+    </main>
+  </body>
+</html>

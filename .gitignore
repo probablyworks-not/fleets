@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Test / coverage output
+coverage/
+.nyc_output/
+
+# Local worktrees
+.worktrees/
+
+# Credentials and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local databases and runtime state
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.data/
+var/
+tmp/
+
+# Caches
+.cache/
+.eslintcache
+.pnpm-store/
+
+# Local editor / agent settings
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# OS cruft
+.DS_Store
+Thumbs.db

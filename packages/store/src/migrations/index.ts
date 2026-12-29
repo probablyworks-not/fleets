@@ -1,0 +1,738 @@
+import type { DatabaseSync } from "node:sqlite";
+import { immediateTransaction } from "../transaction.ts";
+
+const applicationId = 0x464c4f43; // FLOC
+const migrations = [
+  `CREATE TABLE projects (
+    id TEXT PRIMARY KEY NOT NULL,
+    canonical_root TEXT NOT NULL
+  ) STRICT;`,
+  "CREATE UNIQUE INDEX projects_canonical_root ON projects(canonical_root);",
+  `ALTER TABLE projects ADD COLUMN repository_identity TEXT;
+  ALTER TABLE projects ADD COLUMN origin TEXT;
+  ALTER TABLE projects ADD COLUMN dirty INTEGER CHECK (dirty IN (0, 1));`,
+  `CREATE TABLE seshes (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('draft', 'canceled')),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    changed_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX seshes_project_id ON seshes(project_id, id);
+  CREATE TABLE goals (
+    id TEXT PRIMARY KEY NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    UNIQUE (sesh_id, id)
+  ) STRICT;
+  CREATE TABLE goal_revisions (
+    goal_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    intent TEXT NOT NULL,
+    examples TEXT NOT NULL CHECK (json_valid(examples) AND json_type(examples) = 'array'),
+    exclusions TEXT NOT NULL CHECK (json_valid(exclusions) AND json_type(exclusions) = 'array'),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (goal_id, revision),
+    FOREIGN KEY (sesh_id, goal_id) REFERENCES goals(sesh_id, id)
+  ) STRICT;
+  CREATE TRIGGER goal_revisions_no_replace BEFORE INSERT ON goal_revisions
+  WHEN EXISTS (
+    SELECT 1 FROM goal_revisions WHERE goal_id = NEW.goal_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Goal revisions are immutable'); END;
+  CREATE TRIGGER goal_revisions_no_update BEFORE UPDATE ON goal_revisions
+  BEGIN SELECT RAISE(ABORT, 'Goal revisions are immutable'); END;
+  CREATE TRIGGER goal_revisions_no_delete BEFORE DELETE ON goal_revisions
+  BEGIN SELECT RAISE(ABORT, 'Goal revisions are immutable'); END;`,
+  `CREATE TABLE plan_revisions (
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    created_at TEXT NOT NULL,
+    contract TEXT NOT NULL CHECK (json_valid(contract) AND json_type(contract) = 'object'),
+    digest TEXT NOT NULL,
+    PRIMARY KEY (sesh_id, revision)
+  ) STRICT;
+  CREATE TRIGGER plan_revisions_no_replace BEFORE INSERT ON plan_revisions
+  WHEN EXISTS (
+    SELECT 1 FROM plan_revisions WHERE sesh_id = NEW.sesh_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Plan revisions are immutable'); END;
+  CREATE TRIGGER plan_revisions_no_update BEFORE UPDATE ON plan_revisions
+  BEGIN SELECT RAISE(ABORT, 'Plan revisions are immutable'); END;
+  CREATE TRIGGER plan_revisions_no_delete BEFORE DELETE ON plan_revisions
+  BEGIN SELECT RAISE(ABORT, 'Plan revisions are immutable'); END;`,
+  `CREATE UNIQUE INDEX seshes_project_identity ON seshes(project_id, id);
+  CREATE TABLE command_journal (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    command_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    PRIMARY KEY (project_id, command_key)
+  ) STRICT;
+  CREATE TABLE domain_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    type TEXT NOT NULL CHECK (type IN ('sesh.registered', 'sesh.canceled', 'sesh.reopened')),
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    sesh_version INTEGER NOT NULL CHECK (sesh_version >= 1),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'canceled')),
+    actor TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    command_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, command_key) REFERENCES command_journal(project_id, command_key),
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id),
+    UNIQUE (project_id, command_key),
+    UNIQUE (project_id, sesh_id, sesh_version)
+  ) STRICT;
+  CREATE INDEX domain_events_project_sequence ON domain_events(project_id, seq);
+  CREATE TRIGGER domain_events_no_replace BEFORE INSERT ON domain_events
+  WHEN EXISTS (
+    SELECT 1 FROM domain_events WHERE id = NEW.id OR seq = NEW.seq
+      OR (project_id = NEW.project_id AND command_key = NEW.command_key)
+      OR (project_id = NEW.project_id AND sesh_id = NEW.sesh_id AND sesh_version = NEW.sesh_version)
+  )
+  BEGIN SELECT RAISE(ABORT, 'Domain events are immutable'); END;
+  CREATE TRIGGER domain_events_no_update BEFORE UPDATE ON domain_events
+  BEGIN SELECT RAISE(ABORT, 'Domain events are immutable'); END;
+  CREATE TRIGGER domain_events_no_delete BEFORE DELETE ON domain_events
+  BEGIN SELECT RAISE(ABORT, 'Domain events are immutable'); END;
+  CREATE TRIGGER command_journal_no_replace BEFORE INSERT ON command_journal
+  WHEN EXISTS (
+    SELECT 1 FROM command_journal WHERE project_id = NEW.project_id AND command_key = NEW.command_key
+  )
+  BEGIN SELECT RAISE(ABORT, 'Command receipts are immutable'); END;
+  CREATE TRIGGER command_journal_no_update BEFORE UPDATE ON command_journal
+  BEGIN SELECT RAISE(ABORT, 'Command receipts are immutable'); END;
+  CREATE TRIGGER command_journal_no_delete BEFORE DELETE ON command_journal
+  BEGIN SELECT RAISE(ABORT, 'Command receipts are immutable'); END;
+  CREATE TABLE event_outbox (
+    seq INTEGER PRIMARY KEY REFERENCES domain_events(seq),
+    acknowledged_at TEXT
+  ) STRICT;
+  CREATE INDEX event_outbox_pending ON event_outbox(seq) WHERE acknowledged_at IS NULL;
+  CREATE TABLE sesh_status_projection (
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    sesh_version INTEGER NOT NULL CHECK (sesh_version >= 1),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'canceled')),
+    seq INTEGER NOT NULL REFERENCES domain_events(seq),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, sesh_id),
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id)
+  ) STRICT;`,
+  `CREATE TABLE artifacts (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id),
+    UNIQUE (project_id, sesh_id, id)
+  ) STRICT;
+  CREATE TABLE artifact_revisions (
+    artifact_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    kind TEXT NOT NULL,
+    author TEXT NOT NULL,
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    parent_digest TEXT,
+    byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 0 AND 16777216),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (artifact_id, revision),
+    FOREIGN KEY (project_id, sesh_id, artifact_id) REFERENCES artifacts(project_id, sesh_id, id)
+  ) STRICT;
+  CREATE INDEX artifact_scope_revisions ON artifact_revisions(project_id, sesh_id, artifact_id, revision);
+  CREATE TRIGGER artifact_revisions_no_replace BEFORE INSERT ON artifact_revisions
+  WHEN EXISTS (
+    SELECT 1 FROM artifact_revisions WHERE artifact_id = NEW.artifact_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Artifact revisions are immutable'); END;
+  CREATE TRIGGER artifact_revisions_no_update BEFORE UPDATE ON artifact_revisions
+  BEGIN SELECT RAISE(ABORT, 'Artifact revisions are immutable'); END;
+  CREATE TRIGGER artifact_revisions_no_delete BEFORE DELETE ON artifact_revisions
+  BEGIN SELECT RAISE(ABORT, 'Artifact revisions are immutable'); END;`,
+  `CREATE TABLE acceptance_contracts (
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    plan_revision INTEGER NOT NULL,
+    task_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    criteria TEXT NOT NULL CHECK (json_valid(criteria) AND json_type(criteria) = 'array'),
+    author TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (sesh_id, plan_revision, task_id, revision),
+    UNIQUE (project_id, sesh_id, plan_revision, task_id, revision, digest),
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id),
+    FOREIGN KEY (sesh_id, plan_revision) REFERENCES plan_revisions(sesh_id, revision)
+  ) STRICT;
+  CREATE TABLE acceptance_approvals (
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    plan_revision INTEGER NOT NULL,
+    task_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('approved', 'declined')),
+    actor TEXT NOT NULL,
+    decided_at TEXT NOT NULL,
+    PRIMARY KEY (sesh_id, plan_revision, task_id, revision),
+    FOREIGN KEY (project_id, sesh_id, plan_revision, task_id, revision, digest)
+      REFERENCES acceptance_contracts(project_id, sesh_id, plan_revision, task_id, revision, digest)
+  ) STRICT;
+  CREATE TRIGGER acceptance_contracts_no_replace BEFORE INSERT ON acceptance_contracts
+  WHEN EXISTS (
+    SELECT 1 FROM acceptance_contracts WHERE sesh_id = NEW.sesh_id
+      AND plan_revision = NEW.plan_revision AND task_id = NEW.task_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Acceptance contracts are immutable'); END;
+  CREATE TRIGGER acceptance_contracts_no_update BEFORE UPDATE ON acceptance_contracts
+  BEGIN SELECT RAISE(ABORT, 'Acceptance contracts are immutable'); END;
+  CREATE TRIGGER acceptance_contracts_no_delete BEFORE DELETE ON acceptance_contracts
+  BEGIN SELECT RAISE(ABORT, 'Acceptance contracts are immutable'); END;
+  CREATE TRIGGER acceptance_approvals_no_replace BEFORE INSERT ON acceptance_approvals
+  WHEN EXISTS (
+    SELECT 1 FROM acceptance_approvals WHERE sesh_id = NEW.sesh_id
+      AND plan_revision = NEW.plan_revision AND task_id = NEW.task_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Acceptance approvals are immutable'); END;
+  CREATE TRIGGER acceptance_approvals_no_update BEFORE UPDATE ON acceptance_approvals
+  BEGIN SELECT RAISE(ABORT, 'Acceptance approvals are immutable'); END;
+  CREATE TRIGGER acceptance_approvals_no_delete BEFORE DELETE ON acceptance_approvals
+  BEGIN SELECT RAISE(ABORT, 'Acceptance approvals are immutable'); END;`,
+  `CREATE TABLE runs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    run_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    run_key TEXT NOT NULL,
+    workflow TEXT NOT NULL,
+    intent_fingerprint TEXT NOT NULL,
+    scheduler_namespace TEXT NOT NULL,
+    scheduler_version TEXT NOT NULL,
+    external_run_id TEXT,
+    dispatch_state TEXT NOT NULL
+      CHECK (dispatch_state IN ('intended', 'confirmed', 'uncertain')),
+    stage TEXT NOT NULL CHECK (stage IN (
+      'pending', 'dispatched', 'running', 'waiting',
+      'completed', 'failed', 'cancelled'
+    )),
+    step TEXT,
+    checkpoint_seq INTEGER NOT NULL CHECK (checkpoint_seq >= 0),
+    observed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, run_id),
+    CHECK ((dispatch_state = 'confirmed') = (external_run_id IS NOT NULL))
+  ) STRICT;
+  CREATE UNIQUE INDEX runs_project_run_key ON runs(project_id, run_key);
+  CREATE UNIQUE INDEX runs_external_identity
+    ON runs(scheduler_namespace, external_run_id)
+    WHERE external_run_id IS NOT NULL;
+  CREATE INDEX runs_sesh ON runs(project_id, sesh_id, run_id);
+  CREATE TRIGGER runs_single_scheduler BEFORE UPDATE ON runs
+  WHEN OLD.scheduler_namespace <> NEW.scheduler_namespace
+    OR OLD.scheduler_version <> NEW.scheduler_version
+  BEGIN SELECT RAISE(ABORT, 'A run keeps one scheduler for its whole life'); END;
+  CREATE TRIGGER runs_stable_identity BEFORE UPDATE ON runs
+  WHEN OLD.run_key <> NEW.run_key OR OLD.workflow <> NEW.workflow
+    OR OLD.intent_fingerprint <> NEW.intent_fingerprint
+    OR OLD.sesh_id <> NEW.sesh_id OR OLD.task_id <> NEW.task_id
+    OR OLD.plan_revision <> NEW.plan_revision OR OLD.created_at <> NEW.created_at
+  BEGIN SELECT RAISE(ABORT, 'Run intent identity is immutable'); END;
+  CREATE TRIGGER runs_external_once BEFORE UPDATE ON runs
+  WHEN OLD.external_run_id IS NOT NULL
+    AND (NEW.external_run_id IS NULL OR NEW.external_run_id <> OLD.external_run_id)
+  BEGIN SELECT RAISE(ABORT, 'A confirmed external run cannot be rebound'); END;
+  CREATE TRIGGER runs_monotonic_checkpoint BEFORE UPDATE ON runs
+  WHEN NEW.checkpoint_seq < OLD.checkpoint_seq
+  BEGIN SELECT RAISE(ABORT, 'Run checkpoints never move backwards'); END;
+  CREATE TRIGGER runs_terminal_final BEFORE UPDATE ON runs
+  WHEN OLD.stage IN ('completed', 'failed', 'cancelled') AND NEW.stage <> OLD.stage
+  BEGIN SELECT RAISE(ABORT, 'A terminal run cannot change stage'); END;
+  CREATE TRIGGER runs_no_delete BEFORE DELETE ON runs
+  BEGIN SELECT RAISE(ABORT, 'Run records are retained'); END;`,
+  `CREATE TABLE external_actions (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    action_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    contract_revision INTEGER NOT NULL CHECK (contract_revision >= 1),
+    contract_digest TEXT NOT NULL CHECK (length(contract_digest) = 64),
+    operation TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    target_digest TEXT NOT NULL CHECK (length(target_digest) = 64),
+    summary TEXT NOT NULL,
+    state TEXT NOT NULL
+      CHECK (state IN ('denied', 'intended', 'completed', 'uncertain')),
+    decision_reason TEXT NOT NULL,
+    receipt TEXT CHECK (
+      receipt IS NULL OR (json_valid(receipt) AND json_type(receipt) = 'object')
+    ),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, action_id),
+    CHECK ((state = 'completed') = (receipt IS NOT NULL))
+  ) STRICT;
+  CREATE UNIQUE INDEX external_actions_key
+    ON external_actions(project_id, idempotency_key);
+  CREATE INDEX external_actions_scope
+    ON external_actions(project_id, sesh_id, task_id);
+  CREATE TRIGGER external_actions_stable_intent BEFORE UPDATE ON external_actions
+  WHEN OLD.idempotency_key <> NEW.idempotency_key
+    OR OLD.operation <> NEW.operation OR OLD.target_digest <> NEW.target_digest
+    OR OLD.actor <> NEW.actor OR OLD.summary <> NEW.summary
+    OR OLD.sesh_id <> NEW.sesh_id OR OLD.task_id <> NEW.task_id
+    OR OLD.plan_revision <> NEW.plan_revision
+    OR OLD.contract_revision <> NEW.contract_revision
+    OR OLD.contract_digest <> NEW.contract_digest
+    OR OLD.created_at <> NEW.created_at
+  BEGIN SELECT RAISE(ABORT, 'Recorded action intent is immutable'); END;
+  CREATE TRIGGER external_actions_final_state BEFORE UPDATE ON external_actions
+  WHEN OLD.state IN ('completed', 'denied') AND NEW.state <> OLD.state
+  BEGIN SELECT RAISE(ABORT, 'A settled action cannot change state'); END;
+  CREATE TRIGGER external_actions_receipt_once BEFORE UPDATE ON external_actions
+  WHEN OLD.receipt IS NOT NULL AND NEW.receipt IS NOT OLD.receipt
+  BEGIN SELECT RAISE(ABORT, 'An action receipt is written once'); END;
+  CREATE TRIGGER external_actions_no_delete BEFORE DELETE ON external_actions
+  BEGIN SELECT RAISE(ABORT, 'External action history is retained'); END;`,
+  `ALTER TABLE runs ADD COLUMN cancel_uncertain INTEGER NOT NULL DEFAULT 0
+    CHECK (cancel_uncertain IN (0, 1));`,
+  `CREATE TABLE workspace_leases (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    lease_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    task_id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (json_valid(scope) AND json_type(scope) = 'array'),
+    worktree_path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base_commit TEXT NOT NULL CHECK (length(base_commit) = 40),
+    fencing_token INTEGER NOT NULL CHECK (fencing_token >= 1),
+    process_identity TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    released_at TEXT,
+    release_reason TEXT,
+    PRIMARY KEY (project_id, lease_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX workspace_leases_token
+    ON workspace_leases(project_id, fencing_token);
+  CREATE UNIQUE INDEX workspace_leases_active_path
+    ON workspace_leases(project_id, worktree_path) WHERE released_at IS NULL;
+  CREATE UNIQUE INDEX workspace_leases_active_task
+    ON workspace_leases(project_id, sesh_id, task_id) WHERE released_at IS NULL;
+  CREATE INDEX workspace_leases_active
+    ON workspace_leases(project_id, released_at);
+  CREATE TRIGGER workspace_leases_stable BEFORE UPDATE ON workspace_leases
+  WHEN OLD.fencing_token <> NEW.fencing_token OR OLD.owner <> NEW.owner
+    OR OLD.worktree_path <> NEW.worktree_path OR OLD.scope <> NEW.scope
+    OR OLD.sesh_id <> NEW.sesh_id OR OLD.task_id <> NEW.task_id
+    OR OLD.base_commit <> NEW.base_commit OR OLD.branch <> NEW.branch
+    OR OLD.acquired_at <> NEW.acquired_at
+    OR OLD.process_identity <> NEW.process_identity
+  BEGIN SELECT RAISE(ABORT, 'Lease identity is immutable'); END;
+  CREATE TRIGGER workspace_leases_release_once BEFORE UPDATE ON workspace_leases
+  WHEN OLD.released_at IS NOT NULL AND NEW.released_at IS NOT OLD.released_at
+  BEGIN SELECT RAISE(ABORT, 'A released lease stays released'); END;
+  CREATE TRIGGER workspace_leases_no_delete BEFORE DELETE ON workspace_leases
+  BEGIN SELECT RAISE(ABORT, 'Lease history is retained'); END;`,
+  `CREATE TABLE assignments (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    assignment_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    role TEXT NOT NULL,
+    workflow TEXT NOT NULL,
+    lease_id TEXT NOT NULL,
+    fencing_token INTEGER NOT NULL CHECK (fencing_token >= 1),
+    process_identity TEXT NOT NULL,
+    max_attempts INTEGER NOT NULL CHECK (max_attempts BETWEEN 1 AND 10),
+    state TEXT NOT NULL CHECK (state IN (
+      'open', 'completed', 'failed', 'cancelled', 'abandoned'
+    )),
+    state_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, assignment_id)
+  ) STRICT;
+  CREATE INDEX assignments_task
+    ON assignments(project_id, sesh_id, plan_revision, task_id);
+  CREATE TABLE attempts (
+    project_id TEXT NOT NULL,
+    assignment_id TEXT NOT NULL,
+    attempt_no INTEGER NOT NULL CHECK (attempt_no >= 1),
+    run_id TEXT,
+    run_key TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN (
+      'starting', 'running', 'succeeded', 'failed', 'cancelled', 'uncertain'
+    )),
+    state_reason TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    PRIMARY KEY (project_id, assignment_id, attempt_no),
+    FOREIGN KEY (project_id, assignment_id)
+      REFERENCES assignments(project_id, assignment_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX attempts_run_key ON attempts(project_id, run_key);
+  CREATE TRIGGER assignments_terminal_final BEFORE UPDATE ON assignments
+  WHEN OLD.state IN ('completed', 'failed', 'cancelled', 'abandoned')
+    AND NEW.state <> OLD.state
+  BEGIN SELECT RAISE(ABORT, 'A terminal assignment cannot change state'); END;
+  CREATE TRIGGER assignments_stable BEFORE UPDATE ON assignments
+  WHEN OLD.task_id <> NEW.task_id OR OLD.owner <> NEW.owner
+    OR OLD.lease_id <> NEW.lease_id OR OLD.fencing_token <> NEW.fencing_token
+    OR OLD.process_identity <> NEW.process_identity
+    OR OLD.max_attempts <> NEW.max_attempts OR OLD.created_at <> NEW.created_at
+  BEGIN SELECT RAISE(ABORT, 'Assignment identity is immutable'); END;
+  CREATE TRIGGER assignments_no_delete BEFORE DELETE ON assignments
+  BEGIN SELECT RAISE(ABORT, 'Assignment history is retained'); END;
+  CREATE TRIGGER attempts_terminal_final BEFORE UPDATE ON attempts
+  WHEN OLD.state IN ('succeeded', 'failed', 'cancelled') AND NEW.state <> OLD.state
+  BEGIN SELECT RAISE(ABORT, 'A terminal attempt cannot change state'); END;
+  CREATE TRIGGER attempts_run_once BEFORE UPDATE ON attempts
+  WHEN OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id
+  BEGIN SELECT RAISE(ABORT, 'An attempt keeps its run'); END;
+  CREATE TRIGGER attempts_stable BEFORE UPDATE ON attempts
+  WHEN OLD.run_key <> NEW.run_key OR OLD.started_at <> NEW.started_at
+    OR OLD.attempt_no <> NEW.attempt_no
+  BEGIN SELECT RAISE(ABORT, 'Attempt identity is immutable'); END;
+  CREATE TRIGGER attempts_no_delete BEFORE DELETE ON attempts
+  BEGIN SELECT RAISE(ABORT, 'Attempt history is retained'); END;`,
+  `CREATE TABLE approval_requests (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    request_id TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    assignment_id TEXT,
+    operation TEXT NOT NULL,
+    target_digest TEXT NOT NULL CHECK (length(target_digest) = 64),
+    contract_version INTEGER NOT NULL CHECK (contract_version >= 1),
+    summary TEXT NOT NULL,
+    requested_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    valid_for_seconds INTEGER NOT NULL CHECK (valid_for_seconds >= 1),
+    state TEXT NOT NULL CHECK (state IN (
+      'pending', 'approved', 'declined', 'timed_out', 'cancelled'
+    )),
+    decided_at TEXT,
+    decided_by TEXT,
+    decision_reason TEXT,
+    valid_until TEXT,
+    PRIMARY KEY (project_id, request_id),
+    -- Only an approval carries a validity window, and a decided request always
+    -- records when it was decided.
+    CHECK ((valid_until IS NOT NULL) <= (state = 'approved')),
+    CHECK ((state = 'pending') = (decided_at IS NULL))
+  ) STRICT;
+  CREATE UNIQUE INDEX approval_requests_key
+    ON approval_requests(project_id, request_key);
+  CREATE INDEX approval_requests_due
+    ON approval_requests(project_id, state, expires_at);
+  CREATE TRIGGER approval_requests_decided_once BEFORE UPDATE ON approval_requests
+  WHEN OLD.state <> 'pending' AND NEW.state <> OLD.state
+  BEGIN SELECT RAISE(ABORT, 'A decided approval request cannot change state'); END;
+  CREATE TRIGGER approval_requests_stable BEFORE UPDATE ON approval_requests
+  WHEN OLD.request_key <> NEW.request_key OR OLD.task_id <> NEW.task_id
+    OR OLD.operation <> NEW.operation OR OLD.target_digest <> NEW.target_digest
+    OR OLD.contract_version <> NEW.contract_version
+    OR OLD.created_at <> NEW.created_at OR OLD.expires_at <> NEW.expires_at
+    OR OLD.valid_for_seconds <> NEW.valid_for_seconds
+    OR OLD.sesh_id <> NEW.sesh_id OR OLD.plan_revision <> NEW.plan_revision
+  BEGIN SELECT RAISE(ABORT, 'An approval question is immutable once asked'); END;
+  CREATE TRIGGER approval_requests_no_delete BEFORE DELETE ON approval_requests
+  BEGIN SELECT RAISE(ABORT, 'Approval history is retained'); END;
+  CREATE TABLE approval_signals (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    signal_id TEXT NOT NULL,
+    signal_key TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    request_id TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('approve', 'decline', 'cancel')),
+    actor TEXT NOT NULL,
+    contract_version INTEGER NOT NULL CHECK (contract_version >= 1),
+    received_at TEXT NOT NULL,
+    disposition TEXT NOT NULL CHECK (disposition IN (
+      'applied', 'duplicate', 'early', 'stale', 'refused'
+    )),
+    note TEXT,
+    PRIMARY KEY (project_id, signal_id)
+  ) STRICT;
+  -- One effective delivery per signal key, enforced by the schema and not only
+  -- by the service that reads it.
+  CREATE UNIQUE INDEX approval_signals_key
+    ON approval_signals(project_id, signal_key);
+  CREATE INDEX approval_signals_request
+    ON approval_signals(project_id, request_key, received_at);
+  CREATE TRIGGER approval_signals_immutable BEFORE UPDATE ON approval_signals
+  BEGIN SELECT RAISE(ABORT, 'A delivered signal is never rewritten'); END;
+  CREATE TRIGGER approval_signals_no_delete BEFORE DELETE ON approval_signals
+  BEGIN SELECT RAISE(ABORT, 'Signal history is retained'); END;`,
+  `CREATE TABLE provider_bindings (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    seq INTEGER NOT NULL CHECK (seq >= 1),
+    instance_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    driver TEXT NOT NULL CHECK (driver IN ('claude', 'codex')),
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL CHECK (effort IN ('low', 'medium', 'high')),
+    reason TEXT NOT NULL,
+    bound_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, sesh_id, seq)
+  ) STRICT;
+  CREATE INDEX provider_bindings_current
+    ON provider_bindings(project_id, sesh_id, seq DESC);
+  -- A binding is a record of where work was sent. It is appended, never
+  -- edited, so the billing history of a Sesh cannot be rewritten.
+  CREATE TRIGGER provider_bindings_immutable BEFORE UPDATE ON provider_bindings
+  BEGIN SELECT RAISE(ABORT, 'A provider binding is never rewritten'); END;
+  CREATE TRIGGER provider_bindings_no_delete BEFORE DELETE ON provider_bindings
+  BEGIN SELECT RAISE(ABORT, 'Provider binding history is retained'); END;`,
+  `ALTER TABLE runs ADD COLUMN dispatch_epoch INTEGER NOT NULL DEFAULT 0
+    CHECK (dispatch_epoch >= 0);
+  ALTER TABLE runs ADD COLUMN dispatch_claim TEXT;
+  ALTER TABLE external_actions ADD COLUMN retry_epoch INTEGER NOT NULL DEFAULT 0
+    CHECK (retry_epoch >= 0);
+  ALTER TABLE external_actions ADD COLUMN retry_claim TEXT;`,
+  `ALTER TABLE assignments ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0
+    CHECK (cancel_requested IN (0, 1));`,
+  `CREATE TABLE verification_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    kind TEXT NOT NULL CHECK(kind IN ('receipt','repair','issue_open','issue_close','release_decision')),
+    event_key TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK(json_valid(payload)),
+    digest TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX verification_history ON verification_events(project_id,kind,event_key,sequence);
+  CREATE TRIGGER verification_events_no_update BEFORE UPDATE ON verification_events BEGIN SELECT RAISE(ABORT,'verification history immutable'); END;
+  CREATE TRIGGER verification_events_no_delete BEFORE DELETE ON verification_events BEGIN SELECT RAISE(ABORT,'verification history retained'); END;`,
+  `CREATE TABLE memories (
+    id TEXT PRIMARY KEY NOT NULL,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('global','project','sesh','agent')),
+    project_id TEXT REFERENCES projects(id),
+    sesh_id TEXT,
+    role TEXT,
+    kind TEXT NOT NULL CHECK (kind IN (
+      'observed_fact','user_decision','agent_observation','inference',
+      'learning','rule','skill','historical_record')),
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, sesh_id) REFERENCES seshes(project_id, id),
+    CHECK (
+      (scope_kind = 'global' AND project_id IS NULL AND sesh_id IS NULL AND role IS NULL) OR
+      (scope_kind = 'project' AND project_id IS NOT NULL AND sesh_id IS NULL AND role IS NULL) OR
+      (scope_kind = 'sesh' AND project_id IS NOT NULL AND sesh_id IS NOT NULL AND role IS NULL) OR
+      (scope_kind = 'agent' AND project_id IS NOT NULL AND sesh_id IS NULL AND role IS NOT NULL)
+    )
+  ) STRICT;
+  CREATE INDEX memories_scope ON memories(scope_kind, project_id, sesh_id, role, id);
+  CREATE TABLE memory_revisions (
+    memory_id TEXT NOT NULL REFERENCES memories(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    body_digest TEXT NOT NULL CHECK (length(body_digest) = 64 AND body_digest NOT GLOB '*[^0-9a-f]*'),
+    details TEXT NOT NULL CHECK (json_valid(details) AND json_type(details) = 'object'),
+    subject TEXT NOT NULL,
+    author TEXT NOT NULL,
+    proposed_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    expires_at TEXT,
+    applicability TEXT NOT NULL CHECK (json_valid(applicability) AND json_type(applicability) = 'array'),
+    tags TEXT NOT NULL CHECK (json_valid(tags) AND json_type(tags) = 'array'),
+    confidence TEXT NOT NULL CHECK (confidence IN ('verified','reported','unverified')),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    PRIMARY KEY (memory_id, revision)
+  ) STRICT;
+  CREATE TABLE memory_sources (
+    memory_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    kind TEXT NOT NULL CHECK (kind IN (
+      'artifact','bug','task','check_receipt','approval','event','document','user_statement')),
+    reference TEXT NOT NULL,
+    source_revision INTEGER CHECK (source_revision IS NULL OR source_revision >= 1),
+    digest TEXT CHECK (digest IS NULL OR (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*')),
+    PRIMARY KEY (memory_id, revision, ordinal),
+    FOREIGN KEY (memory_id, revision) REFERENCES memory_revisions(memory_id, revision)
+  ) STRICT;
+  CREATE TABLE memory_state (
+    memory_id TEXT PRIMARY KEY NOT NULL REFERENCES memories(id),
+    revision INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN (
+      'candidate','approved','rejected','superseded','revoked','expired')),
+    actor TEXT NOT NULL,
+    reason TEXT,
+    superseded_by TEXT REFERENCES memories(id),
+    changed_at TEXT NOT NULL,
+    FOREIGN KEY (memory_id, revision) REFERENCES memory_revisions(memory_id, revision),
+    CHECK ((status = 'superseded') = (superseded_by IS NOT NULL))
+  ) STRICT;
+  CREATE INDEX memory_state_status ON memory_state(status, memory_id);
+  CREATE TABLE memory_decisions (
+    memory_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
+    actor TEXT NOT NULL,
+    reason TEXT,
+    decided_at TEXT NOT NULL,
+    PRIMARY KEY (memory_id, revision),
+    FOREIGN KEY (memory_id, revision) REFERENCES memory_revisions(memory_id, revision)
+  ) STRICT;
+  CREATE TABLE memory_transitions (
+    memory_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL CHECK (sequence >= 1),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    status TEXT NOT NULL CHECK (status IN (
+      'candidate','approved','rejected','superseded','revoked','expired')),
+    actor TEXT NOT NULL,
+    reason TEXT,
+    at TEXT NOT NULL,
+    PRIMARY KEY (memory_id, sequence)
+  ) STRICT;
+  CREATE TABLE memory_tombstones (
+    memory_id TEXT PRIMARY KEY NOT NULL,
+    scope_kind TEXT NOT NULL,
+    project_id TEXT,
+    sesh_id TEXT,
+    role TEXT,
+    kind TEXT NOT NULL,
+    last_status TEXT NOT NULL,
+    revisions_removed INTEGER NOT NULL CHECK (revisions_removed >= 1),
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE TRIGGER memory_revisions_no_replace BEFORE INSERT ON memory_revisions
+  WHEN EXISTS (
+    SELECT 1 FROM memory_revisions WHERE memory_id = NEW.memory_id AND revision = NEW.revision
+  )
+  BEGIN SELECT RAISE(ABORT, 'Memory revisions are immutable'); END;
+  CREATE TRIGGER memory_revisions_no_update BEFORE UPDATE ON memory_revisions
+  BEGIN SELECT RAISE(ABORT, 'Memory revisions are immutable'); END;
+  CREATE TRIGGER memory_sources_no_update BEFORE UPDATE ON memory_sources
+  BEGIN SELECT RAISE(ABORT, 'Memory provenance is immutable'); END;
+  CREATE TRIGGER memory_decisions_no_update BEFORE UPDATE ON memory_decisions
+  BEGIN SELECT RAISE(ABORT, 'A memory decision is never rewritten'); END;
+  CREATE TRIGGER memory_transitions_no_update BEFORE UPDATE ON memory_transitions
+  BEGIN SELECT RAISE(ABORT, 'Memory status history is immutable'); END;
+  CREATE TRIGGER memory_transitions_no_delete BEFORE DELETE ON memory_transitions
+  BEGIN SELECT RAISE(ABORT, 'Memory status history is retained'); END;
+  CREATE TRIGGER memory_tombstones_no_update BEFORE UPDATE ON memory_tombstones
+  BEGIN SELECT RAISE(ABORT, 'A memory tombstone is never rewritten'); END;
+  CREATE TRIGGER memory_tombstones_no_delete BEFORE DELETE ON memory_tombstones
+  BEGIN SELECT RAISE(ABORT, 'Memory tombstones are retained'); END;
+  CREATE TRIGGER memory_revisions_no_delete BEFORE DELETE ON memory_revisions
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.memory_id)
+  BEGIN SELECT RAISE(ABORT, 'Memory revisions are removed only by recorded deletion'); END;
+  CREATE TRIGGER memory_sources_no_delete BEFORE DELETE ON memory_sources
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.memory_id)
+  BEGIN SELECT RAISE(ABORT, 'Memory provenance is removed only by recorded deletion'); END;
+  CREATE TRIGGER memory_decisions_no_delete BEFORE DELETE ON memory_decisions
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.memory_id)
+  BEGIN SELECT RAISE(ABORT, 'Memory decisions are removed only by recorded deletion'); END;
+  CREATE TRIGGER memories_no_delete BEFORE DELETE ON memories
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'A memory is removed only by recorded deletion'); END;`,
+  `CREATE TRIGGER memory_state_no_delete BEFORE DELETE ON memory_state
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.memory_id)
+  BEGIN SELECT RAISE(ABORT, 'Memory state is removed only by recorded deletion'); END;`,
+  `CREATE TABLE memory_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    type TEXT NOT NULL CHECK (type IN (
+      'memory.proposed', 'memory.revised', 'memory.approved', 'memory.rejected',
+      'memory.superseded', 'memory.revoked', 'memory.expired', 'memory.forgotten'
+    )),
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('global', 'project', 'sesh', 'agent')),
+    project_id TEXT,
+    sesh_id TEXT,
+    role TEXT,
+    memory_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    status TEXT NOT NULL CHECK (status IN (
+      'candidate', 'approved', 'rejected', 'superseded', 'revoked', 'expired'
+    )),
+    transition_sequence INTEGER CHECK (transition_sequence >= 1),
+    actor TEXT NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL,
+    CHECK ((scope_kind = 'global') = (project_id IS NULL)),
+    CHECK ((scope_kind = 'sesh') = (sesh_id IS NOT NULL)),
+    CHECK ((scope_kind = 'agent') = (role IS NOT NULL)),
+    CHECK ((type = 'memory.forgotten') = (transition_sequence IS NULL)),
+    UNIQUE (memory_id, transition_sequence)
+  ) STRICT;
+  CREATE INDEX memory_events_scope_sequence
+    ON memory_events(scope_kind, project_id, sesh_id, role, seq);
+  CREATE INDEX memory_events_memory ON memory_events(memory_id, seq);
+  CREATE TRIGGER memory_events_no_replace BEFORE INSERT ON memory_events
+  WHEN EXISTS (SELECT 1 FROM memory_events WHERE id = NEW.id OR seq = NEW.seq)
+  BEGIN SELECT RAISE(ABORT, 'Memory events are immutable'); END;
+  CREATE TRIGGER memory_events_no_update BEFORE UPDATE ON memory_events
+  BEGIN SELECT RAISE(ABORT, 'Memory events are immutable'); END;
+  CREATE TRIGGER memory_events_no_delete BEFORE DELETE ON memory_events
+  BEGIN SELECT RAISE(ABORT, 'Memory events are immutable'); END;
+  CREATE TABLE memory_event_outbox (
+    seq INTEGER PRIMARY KEY REFERENCES memory_events(seq),
+    acknowledged_at TEXT
+  ) STRICT;
+  CREATE INDEX memory_event_outbox_pending
+    ON memory_event_outbox(seq) WHERE acknowledged_at IS NULL;
+  CREATE TRIGGER memory_event_outbox_no_delete BEFORE DELETE ON memory_event_outbox
+  BEGIN SELECT RAISE(ABORT, 'Memory event delivery records are retained'); END;`,
+  // BUG-037/BUG-039. Migration 21 is left exactly as its evidence recorded it.
+  `DROP TRIGGER memory_events_no_replace;
+  CREATE TRIGGER memory_events_no_replace BEFORE INSERT ON memory_events
+  WHEN EXISTS (
+    SELECT 1 FROM memory_events WHERE id = NEW.id OR seq = NEW.seq
+      OR (memory_id = NEW.memory_id AND transition_sequence IS NEW.transition_sequence)
+  )
+  BEGIN SELECT RAISE(ABORT, 'Memory events are immutable'); END;
+  CREATE UNIQUE INDEX memory_events_one_deletion
+    ON memory_events(memory_id) WHERE type = 'memory.forgotten';`,
+] as const;
+
+export const schemaVersion = migrations.length;
+
+export function readStoreVersion(db: DatabaseSync): number {
+  const id = db.prepare("PRAGMA application_id").get()?.application_id;
+  const version = db.prepare("PRAGMA user_version").get()?.user_version;
+  if (id === 0 && version === 0) {
+    const existing = db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get();
+    if (!existing) return 0;
+  }
+  if (id !== applicationId) throw new Error("Database is not a Flock store");
+  if (typeof version !== "number" || version < 1 || version > schemaVersion) {
+    throw new Error(`Unsupported Flock schema version: ${version}`);
+  }
+  return version;
+}
+
+export function migrate(db: DatabaseSync): void {
+  immediateTransaction(db, () => {
+    const version = readStoreVersion(db);
+    for (const [index, sql] of migrations.entries()) {
+      if (index < version) continue;
+      db.exec(sql);
+      db.exec(`PRAGMA user_version = ${index + 1}`);
+    }
+    if (version === 0) db.exec(`PRAGMA application_id = ${applicationId}`);
+  });
+}

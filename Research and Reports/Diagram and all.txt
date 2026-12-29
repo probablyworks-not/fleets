@@ -1,0 +1,45 @@
+# Agent workflow - detailed understanding PRD
+Source: Cost Caddy workflow board and walkthrough. This document expands the earlier understanding PRD and reproduces the three pictured paths in Mermaid for an agent. It describes the intended workflow, not a finished technical specification. Where the board is silent, details remain open.
+
+## 1. Operating model and intake
+Every incoming task goes first to the conductor, which acts like a scrum master. It analyzes the request, identifies the work and the agents or skills required, and creates one or more sessions. A session is a working space in which an agent or group works toward a goal given by the conductor. Multiple sessions may run concurrently; each has its own goal. The conductor decides which agents are required for each session rather than always assigning the full team.
+The board illustrates a new feature, a bug fix and an animation request. They are examples of different session shapes, not a rule that every request must follow all three. Examples of incoming work include fixing an overlay, changing copy, adding filters, designing a new feature, backend technical work and a new feature involving UI, PM, BE and FE.
+
+## 2. Request classification
+The classification card asks what the AI is being asked to do and says a request can belong to multiple categories. It lists feature development (new feature, enhancement, integration); bug fixing (regression, functional bug, edge case); UI/UX (layout, visual design, responsiveness, interactions); backend (API, database, business logic, authentication); data engineering (scraping, extraction, enrichment, data quality); architecture (refactoring, system design, technical decisions); testing (manual, automated, verification); infrastructure (deployment, DNS, environment, database setup); investigation (debugging, codebase exploration, root cause); documentation (PRDs, instructions, specifications); AI engineering (skills, agents, prompts, tools, memory); and operations (run scripts, restart services, check status).
+Classification helps the conductor choose work and capabilities. The board does not provide a separate end-to-end flow for every category, so the three flows below should not be extended into invented mandatory processes for the other categories.
+
+## 3. Pictured flow - Mermaid reproduction
+The branches below reproduce the board's sequence and handoffs. The three sessions are examples and may run concurrently. The memory and PM research notes are explained separately; they are not drawn as new control-flow edges. The verification alternatives in the bug branch are shown as one node because the board presents alternatives rather than a required sequence.
+
+```mermaid
+flowchart LR
+    T[Task] --> C[Conductor]
+    C --> S1[Session 1: build a new feature]
+    C --> S2[Session 2: bug fix]
+    C --> S3[Session 3: add animations]
+    S1 --> Roles[Agents required: PM, Design, FE, BE, QA]
+    Roles --> PM[PM Agent]
+    PM --> PRD[Outputs PRD]
+    PRD --> D[Design Agent]
+    PRD --> E[Engineering Agent]
+    PRD --> Q[QA Agent]
+    D --> Design[Current designs and design system; inspiration; UI/UX and animations]
+    E --> FE[Frontend Agents]
+    E --> BE[Backend Agents]
+    Design --> FELib[Review design and animations; component library with animations and UX]
+    FE --> FELib
+    BE --> BER[Backend readiness: experimental work, GitHub search, other agents history]
+    Q --> Tests[Write and test manual and automated test cases]
+    FELib --> Join[Design supplied, frontend done and backend complete: QA tests]
+    BER --> Join
+    Tests --> Join
+    Join --> Results[Test cases pass or fail; UI and UX; monkey testing]
+    Results --> Regression[Regression conveyed to PM agent; fixes and ships]
+    Regression --> Docs[All docs, PRD, CD, learnings]
+    S2 --> Bug[Bug logs, skills, coding agent, relevant context]
+    Bug --> Verify[Small QA agent verifies OR coding agent self-checks OR subagent or skill]
+    S3 --> AD[Design Agent]
+    AD --> Output[Output]
+    Output --> AF[Frontend Agent]
+```

@@ -1,0 +1,76 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2868
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica-Bold;\f1\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww26980\viewh17480\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\b\fs24 \cf0 Agent workflow \'97 understanding PRD\
+
+\f1\b0 Draft \'95 Based on the Cost Caddy workflow board and walkthrough\
+\
+1. Purpose and scope\
+This document captures the proposed multi-agent coding workflow as currently understood. The system should work like an organization: a conductor coordinates goal-directed sessions, specialists contribute their skills, and shared memory carries forward the work and learning. This is an understanding of the workflow, not a final implementation specification.\
+\
+The examples on the board are a new feature, a bug fix and an animation task. The feature path is the most detailed. The exact implementation, interfaces and unresolved decisions are not assumed here.\
+\
+2. Core model\
+Every incoming task first goes to a conductor, analogous to a scrum master. It analyzes the request, determines the work and the agents needed, and creates one or more sessions. Each session has a goal and is the place where its agents work. Sessions can run concurrently; a request may require multiple kinds of work.\
+\
+The board\'92s classification examples include feature development, bug fixing, UI/UX, backend, data engineering, architecture, testing, infrastructure, investigation, documentation, AI engineering and operations. A request can belong to multiple categories. Classification is an aid to choosing the work and skills, not a claim that every category has a fully defined flow.\
+\
+3. Feature session: end-to-end\
+The illustrated feature session requires PM, Design, Frontend, Backend and QA. Its overall flow is: conductor \uc0\u8594  feature session \u8594  PM \u8594  PRD \u8594  Design, Engineering and QA \u8594  implementation and testing \u8594  regression feedback and fixes \u8594  documentation and learnings.\
+\
+PM: The PM agent first understands the task, researches existing relevant PRDs and uses the necessary skills to improve its understanding and identify requirements. It outputs a PRD. The PRD is the common input for design, engineering and QA.\
+\
+Design: The Design agent uses its own skills and reviews current designs and the design system. Ideally it can also seek design inspiration, potentially through an MCP-based source. It produces the design, UI/UX and animations for the feature.\
+\
+Engineering: The Engineering agent branches into frontend and backend agents. Frontend reviews the design and animations and has access to a component library structured around animation and UX. Backend readiness may involve experimental work, searching GitHub and reviewing the history of other agents.\
+\
+QA preparation: The QA agent writes test cases and prepares manual and automated testing from the PRD. QA work is shown as a separate branch alongside design and engineering.\
+\
+Integration and verification: Once design is available and frontend and backend work are complete, QA tests the result. The board calls out test-case pass/fail results, UI and UX, and monkey testing. Regressions are conveyed to the PM agent; the flow then shows fixes and shipping. The board ends with all docs, the PRD, \'93CD\'94 and learnings. The meaning of \'93CD\'94 is not defined in the walkthrough.\
+\
+4. Other example sessions\
+Bug fix: A coding agent uses bug logs, coding skills and relevant context. The change is then verified by a small QA agent, or by the coding agent itself, a subagent or a skill. This is a lighter path than the illustrated feature flow; the board does not prescribe a single verification mechanism.\
+\
+Animation: An animation session goes from Design agent to design output to Frontend agent. This is a focused example of selecting only the roles needed for the session rather than always invoking the full feature team.\
+\
+5. Memory and organizational learning\
+Project-level memory includes PRDs, QA reports and test cases, changelog and handover documents, agent-session learning, and human input. These materials give future sessions relevant project context and preserve what happened.\
+\
+System-level memory allows useful learning or inspiration to transfer across projects. The board\'92s examples are learning from a login system with retry built in another project, and drawing animation inspiration from another project. This is distinct from the project\'92s own records: the intent is to reuse lessons, not to assume the projects are identical.\
+\
+The end-of-work documentation and learnings feed this organization-like memory so later agents can build on past work rather than start from scratch.\
+\
+6. Functional requirements captured from the walkthrough\
+\'95 Route each incoming task to the conductor for analysis.\
+\'95 Form one or more goal-directed sessions and choose agents and skills according to the work; allow concurrent sessions.\
+\'95 For a feature, produce a PM PRD informed by existing PRDs and make it available to Design, Engineering and QA.\
+\'95 Let Design use current designs and the design system, with possible MCP-based inspiration, and provide UI/UX and animation output.\
+\'95 Divide engineering work into frontend and backend; provide frontend design and component-library context and backend relevant research/history.\
+\'95 Prepare manual and automated test cases; test after the design, frontend and backend are ready; record pass/fail, UI/UX and monkey-testing observations.\
+\'95 Convey regressions to PM for the fix-and-ship flow, and retain the resulting documents and learning.\
+\'95 Support a lighter bug-fix path with relevant logs, skills and context plus an appropriate verification option.\
+\'95 Support the focused Design \uc0\u8594  output \u8594  Frontend animation path.\
+\'95 Maintain project memory and make useful system-level lessons or inspiration available across projects.\
+\
+7. Example acceptance checks for this understanding\
+\'95 Given a new feature request, the conductor identifies a feature session and the PM, Design, FE, BE and QA roles. The PM\'92s PRD is passed to the downstream roles.\
+\'95 The design output and frontend/backend work converge with QA\'92s test cases; QA reports what passed or failed and any UI/UX or monkey-testing findings.\
+\'95 A regression is communicated to PM and appears in the fix-and-ship flow, rather than being lost at the test step.\
+\'95 A bug-fix request can be handled with logs and relevant context and has a visible verification step, without requiring the whole feature team.\
+\'95 An animation request can follow the Design-to-Frontend path. Project artifacts and lessons can be retrieved for later work, while cross-project inspiration is represented separately.\
+\
+These checks restate the illustrated behavior; they are not yet detailed technical test specifications.\
+\
+8. Open decisions\
+\'95 How are session goals, dependencies, concurrency and agent selection represented and coordinated?\
+\'95 What exact PRD, design, engineering and QA artifacts are required, and how are they handed between agents?\
+\'95 What constitutes readiness for QA or shipping, and who authorizes release? How are regressions routed and retested?\
+\'95 How is project memory indexed, updated and retrieved? What is eligible for system-level reuse, and how is its provenance retained?\
+\'95 Which skills, tools, component libraries and MCP sources are available to each role?\
+\'95 What does \'93CD\'94 mean in the final documentation box? Which parts of the other classification categories need their own workflows?\
+\
+Source: Cost Caddy workflow board and the user\'92s walkthrough. Details not shown there remain open rather than being treated as settled requirements.}

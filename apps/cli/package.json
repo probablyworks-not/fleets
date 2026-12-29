@@ -1,0 +1,12 @@
+{
+  "name": "@flock/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@flock/domain": "workspace:*",
+    "@flock/integrations": "workspace:*",
+    "@flock/runtime": "workspace:*",
+    "@flock/store": "workspace:*"
+  }
+}
