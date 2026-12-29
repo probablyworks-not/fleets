@@ -367,11 +367,6 @@ export function conductorIntake(
         const seshes = store.openSeshes(id);
         const classification = classifyGoal(intent, seshes);
         const candidates = describe(classification, seshes);
-        const target =
-          classification.seshId === null
-            ? null
-            : (seshes.find((sesh) => sesh.seshId === classification.seshId) ??
-              null);
         const goal = { intent, examples, exclusions };
         const { assumptions, risks } = narrate(
           classification,

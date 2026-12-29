@@ -41,3 +41,18 @@ export {
   cautionRank,
 } from "./monotonic.ts";
 export type { SeshDirectory, Dispatcher } from "./service.ts";
+export {
+  roleCatalogue,
+  roleIds,
+  templateCatalogue,
+  templateIds,
+  validateRoleSelection,
+} from "./roles.ts";
+export type {
+  RoleId,
+  RoleDeclaration,
+  TemplateId,
+  WorkTemplate,
+  RoleAssignmentInput,
+  ValidatedSelection,
+} from "./roles.ts";
