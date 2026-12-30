@@ -200,6 +200,25 @@ test("the index holds files, declarations and static imports only", async (t) =>
   });
 });
 
+test("an import written for the built file reaches the source file", async (t) => {
+  const s = setup(t);
+  s.write("apps/cli/src/host.mts", "export const host = 1;\n");
+  s.write("apps/cli/src/bridge.cts", "export const bridge = 1;\n");
+  s.write(
+    "apps/cli/src/main.mts",
+    'import { host } from "./host.mjs";\nimport b = require("./bridge.cjs");\nawait import("./bridge.cjs");\n',
+  );
+  const { atlas } = await s.start();
+  await atlas("atlas.build");
+  const near = await atlas("atlas.neighbourhood", {
+    path: "apps/cli/src/main.mts",
+  });
+  assert.deepEqual(near.edges.map((e: Json) => e.to).sort(), [
+    "apps/cli/src/bridge.cts",
+    "apps/cli/src/host.mts",
+  ]);
+});
+
 test("an interrupted build leaves the last complete index, with its age", async (t) => {
   const s = setup(t);
   const { atlas } = await s.start();

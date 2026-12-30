@@ -11,7 +11,7 @@ import { atlasAnchors, atlasEntryOf, atlasPlace } from "@flock/domain";
 import type { AtlasAnchor } from "@flock/domain";
 import { listFiles } from "./worktree.ts";
 
-export const atlasExtractor = "static-scan/1";
+export const atlasExtractor = "static-scan/2";
 const sourcePattern = /\.(?:ts|tsx|mts|cts)$/;
 const excluded = /(^|\/)(node_modules|dist|build|coverage|\.[^/]+)(\/|$)/;
 const maxFiles = 3000;
@@ -147,7 +147,7 @@ export function scanModule(path: string, source: string) {
   };
   found(/\b(?:import|export)\b[^;'"`]*?\bfrom[ \t\n]*["']/g);
   found(/^[ \t]*import[ \t]*["']/gm);
-  found(/\bimport[ \t]*\([ \t\n]*["']/g);
+  found(/\b(?:import|require)[ \t]*\([ \t\n]*["']/g);
   return { path, digest: sha(source), symbols, specifiers };
 }
 
@@ -222,7 +222,11 @@ export function scanRepository(
           base,
           `${base}.ts`,
           `${base}.tsx`,
+          // TypeScript sources are imported by the name they are built to.
           base.replace(/\.js$/, ".ts"),
+          base.replace(/\.jsx?$/, ".tsx"),
+          base.replace(/\.mjs$/, ".mts"),
+          base.replace(/\.cjs$/, ".cts"),
           `${base}/index.ts`,
         ].find((candidate) => known.has(candidate));
         if (!target) unresolved += 1;
