@@ -332,7 +332,7 @@ Prioritize project creation, named Claude/Codex project agents, Conductor-led ta
 
 ## Core agent workspace — user direction 2026-12-30
 
-Scope and shared reports: `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Owner Claude, branch `core/backend` (worktree `.worktrees/backend-core`), code candidate `ef27f5c`. These rows group work under the B and MV2 IDs named in the scope file and change none of their statuses. Fixture evidence only; no provider was launched and no independent review occurred (the user deferred it).
+Scope and shared reports: `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Owner Claude, branch `core/backend` (worktree `.worktrees/backend-core`), code candidate `5e8630e`. These rows group work under the B and MV2 IDs named in the scope file and change none of their statuses. Fixture evidence only; no provider was launched and no independent review occurred (the user deferred it).
 
 | ID    | Status                 | Role        | Task                                                                       | Evidence / what is missing                                   |
 | ----- | ---------------------- | ----------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |

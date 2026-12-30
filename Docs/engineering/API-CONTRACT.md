@@ -177,7 +177,7 @@ Refusals: `stale_revision` (plan, goal or launch changed), `needs_approval` (no 
 
 ## Core workspace contract `core-desktop/1`, revision 6 — 2026-12-30 (candidate, not frozen)
 
-Code candidate `ef27f5c`. Same CLI envelope: `{"ok":true,"result":…}` on stdout, or `{"ok":false,"error":{"code","message"}}` on stderr with exit 2 (1 for an unexpected fault); messages are plain text of at most 500 characters. Full types and fixtures for the client are in the shared scope file's handoff section; this is the operation index.
+Code candidate `5e8630e`. Same CLI envelope: `{"ok":true,"result":…}` on stdout, or `{"ok":false,"error":{"code","message"}}` on stderr with exit 2 (1 for an unexpected fault); messages are plain text of at most 500 characters. Full types and fixtures for the client are in the shared scope file's handoff section; this is the operation index.
 
 | Area         | Operations                                                                                                               |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
