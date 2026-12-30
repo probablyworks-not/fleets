@@ -373,7 +373,11 @@ export async function nativeRunDispatch(
     };
     const composed = knowledge.compose(wanted);
     const members = agentsOf(db, clock).members(projectId, seshId);
-    const messages = pendingMessages(seshId, agent.agentId);
+    const messages = pendingMessages(
+      seshId,
+      agent.agentId,
+      dependencies.map((dependency) => dependency.runKey),
+    );
     const talk = messageSection(agent, members, messages);
     const payload = [base.prompt, composed.section, talk]
       .filter(Boolean)
@@ -467,17 +471,28 @@ export async function nativeRunDispatch(
   }
 
   /**
-   * Messages waiting for this agent. One written by a run that was sent
-   * knowledge since withdrawn is held back, so the text cannot carry it on.
+   * Messages waiting for this agent. A handoff counts only from the verified
+   * run this launch builds on. One written by a run that was sent knowledge
+   * since withdrawn is held back, so the text cannot carry it on.
    */
-  function pendingMessages(seshId: string, agentId: string) {
+  function pendingMessages(
+    seshId: string,
+    agentId: string,
+    buildsOn: readonly string[],
+  ) {
     return team
-      .pending(projectId, seshId, agentId, now(), 20)
+      .pending(projectId, seshId, agentId, now(), 100)
       .filter((message) => {
+        if (
+          message.kind === "handoff" &&
+          !buildsOn.includes(message.sourceRunKey!)
+        )
+          return false;
         if (!message.sourceRunKey) return true;
         const sent = deliveries.find(projectId, "run", message.sourceRunKey);
         return !sent || knowledge.stillCurrent(sent.items);
-      });
+      })
+      .slice(0, 20);
   }
 
   function assignedAgent(
@@ -1018,7 +1033,7 @@ export async function nativeRunDispatch(
       send({
         kind: "handoff",
         to: { kind: "agent", id: to.agentId },
-        body: `Task ${launch.taskId} is finished. Its report:\n${summary}`,
+        body: `Task ${launch.taskId} passed its checks. Its author reported:\n${summary}`,
         dedupeKey: sha(`${runKey}\nhandoff\n${next.id}`),
       });
     }

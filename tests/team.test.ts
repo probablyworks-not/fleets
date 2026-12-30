@@ -295,7 +295,9 @@ test("a failed check is repaired, handed to a reviewer and accepted", async (t) 
   assert.equal(readFileSync(join(s.worktree(), "notes.txt"), "utf8"), wanted);
   assert.match(s.brief(), /question from "Ada" \(backend\)/);
   assert.match(s.brief(), /check the trailing newline/);
-  assert.match(s.brief(), /Task build is finished\. Its report:/);
+  // Only the report of the run that passed, not of the one that failed.
+  assert.equal(s.brief().match(/Task build passed its checks/g)?.length, 1);
+  assert.match(s.brief(), /fixed the file/);
   assert.match(s.brief(), /"VERDICT: accept"/);
 
   s.finish(null, "Looks right.\nVERDICT: accept");

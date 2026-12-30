@@ -450,3 +450,11 @@ BUG-042 preserved root lock repair remains unchanged through this implementation
 ## Integration launcher gap — 2026-12-30 (no original bug closure)
 
 The combined checkout still selected the legacy no-backend test profile by default because normal startup passed no backend pin. An additive selector regression failed before implementation and passes afterward: committed native backend in the same checkout is now selected and exported; dirty backend files are excluded. Explicit backend overrides and disposable modes retain their behavior. Existing UI-BUG-055/056 and status/permission gaps are not fixed by this integration. Original source branches are unchanged; implementation is in the isolated integration candidate described in Docs/engineering/INTEGRATION-STATUS.md.
+
+## BUG-057 — a failed run's report reached the next agent as finished work (2026-12-30, fixed)
+
+- Severity S2; scope team messages, introduced and fixed on `core/backend` (`1e7d5ee`, unreleased).
+- Reproduction: `tests/team.test.ts`, first case: the writer's first run fails its check, the repair passes. Expected the reviewer to receive only the report of the passing run; actual it also received the failed run's report, headed "Task build is finished".
+- Root cause: the handoff is written when a run succeeds, before any check, and pending handoffs were all delivered.
+- Fix: a handoff is delivered only when its source run is the verified run the launch builds on; its wording now says the checks passed. Regression assertion failed before the fix and passes after.
+
