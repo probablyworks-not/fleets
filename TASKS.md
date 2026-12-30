@@ -150,14 +150,14 @@ Canonical design handoff: [phases](Docs/design/pods-ui/EXECUTION.md), [design](D
 | UI-1-04 | IMPLEMENTED_UNVERIFIED | Frontend | Project overview and scoped read-only Session list | apps/desktop/ | paginated data, no invented progress, navigation |
 | UI-1-05 | IMPLEMENTED_UNVERIFIED | Frontend | Project/Session search, unavailable and long-content states | apps/desktop/ | bounded scope, no fake records, keyboard, 100 projects |
 | UI-1-06 | IN_PROGRESS | Frontend/QA | Restart and combined UI-0/UI-1 acceptance | apps/desktop/, tests/UI-0.md, tests/UI-1.md | one exact candidate; all in-scope regression and journey checks, independent QA, user approval |
-| UI-2 | IN_PROGRESS | Frontend | Conductor intake connected to disposable backend; remaining contract wiring and combined acceptance pending | apps/desktop/ | exact revision/digest, stale refusal, no native dispatch |
+| UI-2 | IN_PROGRESS | Frontend | Conductor and manual fixture contract journey connected; automated planner and combined acceptance pending | apps/desktop/ | exact revision/digest, stale refusal, no native dispatch |
 | UI-2-01 | IMPLEMENTED_UNVERIFIED | Frontend | Conductor dock and scoped goal submission | apps/desktop/ | persisted proposal, explicit confirmation, no dispatch |
 | UI-2-02 | IMPLEMENTED_UNVERIFIED | Frontend | Real routing card and exact proposal decision | apps/desktop/ | digest-bound create/attach, refresh, cancel, retry, stale refusal |
 | UI-2-03 | IMPLEMENTED_UNVERIFIED | Frontend | Open real listed or confirmed Session and persisted goal readback | apps/desktop/ | actual identity, no fabricated transcript |
-| UI-2-04 | IMPLEMENTED_UNVERIFIED | Frontend | Plan stepper and checks definition presentation | apps/desktop/ | unknown vs empty, no invented results |
-| UI-2-05 | IMPLEMENTED_UNVERIFIED | Frontend | Document pane and safe text presentation | apps/desktop/ | no raw HTML or arbitrary file reads; scoped artifact contract pending |
-| UI-2-06 | IMPLEMENTED_UNVERIFIED | Frontend | Revision/digest approval presentation | apps/desktop/ | disabled without backend, stale state, no optimistic approval |
-| UI-2-07 | IN_PROGRESS | Frontend/QA | Backend wiring and combined independent UI-0/1/2 acceptance | apps/desktop/, tests/UI-2.md | fixture Conductor connected; plan/acceptance/artifact contract wiring and full QA pending |
+| UI-2-04 | IMPLEMENTED_UNVERIFIED | Frontend | Scoped plan revision and required checks readback; initial manual fixture task | apps/desktop/ | actual task/goal revision/scope, no invented results; planner service pending |
+| UI-2-05 | IMPLEMENTED_UNVERIFIED | Frontend | Scoped artifact list and exact digest-bound UTF-8 document viewer | apps/desktop/ | bounded safe text, no arbitrary file reads; full Markdown/paging pending |
+| UI-2-06 | IMPLEMENTED_UNVERIFIED | Frontend | Exact revision/digest approval and stale readback | apps/desktop/ | persisted approval, refusal on stale/forged/scope, no dispatch |
+| UI-2-07 | IN_PROGRESS | Frontend/QA | Backend wiring and combined independent UI-0/1/2 acceptance | apps/desktop/, tests/UI-2.md | manual fixture goal-to-contract wiring; 109/109 native passed; automatic planning, general revision lookup, independent/manual QA and freeze pending |
 | UI-3 | TODO | Frontend/QA | Workbench, proof, repair, release review; UI-2, B4-07, diff query | apps/desktop/ | fixture fail → repair → current pass and separate review |
 | UI-4 | TODO | Frontend/runtime | Live execution, stop, permissions; UI-3, B2-10, B4-07, event/message contract | apps/desktop/ | real run and reconnect, stop confirmation |
 | UI-5A | TODO | Frontend/memory | Layered memory; UI-4, B5-05/06/07, scoped API | apps/desktop/ | files, learnings, rules, provenance, retrieval inspector, scope isolation |

@@ -280,3 +280,32 @@ button.session-row:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.contract-fields {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.contract-fields label {
+  display: grid;
+  gap: 5px;
+}
+.contract-input {
+  width: 100%;
+  min-width: 0;
+  background: var(--background);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+}
+.contract-criteria {
+  display: grid;
+  gap: 12px;
+  padding-left: 18px;
+}
+.contract-criteria pre,
+.contract-fields pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -35,3 +35,7 @@ CMP-17 GoalComposer/Conductor dock, CMP RoutingCard, PlanStepper, ContractApprov
 ### UI-2 connected routing
 
 GoalComposer and RoutingCard now consume the mapped B4-08 proposal and confirmation views on the disposable fixture path. Draft, loading, actual recommendation, exact digest, stale/refused, uncertain reply/retry and persisted receipt are distinct states. Only the recommended create/attach action is enabled for a pending proposal; a conflict cannot be confirmed. Session Conversation displays scoped persisted goals, not fabricated responses. PlanStepper, ContractApproval and DocumentViewer remain presentation-only until their contracts are wired. Tokens, fonts, icon system and dependencies are unchanged.
+
+### Plan and acceptance fixture controls
+
+`contract-workspace.tsx` composes existing fields, buttons, PlanStepper and ContractApproval with exact backend revisions and scoped document views. Explicit fixture authoring is one read-only task and one required criterion only; status never infers execution progress. Native select controls are limited to goal/task/definition inputs. The approved/stale distinction uses backend current-revision and goal checks; no optimistic approval and no raw HTML.

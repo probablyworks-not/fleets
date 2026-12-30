@@ -147,3 +147,34 @@ test("native build fingerprint pins only declared desktop artifacts and rejects 
     /Aliased desktop evidence input/,
   );
 });
+
+test("project smoke validates all 13 first-stage and 35 reopen assertion identities", async () => {
+  const { projectStageChecks, projectsStagePassed } = await import(
+    "../src/host/projects-smoke-contract.mts"
+  );
+  for (const stage of ["first", "reopen"] as const) {
+    const checks = Object.fromEntries(
+      projectStageChecks[stage].map((key) => [key, true]),
+    );
+    assert.equal(Object.keys(checks).length, stage === "first" ? 13 : 35);
+    assert.equal(projectsStagePassed(stage, checks), true);
+    assert.equal(projectsStagePassed(stage, checks, "failure"), false);
+    for (const key of projectStageChecks[stage]) {
+      const missing = { ...checks };
+      delete missing[key];
+      assert.equal(projectsStagePassed(stage, missing), false);
+      assert.equal(
+        projectsStagePassed(stage, { ...missing, unexpected: true }),
+        false,
+      );
+      assert.equal(
+        projectsStagePassed(stage, { ...checks, [key]: false }),
+        false,
+      );
+    }
+    assert.equal(
+      projectsStagePassed(stage, { ...checks, unexpected: true }),
+      false,
+    );
+  }
+});

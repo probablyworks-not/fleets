@@ -2,6 +2,18 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (native smoke repair)
+
+### Fixed
+
+- UI-BUG-051: exact project smoke assertion identities (13 first, 35 reopen) replace stale 30-count gate; missing, false, extra or substituted assertions fail. Preserve both UI-2 PNGs and require complete successful evidence. Prior 109/109 true assertions but overall false report retained; fresh native verification pending.
+
+## [Unreleased] — 2026-12-30 (contract fixture integration)
+
+### Added
+
+- UI-2: real exact-revision plan and acceptance readback, manually authored initial read-only fixture task and check definition, explicit digest-bound approve/decline with stale refusal, scoped artifact list and verified safe-text viewer. 42 local desktop checks pass. No automatic plan generation, full revision discovery, production state or dispatch; phase acceptance remains pending. See tests/UI-2.md.
+
 ## [Unreleased] — 2026-12-30 (desktop Conductor integration)
 
 ### Added

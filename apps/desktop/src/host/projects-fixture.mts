@@ -1,3 +1,11 @@
+import {
+  contractFixture,
+  type ContractOperation,
+  type PlanView,
+  type ContractView,
+  type ArtifactView,
+  type DocumentView,
+} from "./contract-fixture.mts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
@@ -66,6 +74,62 @@ export type ProjectsAPI = {
   discard: (token: string) => Promise<Result<null>>;
   drop: (file: File) => Promise<Result<Selection | null>>;
   onMenu: (callback: (action: ProjectMenuAction) => void) => () => void;
+  readPlan: (
+    project: string,
+    session: string,
+    revision: number,
+  ) => Promise<Result<PlanView>>;
+  draftPlan: (
+    project: string,
+    session: string,
+    goal: string,
+    revision: number,
+    path: string,
+    expected: string,
+  ) => Promise<Result<PlanView>>;
+  readContract: (
+    project: string,
+    session: string,
+    plan: number,
+    task: string,
+    revision: number,
+  ) => Promise<Result<ContractView>>;
+  listDocuments: (
+    project: string,
+    session: string,
+  ) => Promise<Result<ArtifactView[]>>;
+  openDocument: (
+    project: string,
+    session: string,
+    artifact: string,
+    revision: number,
+    digest: string,
+  ) => Promise<Result<DocumentView>>;
+  writeDefinition: (
+    project: string,
+    session: string,
+    artifact: string,
+    body: string,
+  ) => Promise<Result<ArtifactView>>;
+  draftAcceptance: (
+    project: string,
+    session: string,
+    plan: number,
+    task: string,
+    expected: string,
+    artifact: string,
+    revision: number,
+    digest: string,
+  ) => Promise<Result<ContractView>>;
+  decideAcceptance: (
+    project: string,
+    session: string,
+    plan: number,
+    task: string,
+    revision: number,
+    digest: string,
+    decision: "approved" | "declined",
+  ) => Promise<Result<ContractView>>;
   goals: (projectId: string, sessionId: string) => Promise<Result<GoalView[]>>;
   propose: (
     projectId: string,
@@ -119,6 +183,11 @@ const errors: Record<string, string> = {
   already_decided: "This proposal has already been decided.",
   idempotency_conflict:
     "This request key already belongs to a different action.",
+  invalid_state: "The Session or contract is no longer current.",
+  needs_approval: "The exact contract requires approval.",
+  invalid_scope: "The proposed scope is invalid.",
+  integrity_error: "The document failed integrity verification.",
+  too_large: "The document exceeds the supported size.",
   invalid_proposal: "The backend refused the proposal.",
 };
 
@@ -295,7 +364,8 @@ export function createProjectsFixture(
       | "conductor.propose"
       | "conductor.get"
       | "conductor.confirm"
-      | "goal.list",
+      | "goal.list"
+      | ContractOperation,
     input: object,
   ): Promise<Result<unknown>> {
     try {
@@ -373,8 +443,85 @@ export function createProjectsFixture(
       ? { ok: true, result: projectId }
       : fail("not_found", errors.not_found);
   }
+  function contractRequest<T>(
+    projectId: unknown,
+    sessionId: unknown,
+    action: (api: ReturnType<typeof contractFixture>) => Promise<Result<T>>,
+  ): Promise<Result<T>> {
+    return exclusive(async () => {
+      if (!id(sessionId)) return fail("invalid_input", errors.invalid_input);
+      const scoped = await scope(projectId);
+      if (!scoped.ok) return scoped;
+      return action(
+        contractFixture(command, {
+          projectId: scoped.result,
+          seshId: sessionId,
+        }),
+      );
+    });
+  }
   return {
     pickerRoot: repositories,
+    readPlan: (p: unknown, s: unknown, revision: unknown) =>
+      contractRequest(p, s, (a) => a.readPlan(revision)),
+    draftPlan: (
+      p: unknown,
+      s: unknown,
+      goal: unknown,
+      revision: unknown,
+      path: unknown,
+      expected: unknown,
+    ) =>
+      contractRequest(p, s, (a) => a.draftPlan(goal, revision, path, expected)),
+    readContract: (
+      p: unknown,
+      s: unknown,
+      plan: unknown,
+      task: unknown,
+      revision: unknown,
+    ) => contractRequest(p, s, (a) => a.readContract(plan, task, revision)),
+    listDocuments: (p: unknown, s: unknown) =>
+      contractRequest(p, s, (a) => a.listDocuments()),
+    openDocument: (
+      p: unknown,
+      s: unknown,
+      artifact: unknown,
+      revision: unknown,
+      digest: unknown,
+    ) =>
+      contractRequest(p, s, (a) => a.openDocument(artifact, revision, digest)),
+    writeDefinition: (
+      p: unknown,
+      s: unknown,
+      artifact: unknown,
+      body: unknown,
+    ) => contractRequest(p, s, (a) => a.writeDefinition(artifact, body)),
+    draftAcceptance: (
+      p: unknown,
+      s: unknown,
+      plan: unknown,
+      task: unknown,
+      expected: unknown,
+      artifact: unknown,
+      revision: unknown,
+      digest: unknown,
+    ) =>
+      contractRequest(p, s, (a) =>
+        a.draftAcceptance(plan, task, expected, artifact, revision, digest),
+      ),
+    decideAcceptance: (
+      p: unknown,
+      s: unknown,
+      plan: unknown,
+      task: unknown,
+      revision: unknown,
+      digest: unknown,
+      decision: unknown,
+    ) =>
+      contractRequest(p, s, (a) =>
+        a.decideAcceptance(plan, task, revision, digest, decision),
+      ),
+
     goals(projectId: unknown, sessionId: unknown): Promise<Result<GoalView[]>> {
       return exclusive(async () => {
         if (!id(sessionId)) return fail("invalid_input", errors.invalid_input);

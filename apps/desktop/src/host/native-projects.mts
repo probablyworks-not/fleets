@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { fingerprintDesktopBuild } from "./native-evidence.mjs";
+import { projectsStagePassed } from "./projects-smoke-contract.mts";
 
 // App-owned deterministic journey. The test launcher alone supplies the picker
 // result; actual macOS picker and Finder drag still require human QA.
@@ -294,22 +295,83 @@ export async function runNativeProjects(
         const decisions=[...root?.querySelectorAll('.approval-card button')??[]];
         return Boolean(root?.querySelector('textarea')?.value==="" && decisions.length===2 && decisions.every(b=>b.disabled) && root.querySelector('button[aria-label="Send message"]')?.disabled && root.innerText.includes("Not reported"));
       })()`);
+      // Native UI authoring exercises the actual contract commands without a CLI
+      // seed or fabricated planner result. The input is explicitly fixture-only.
+      const field = (label: string, value: string, firstOption = false) =>
+        `(() => {const l=[...document.querySelectorAll("label")].find(l=>l.textContent.trim().startsWith(${JSON.stringify(label)})&&l.control?.getClientRects().length);const el=l?.control;if(!el||el.disabled)return false;const v=${firstOption}&&el instanceof HTMLSelectElement?el.options[1]?.value:${JSON.stringify(value)};const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,"value").set.call(el,v);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?"change":"input",{bubbles:true}));return el.value===v;})()`;
+      const visible = (name: string) =>
+        `[...document.querySelectorAll("button")].some(b=>b.textContent.trim()===${JSON.stringify(name)}&&!b.disabled&&b.getClientRects().length)`;
+      const click = async (name: string) =>
+        (await wait(visible(name))) && (await script<boolean>(button(name)));
+      checks.initialPlanDraft =
+        (await click("Author fixture plan")) &&
+        (await script<boolean>(field("Goal", "", true))) &&
+        (await script<boolean>(
+          field("Read scope (relative path)", "fixture.txt"),
+        )) &&
+        (await script<boolean>(
+          field("Task expected result", "Inspect fixture bytes"),
+        )) &&
+        (await click("Save initial fixture plan")) &&
+        (await wait(
+          `document.body.innerText.includes("Stored plan revision 1")`,
+        ));
+      checks.definitionSaved =
+        (await script<boolean>(
+          field(
+            "Check definition (manual instructions)",
+            "Inspect exact fixture bytes. No checks executed.",
+          ),
+        )) &&
+        (await click("Save check definition")) &&
+        (await wait(
+          `[...document.querySelectorAll("label")].some(l=>l.textContent.trim().startsWith("Definition")&&l.control?.value&&l.control?.getClientRects().length)`,
+        )) &&
+        (await wait(visible("Refresh definitions")));
+      checks.contractDrafted =
+        (await script<boolean>(
+          field("Expected criterion", "Exact fixture bytes reviewed"),
+        )) &&
+        (await click("Save initial acceptance contract")) &&
+        (await wait(visible("Approve contract"))) &&
+        (await wait(
+          `document.body.innerText.includes("Exact fixture bytes reviewed")`,
+        ));
+      checks.contractApproved =
+        (await click("Approve contract")) &&
+        (await wait(
+          `[...document.querySelectorAll(".approval-card")].some(c=>c.getClientRects().length&&c.innerText.includes("Approved"))`,
+        ));
       const checksTab = await script<boolean>(
         `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==="Checks");if(!b)return false;b.click();return true;})()`,
       );
-      checks.checksUnavailable =
+      checks.requiredDefinitionVisible =
         checksTab &&
         (await wait(
-          `document.querySelector('.session-content')?.innerText.includes("Required checks unavailable") === true`,
+          `document.querySelector('.session-content')?.innerText.includes("Exact fixture bytes reviewed") === true`,
+        )) &&
+        (await click("Read check definition")) &&
+        (await wait(
+          `document.querySelector('.session-content')?.innerText.includes("Inspect exact fixture bytes. No checks executed.") === true`,
         ));
       const conversationTab = await script<boolean>(
         `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==="Conversation");if(!b)return false;b.click();return true;})()`,
       );
-      checks.documentsUnavailable =
+      checks.documentsConnected =
         conversationTab &&
-        (await script<boolean>(button("Workbench"))) &&
+        (await click("Workbench")) &&
+        (await click("Load documents")) &&
         (await wait(
-          `document.querySelector('.goal-document-pane')?.innerText.includes("Documents unavailable") === true`,
+          `document.querySelector('.goal-document-pane')?.innerText.includes("check-definition:") === true`,
+        ));
+      checks.persistedContractReadback =
+        (await click("Load plan")) &&
+        (await wait(
+          `document.body.innerText.includes("Stored plan revision 1")`,
+        )) &&
+        (await click("Load contract")) &&
+        (await wait(
+          `[...document.querySelectorAll(".approval-card")].some(c=>c.getClientRects().length&&c.innerText.includes("Approved"))`,
         ));
       checks.sessionScreenshot = await captureUI2("ui2-session.png");
       const after = projectId
@@ -342,10 +404,7 @@ export async function runNativeProjects(
   }
   checks.buildStable =
     fingerprintDesktopBuild(desktop).sha256 === initial.sha256;
-  const passed =
-    !failure &&
-    Object.keys(checks).length === (stage === "first" ? 13 : 30) &&
-    Object.values(checks).every(Boolean);
+  const passed = projectsStagePassed(stage, checks, failure);
   const report = {
     passed,
     stage,
@@ -357,7 +416,7 @@ export async function runNativeProjects(
     desktopBuild: initial,
     failure,
     limitations:
-      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 exercises real scoped Conductor proposal/read/confirm and actual Session identity in the disposable fixture. Plan/acceptance/artifact integration and live execution are not exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
+      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 exercises real scoped Conductor proposal/read/confirm and actual Session identity in the disposable fixture. The user-authored read-only fixture plan, stored check definition, acceptance approval, scoped document list and persisted readback are exercised. Automatic plan generation, real check execution and live provider dispatch are not exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
   };
   writeFileSync(
     join(fixture, `projects-${stage}.json`),

@@ -253,6 +253,257 @@ test("UI-2 real scoped proposal, cancel, creation and replay through the fixture
   assert.ok(goals.ok);
   assert.equal(goals.result[0].intent, intent);
   assert.equal((await host.goals(other, session.id)).ok, false);
+  // The user explicitly authors a single read-only fixture task; no planner or provider is invoked.
+  const goal = confirmed.result.goal;
+  const beforePlan = await host.readPlan(project, session.id, 1);
+  assert.ok(!beforePlan.ok && beforePlan.error.code === "not_found");
+  assert.equal(
+    (
+      await host.draftPlan(
+        project,
+        session.id,
+        goal.goalId,
+        goal.revision,
+        "../outside",
+        "Inspect fixture",
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await host.draftPlan(
+        other,
+        session.id,
+        goal.goalId,
+        goal.revision,
+        "fixture.txt",
+        "Inspect fixture",
+      )
+    ).ok,
+    false,
+  );
+  const plan = await host.draftPlan(
+    project,
+    session.id,
+    goal.goalId,
+    goal.revision,
+    "fixture.txt",
+    "Inspect fixture",
+  );
+  assert.ok(plan.ok, JSON.stringify(plan));
+  assert.equal(plan.result.tasks[0].goalId, goal.goalId);
+  assert.equal(plan.result.tasks[0].scope[0].access, "read");
+  assert.deepEqual(await host.readPlan(project, session.id, 1), plan);
+  assert.equal(
+    (
+      await host.draftPlan(
+        project,
+        session.id,
+        goal.goalId,
+        goal.revision,
+        "fixture.txt",
+        "Duplicate",
+      )
+    ).ok,
+    false,
+  );
+  const documentId = randomUUID(),
+    body =
+      "Manual check definition: inspect exact fixture text. <script>inert</script>";
+  const definition = await host.writeDefinition(
+    project,
+    session.id,
+    documentId,
+    body,
+  );
+  assert.ok(definition.ok, JSON.stringify(definition));
+  const documents = await host.listDocuments(project, session.id);
+  assert.ok(documents.ok);
+  assert.deepEqual(documents.result, [definition.result]);
+  const opened = await host.openDocument(
+    project,
+    session.id,
+    documentId,
+    1,
+    definition.result.digest,
+  );
+  assert.ok(opened.ok, JSON.stringify(opened));
+  assert.equal(opened.result.text, body);
+  assert.equal(
+    (
+      await host.openDocument(
+        project,
+        session.id,
+        documentId,
+        1,
+        "0".repeat(64),
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await host.openDocument(
+        other,
+        session.id,
+        documentId,
+        1,
+        definition.result.digest,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await host.draftAcceptance(
+        project,
+        session.id,
+        1,
+        "review",
+        "Read exact bytes",
+        documentId,
+        1,
+        "0".repeat(64),
+      )
+    ).ok,
+    false,
+  );
+  const draft = await host.draftAcceptance(
+    project,
+    session.id,
+    1,
+    "review",
+    "Read exact bytes",
+    documentId,
+    1,
+    definition.result.digest,
+  );
+  assert.ok(draft.ok, JSON.stringify(draft));
+  assert.equal(draft.result.state, "Draft");
+  assert.deepEqual(
+    await host.readContract(project, session.id, 1, "review", 1),
+    draft,
+  );
+  assert.equal(
+    (
+      await host.decideAcceptance(
+        project,
+        session.id,
+        1,
+        "review",
+        1,
+        "0".repeat(64),
+        "approved",
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await host.decideAcceptance(
+        other,
+        session.id,
+        1,
+        "review",
+        1,
+        draft.result.digest,
+        "approved",
+      )
+    ).ok,
+    false,
+  );
+  const approved = await host.decideAcceptance(
+    project,
+    session.id,
+    1,
+    "review",
+    1,
+    draft.result.digest,
+    "approved",
+  );
+  assert.ok(approved.ok, JSON.stringify(approved));
+  assert.equal(approved.result.state, "Approved");
+  assert.equal(approved.result.digest, draft.result.digest);
+  const fresh = createProjectsFixture(state, node, cli, cwd);
+  assert.deepEqual(
+    await fresh.readContract(project, session.id, 1, "review", 1),
+    approved,
+  );
+  assert.equal(
+    (
+      await fresh.decideAcceptance(
+        project,
+        session.id,
+        1,
+        "review",
+        1,
+        draft.result.digest,
+        "declined",
+      )
+    ).ok,
+    false,
+  );
+  const revision2 = run(state, "acceptance.propose", {
+    projectId: project,
+    seshId: session.id,
+    planRevision: 1,
+    taskId: "review",
+    expectedRevision: 1,
+    criteria: draft.result.criteria,
+  });
+  const superseded = await fresh.readContract(
+    project,
+    session.id,
+    1,
+    "review",
+    1,
+  );
+  assert.ok(superseded.ok);
+  assert.equal(superseded.result.state, "Stale");
+  const next = await fresh.readContract(project, session.id, 1, "review", 2);
+  assert.ok(next.ok);
+  assert.equal(next.result.state, "Draft");
+  assert.equal(next.result.digest, revision2.digest);
+  const declined = await fresh.decideAcceptance(
+    project,
+    session.id,
+    1,
+    "review",
+    2,
+    next.result.digest,
+    "declined",
+  );
+  assert.ok(declined.ok, JSON.stringify(declined));
+  assert.equal(declined.result.state, "Declined");
+  const planRecord = run(state, "plan.get", {
+    projectId: project,
+    seshId: session.id,
+    revision: 1,
+  });
+  run(state, "plan.propose", {
+    projectId: project,
+    seshId: session.id,
+    expectedRevision: 1,
+    contract: planRecord.contract,
+  });
+  const stale = await fresh.readContract(project, session.id, 1, "review", 2);
+  assert.ok(stale.ok, JSON.stringify(stale));
+  assert.equal(stale.result.state, "Stale");
+  assert.equal(
+    (
+      await fresh.decideAcceptance(
+        project,
+        session.id,
+        1,
+        "review",
+        1,
+        draft.result.digest,
+        "approved",
+      )
+    ).ok,
+    false,
+  );
   const attach = await host.propose(project, intent, randomUUID());
   assert.ok(attach.ok);
   assert.equal(attach.result.recommendation, "attach");

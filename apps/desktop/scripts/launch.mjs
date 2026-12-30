@@ -169,9 +169,14 @@ if (projectsSmoke) {
       "projects-first.png",
       "projects-reopen.json",
       "projects-reopen.png",
-    ])
+      "ui2-conductor.png",
+      "ui2-session.png",
+    ]) {
       if (existsSync(join(fixture, name)))
         copyFileSync(join(fixture, name), join(evidence, name));
+      else if (passed)
+        throw new Error(`Missing required smoke evidence: ${name}`);
+    }
     console.log(`UI-1 restart evidence: ${evidence}`);
   } catch (error) {
     passed = false;

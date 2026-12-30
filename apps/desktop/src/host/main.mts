@@ -324,6 +324,70 @@ async function start() {
         ? projects.decideProposal(args[0], args[1], args[2], args[3], args[4])
         : denied,
     );
+    ipcMain.handle("pods:read-plan", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 3
+        ? projects.readPlan(args[0], args[1], args[2])
+        : denied,
+    );
+    ipcMain.handle("pods:draft-plan", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 6
+        ? projects.draftPlan(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            args[5],
+          )
+        : denied,
+    );
+    ipcMain.handle("pods:read-contract", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 5
+        ? projects.readContract(args[0], args[1], args[2], args[3], args[4])
+        : denied,
+    );
+    ipcMain.handle("pods:list-documents", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 2
+        ? projects.listDocuments(args[0], args[1])
+        : denied,
+    );
+    ipcMain.handle("pods:open-document", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 5
+        ? projects.openDocument(args[0], args[1], args[2], args[3], args[4])
+        : denied,
+    );
+    ipcMain.handle("pods:write-definition", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 4
+        ? projects.writeDefinition(args[0], args[1], args[2], args[3])
+        : denied,
+    );
+    ipcMain.handle("pods:draft-acceptance", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 8
+        ? projects.draftAcceptance(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            args[5],
+            args[6],
+            args[7],
+          )
+        : denied,
+    );
+    ipcMain.handle("pods:decide-acceptance", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 7
+        ? projects.decideAcceptance(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            args[5],
+            args[6],
+          )
+        : denied,
+    );
     ipcMain.handle("pods:projects-sessions", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 2
         ? projects.sessions(args[0], args[1])

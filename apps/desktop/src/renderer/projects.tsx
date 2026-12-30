@@ -486,8 +486,20 @@ function ProjectsApp() {
           {active && selectedSession ? (
             <section className="projects-section">
               <SessionWorkspace
-                key={selectedSession.id}
+                key={active.id + ":" + selectedSession.id}
                 session={selectedSession}
+                connection={{
+                  projectId: active.id,
+                  sessionId: selectedSession.id,
+                  run: (action) =>
+                    queue.current.run(() =>
+                      request(() =>
+                        window.podsProjects
+                          ? action(window.podsProjects)
+                          : undefined,
+                      ),
+                    ),
+                }}
                 goals={
                   goalIdentity === `${active.id}:${selectedSession.id}`
                     ? goalRows

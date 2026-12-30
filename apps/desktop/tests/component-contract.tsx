@@ -495,3 +495,24 @@ test("connected conductor only enables a nonblank draft and explicit digest-boun
   assert.match(uncertain, /Retry confirmation/);
   assert.doesNotMatch(uncertain, /Revise goal/);
 });
+
+test("connected acceptance only enables exact draft decisions, not approved or stale records", () => {
+  const digest = "a".repeat(64);
+  const draft = renderToStaticMarkup(
+    <ContractApproval
+      contract={{ revision: "1", digest, state: "Draft" }}
+      onDecide={() => {}}
+    />,
+  );
+  assert.match(draft, new RegExp(digest));
+  assert.doesNotMatch(draft, /<button[^>]*disabled/);
+  for (const state of ["Approved", "Declined", "Stale"] as const) {
+    const html = renderToStaticMarkup(
+      <ContractApproval
+        contract={{ revision: "1", digest, state }}
+        onDecide={() => {}}
+      />,
+    );
+    assert.equal((html.match(/<button[^>]*disabled/g) || []).length, 2);
+  }
+});

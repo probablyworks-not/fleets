@@ -50,6 +50,110 @@ contextBridge.exposeInMainWorld(
         decision,
         key,
       ),
+    readPlan: (project: string, session: string, revision: number) =>
+      ipcRenderer.invoke("pods:read-plan", project, session, revision),
+    draftPlan: (
+      project: string,
+      session: string,
+      goal: string,
+      revision: number,
+      path: string,
+      expected: string,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:draft-plan",
+        project,
+        session,
+        goal,
+        revision,
+        path,
+        expected,
+      ),
+    readContract: (
+      project: string,
+      session: string,
+      plan: number,
+      task: string,
+      revision: number,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:read-contract",
+        project,
+        session,
+        plan,
+        task,
+        revision,
+      ),
+    listDocuments: (project: string, session: string) =>
+      ipcRenderer.invoke("pods:list-documents", project, session),
+    openDocument: (
+      project: string,
+      session: string,
+      artifact: string,
+      revision: number,
+      digest: string,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:open-document",
+        project,
+        session,
+        artifact,
+        revision,
+        digest,
+      ),
+    writeDefinition: (
+      project: string,
+      session: string,
+      artifact: string,
+      body: string,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:write-definition",
+        project,
+        session,
+        artifact,
+        body,
+      ),
+    draftAcceptance: (
+      project: string,
+      session: string,
+      plan: number,
+      task: string,
+      expected: string,
+      artifact: string,
+      revision: number,
+      digest: string,
+    ) =>
+      ipcRenderer.invoke(
+        "pods:draft-acceptance",
+        project,
+        session,
+        plan,
+        task,
+        expected,
+        artifact,
+        revision,
+        digest,
+      ),
+    decideAcceptance: (
+      project: string,
+      session: string,
+      plan: number,
+      task: string,
+      revision: number,
+      digest: string,
+      decision: "approved" | "declined",
+    ) =>
+      ipcRenderer.invoke(
+        "pods:decide-acceptance",
+        project,
+        session,
+        plan,
+        task,
+        revision,
+        digest,
+        decision,
+      ),
     sessions: (projectId: string, afterId?: string) =>
       ipcRenderer.invoke("pods:projects-sessions", projectId, afterId),
   }),

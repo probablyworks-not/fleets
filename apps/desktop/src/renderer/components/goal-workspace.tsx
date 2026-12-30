@@ -3,6 +3,13 @@ import { RegistryTextarea } from "./ui/registry";
 import { Button, Icon, IconButton } from "./primitives";
 import { TabSet } from "./navigation";
 import { EmptyState } from "./surfaces";
+import {
+  useContractWorkspace,
+  PlanControls,
+  AcceptanceControls,
+  DocumentControls,
+  type ContractConnection,
+} from "./contract-workspace";
 import type {
   ProjectView,
   SessionView,
@@ -22,9 +29,16 @@ export type RoutingPresentation = {
 export type PlanStepPresentation = {
   id: string;
   title: string;
-  state: "Waiting" | "In progress" | "Done" | "Failed" | "Blocked";
+  state:
+    | "Waiting"
+    | "In progress"
+    | "Done"
+    | "Failed"
+    | "Blocked"
+    | "Not reported";
   scope: readonly string[];
   checks: readonly string[];
+  details?: string;
 };
 export type ContractPresentation = {
   revision: string;
@@ -509,7 +523,8 @@ export function PlanStepper({
                     hidden={expanded !== step.id}
                     className="plan-step-detail"
                   >
-                    <strong>Write scope</strong>
+                    {step.details && <p className="muted">{step.details}</p>}
+                    <strong>Task scope</strong>
                     <ul>
                       {step.scope.map((path, i) => (
                         <li key={i}>
@@ -536,8 +551,12 @@ export function PlanStepper({
 
 export function ContractApproval({
   contract,
+  onDecide,
+  pending = false,
 }: {
   contract?: ContractPresentation;
+  onDecide?: (decision: "approved" | "declined") => void;
+  pending?: boolean;
 }) {
   const id = useId();
   return (
@@ -562,10 +581,19 @@ export function ContractApproval({
           </div>
         </dl>
         <div className="goal-card-actions">
-          <Button variant="default" disabled aria-describedby={id}>
+          <Button
+            variant="default"
+            disabled={!onDecide || pending || contract?.state !== "Draft"}
+            onClick={() => onDecide?.("approved")}
+            aria-describedby={id}
+          >
             Approve contract
           </Button>
-          <Button disabled aria-describedby={id}>
+          <Button
+            disabled={!onDecide || pending || contract?.state !== "Draft"}
+            onClick={() => onDecide?.("declined")}
+            aria-describedby={id}
+          >
             Request changes
           </Button>
         </div>
@@ -619,6 +647,7 @@ export function SessionWorkspace({
   goalsLoading = false,
   goalsError,
   retryGoals,
+  connection,
 }: {
   session: SessionView;
   draft: string;
@@ -627,8 +656,18 @@ export function SessionWorkspace({
   goalsLoading?: boolean;
   goalsError?: string;
   retryGoals?: () => void;
+  connection?: ContractConnection;
 }) {
   const [documents, setDocuments] = useState(false);
+  const flow = useContractWorkspace(connection);
+  const canWrite = session.status === "draft";
+  const review = flow.contract
+    ? {
+        revision: String(flow.contract.revision),
+        digest: flow.contract.digest,
+        state: flow.contract.state,
+      }
+    : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -710,8 +749,38 @@ export function SessionWorkspace({
                         )}
                       </div>
                     </section>
-                    <PlanStepper />
-                    <ContractApproval />
+                    {connection && (
+                      <PlanControls
+                        flow={flow}
+                        goals={goals}
+                        canWrite={canWrite}
+                      />
+                    )}
+                    <PlanStepper
+                      steps={flow.plan?.tasks.map((t) => ({
+                        id: t.id,
+                        title: t.expectedResult,
+                        state: "Not reported",
+                        details: `${t.id} · ${t.role} · risk ${t.risk} · goal r${t.goalRevision} · dependencies: ${t.dependsOn.join(", ") || "none"}`,
+                        scope: t.scope.map((s) => s.access + ": " + s.path),
+                        checks:
+                          flow.taskId === t.id && flow.contract
+                            ? flow.contract.criteria
+                                .filter((c) => c.required)
+                                .map((c) => c.expected)
+                            : [],
+                      }))}
+                    />
+                    {connection && (
+                      <AcceptanceControls flow={flow} canWrite={canWrite} />
+                    )}
+                    <ContractApproval
+                      contract={review}
+                      pending={flow.pending}
+                      onDecide={
+                        connection && canWrite ? flow.decide : undefined
+                      }
+                    />
                     <GoalComposer
                       context="Session"
                       value={draft}
@@ -723,7 +792,16 @@ export function SessionWorkspace({
               {
                 id: "checks",
                 label: "Checks",
-                content: (
+                content: connection ? (
+                  <>
+                    <AcceptanceControls flow={flow} canWrite={canWrite} />
+                    <ContractApproval
+                      contract={review}
+                      pending={flow.pending}
+                      onDecide={canWrite ? flow.decide : undefined}
+                    />
+                  </>
+                ) : (
                   <EmptyState
                     title="Required checks unavailable"
                     description="Check definitions appear when the acceptance contract is connected. No results are reported."
@@ -733,7 +811,12 @@ export function SessionWorkspace({
             ]}
           />
         </div>
-        {documents && <DocumentViewer onClose={() => setDocuments(false)} />}
+        {documents &&
+          (connection ? (
+            <DocumentControls flow={flow} onClose={() => setDocuments(false)} />
+          ) : (
+            <DocumentViewer onClose={() => setDocuments(false)} />
+          ))}
       </div>
     </section>
   );

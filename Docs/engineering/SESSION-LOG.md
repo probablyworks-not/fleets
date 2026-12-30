@@ -600,3 +600,20 @@ cmp AGENTS.md CLAUDE.md; git diff --exit-code -- package.json pnpm-workspace.yam
 - Frontend `2b9e869` merging incoming main `411aaa0` including B4-08. Four shared-doc conflicts retained both histories; incoming backend files match MERGE_HEAD. Connected real scoped disposable intake/readback with no dispatch, exact digest and idempotency, persisted Session/goal identity. No backend code edits, dependencies or pushes. Desktop local 41/41, strict typecheck and build pass; fingerprint 2386fdec3a984d8b719f08d0bdd61a66afabe9e2ed819b11f671ba3d91bc128d/53. Native 104 checks pending Mac run, independent/manual acceptance pending. UI-2-07 IN_PROGRESS; separate plan/acceptance/artifact contracts and message transport remain unavailable. User must stage/commit the merge because Git metadata is read-only here.
 
 - Merged root validation: 1/1 unit, 306 integration passed, 2 skipped, zero failures; root lint 0/0 (164 files) and typecheck pass. Newer uncommitted main work excluded.
+
+
+## 2026-12-30 — UI-2 contract fixture integration
+
+- Frontend parent e6ceb3d; main newer committed and ongoing backend work excluded. Wired plan/acceptance/document commands, exact revision/digest, single explicitly human-authored read-only fixture plan + required criterion, explicit decision and persisted stale readback. Automatic planning and general head lookup are not available; no execution or backend changes. Local desktop 42/42, strict root/desktop typecheck and build pass, root lint 0/0 on 166 files. UI-BUG-050 fixed source/compiled module extension mismatch, tests and build pass. No new dependencies or lock changes; read-only Git metadata means user commits. UI-2-07 remains IN_PROGRESS, native/manual independent gate and backend freeze pending; UI-3 blocked by B4-07 and phase acceptance.
+
+- Combined attempt: 42/42 local, scale 1/1, strict typecheck/build pass. Fingerprint f1cf3953ec2ddc444ca4177c760f5f400a7e4659c60ac7ee3649662fdcb9216e/54. Native Electron SIGABRT in managed session before catalogue report, so 109-check native and independent/manual QA unverified; rerun from normal Mac Terminal.
+
+- Root regression 1/1 unit + 306/308 integration, 2 existing optional Funes skips, no failures. Focused fixture 2/2 after added superseded/decline regression. Declared format script missing worktree prettier; direct parent-tool format check warns only on unchanged desktop pnpm-lock.yaml.
+
+
+- UI-BUG-051: user Terminal returned 109/109 individual true checks, 35/35 reopen but aggregate failure on old count 30. Verified same build/IDs, six saved PNG hashes; extra two not copied by launcher. Fixed exact required assertion key gate, evidence copying and stale limitation text. Focused host 5/5 and strict typecheck/build, lint 0/0 (167 files); new fingerprint 75460dc4d26dee56fcbef653ef437f217db9f7e4d45c4e93e041c5094cf83df0/55. Original failure retained, rerun native on exact build required. No product/backend changes or phase advance.
+
+- Full desktop local regression after harness repair: 43/43 passed.
+
+
+- UI-2 native repaired checkpoint: exact fingerprint 75460dc4d26dee56fcbef653ef437f217db9f7e4d45c4e93e041c5094cf83df0/55, all five reports passed 109/109, eight PNG hashes verified and stable project/Session IDs. UI-BUG-051 repaired recheck passes. Author inspected UI-2 screenshots, not independent/manual QA; lower acceptance controls outside capture. Main now 0b7d3ec with proposal v2 and role/context changes, not yet synced; B4-07 remains blocked. UI-2-07 IN_PROGRESS. No source or gate change, no Git writes/push.

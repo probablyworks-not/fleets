@@ -70,3 +70,7 @@ UI-2 presentation is now reachable through a selected project's Conductor button
 ### UI-2 Conductor integration (2026-12-30)
 
 The merged B4-08 candidate now powers the Conductor dock through fixed, scoped IPC and the disposable fixture CLI. Sending an intent persists a proposal, not a Session; explicit exact-digest confirmation creates or attaches a real goal, and the Session view reads persisted goals (first 50). Cancel, refresh and retry preserve backend identity and decisions. No provider is dispatched. Session messages, plan generation, acceptance and artifacts are still unavailable. Run the same `pnpm run test:ui01` from this directory in normal macOS Terminal for the combined suite (104 native checks on the current harness); manual and independent QA remain required.
+
+### Manual fixture contract journey
+
+After confirming a goal, use **Author fixture plan** to select the real goal and explicitly supply a relative read scope and expected result. Save the initial plan, define a manual check (text only), save it, select the stored definition and save the initial acceptance contract. Review the exact revision/digest and approve or decline. Use Load plan / Load contract for existing explicit revision readback; Workbench lists and opens scoped documents. No automatic planner, execution, check results, or live provider. The user-authored initial plan/contract is a narrowly scoped fixture path, not the final production UX.
