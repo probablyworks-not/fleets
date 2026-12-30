@@ -1,4 +1,7 @@
-import { prepareTestWorkspace } from "./test-workspace.mjs";
+import {
+  prepareTestWorkspace,
+  defaultBackendCandidate,
+} from "./test-workspace.mjs";
 import { prepareFixtureLinks } from "./fixture-links.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -65,8 +68,16 @@ if (
   process.exit(1);
 }
 prepareFixtureLinks();
+const defaultBackend =
+  persistent && !args[2]
+    ? defaultBackendCandidate(resolve(desktop, "../.."))
+    : null;
 const profile = persistent
-  ? prepareTestWorkspace(desktop, args[2], args[3])
+  ? prepareTestWorkspace(
+      desktop,
+      args[2] ?? defaultBackend?.root,
+      args[3] ?? defaultBackend?.commit,
+    )
   : null;
 const fixture =
   profile?.state ??

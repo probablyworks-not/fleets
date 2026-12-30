@@ -649,3 +649,9 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 - User authorized self-reviewed implementation before previous frontend start gates, with no backend acceptance implied; mirrored instruction/ADR/roadmap records.
 - Added persistent local test-project registration, per-commit backend export/hash pin, explicit local-host setup, exact-revision Workbench tabs/split, historical evidence and scoped native execution consent/status/events/permission/stop/reconcile/restore/diff. No dependencies, backend merge or provider calls; native backend candidate is still uncommitted and excluded.
 - 58 desktop tests plus scale pass; root tests/typecheck/lint and desktop build pass, generated desktop lock format warning persists. Native SIGABRT means current GUI/manual QA remains unverified. Preserved all 117 original native assertion identities, without treating their prior build reports as current. Full phase completion and backend API gaps in tests/UI-3-4.md.
+
+## 2026-12-30 — Unified local integration candidate and full-plan comparison
+
+- Combined committed backend e4f7029 and desktop a1c3dc5 in an independent local clone; six shared-document conflicts retain both histories. Original repository Git metadata denied branch creation; originals untouched.
+- Unified desktop startup now defaults to the same checkout's committed native backend export. Additive regression failed before and passes after; explicit pins and disposable modes remain.
+- Added current backend/frontend gap comparison and S0–S7 crosswalk in Docs/engineering/INTEGRATION-STATUS.md. Combined root 495 integration +1 unit pass/2 optional skips; desktop 61 and scale pass, strict typechecks/build/lint pass. Generated desktop lock format warning persists. No provider run or gate promotion.

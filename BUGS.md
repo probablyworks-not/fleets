@@ -444,3 +444,7 @@ BUG-042 preserved root lock repair remains unchanged through this implementation
 
 - Severity S3; scope UI-3 host (`projects-fixture.mts`).
 - Reproduction: Prepare launch with a host that cannot read the provider login. Backend: `invalid_state`, "Provider is auth_required: the native login is not authenticated". App: "The Session or contract is no longer current. (invalid_state)". No fix yet.
+
+## Integration launcher gap — 2026-12-30 (no original bug closure)
+
+The combined checkout still selected the legacy no-backend test profile by default because normal startup passed no backend pin. An additive selector regression failed before implementation and passes afterward: committed native backend in the same checkout is now selected and exported; dirty backend files are excluded. Explicit backend overrides and disposable modes retain their behavior. Existing UI-BUG-055/056 and status/permission gaps are not fixed by this integration. Original source branches are unchanged; implementation is in the isolated integration candidate described in Docs/engineering/INTEGRATION-STATUS.md.

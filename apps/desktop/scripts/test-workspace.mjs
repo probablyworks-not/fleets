@@ -141,3 +141,26 @@ export function prepareTestWorkspace(desktop, backend, commit) {
   }
   return config;
 }
+
+// In a unified checkout the committed backend is already in this repository.
+// Select only that commit; archive export still excludes every dirty file.
+export function defaultBackendCandidate(workspace) {
+  const root = realpathSync(workspace);
+  const options = { encoding: "utf8", timeout: 5000, maxBuffer: 8192 };
+  try {
+    const commit = execFileSync(
+      "/usr/bin/git",
+      ["-C", root, "rev-parse", "HEAD"],
+      options,
+    ).trim();
+    if (!/^[a-f0-9]{40}$/.test(commit)) return null;
+    execFileSync(
+      "/usr/bin/git",
+      ["-C", root, "cat-file", "-e", `${commit}:apps/cli/src/native-run.ts`],
+      { ...options, stdio: ["ignore", "ignore", "ignore"] },
+    );
+    return { root, commit };
+  } catch {
+    return null;
+  }
+}

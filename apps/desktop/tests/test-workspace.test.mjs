@@ -53,3 +53,20 @@ test("persistent test workspace keeps identity and exports only a committed back
     /source changed/,
   );
 });
+
+test("unified checkout selects its own committed backend instead of a legacy fixture profile", async () => {
+  const { defaultBackendCandidate } = await import(
+    "../scripts/test-workspace.mjs"
+  );
+  assert.equal(typeof defaultBackendCandidate, "function");
+  const repo = fileURLToPath(new URL("../../../", import.meta.url));
+  const expected = execFileSync(
+    "/usr/bin/git",
+    ["-C", repo, "rev-parse", "HEAD"],
+    { encoding: "utf8" },
+  ).trim();
+  assert.deepEqual(defaultBackendCandidate(repo), {
+    root: realpathSync(repo),
+    commit: expected,
+  });
+});
