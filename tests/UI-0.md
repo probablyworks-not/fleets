@@ -1,6 +1,6 @@
 # UI-0 — implementation-author receipt (2026-12-29)
 
-Status: UI-0 BLOCKED; UI-0-01 and UI-0-02 IMPLEMENTED_UNVERIFIED. UI-0-03 BLOCKED; UI-0-04 TODO. Owner Codex, actual unborn main. No independent review or user phase exit claimed. ADR-011 scopes the work to isolated frontend fixtures.
+Current status: UI-0 BLOCKED; UI-0-01 through UI-0-03 IMPLEMENTED_UNVERIFIED. UI-0-04 IN_PROGRESS. Owner Codex, frontend worktree at a26fb48 plus owned changes. No independent review or user phase exit claimed. ADR-011 scopes the work to isolated frontend fixtures.
 
 ## Evidence
 
@@ -10,15 +10,212 @@ Status: UI-0 BLOCKED; UI-0-01 and UI-0-02 IMPLEMENTED_UNVERIFIED. UI-0-03 BLOCKE
 - Branch attempt `git switch -c frontend`: exit 255, cannot create .git/HEAD.lock (Operation not permitted). Follow-up `git symbolic-ref --short HEAD`: main; `git rev-parse --verify HEAD`: no revision. No branch or commit created.
 
 ## Limitations
+
 No running Electron renderer, packaged app, real IPC, library component imports, font bundling, design screenshot comparison, live run or performance spikes. CLI seam is Node-only, fixture-root constrained and read-command-only but CLI can open/migrate its temporary database. Response payload remains unknown and requires per-command schemas before renderer exposure. The nonproduction scope means no production state, no arbitrary shell, no provider auth. No new backend defects reproduced. First token test failed due to formatting-only differences, then semantic comparison passed. Existing backend test pins remain unchanged.
 
 ## Candidate SHA-256
-7abdc6dd608db2312e5a2a40761556c676cac73514506138bac48e75a767b896  apps/desktop/src/fixture-bridge.ts
-36e40971cc33442551135ccf82bdcf4e601b00ee78360091f68439692af21cd2  apps/desktop/src/theme/tokens.css
-5a77c05786a7974dd1a9a157926e14608d66932a53631f57bcd2d7948a44913e  apps/desktop/src/theme/icons.ts
-00108e9c56d059f33f631387d9e56fdb4da6b2efac3af219ac677e22a14645aa  apps/desktop/tests/foundation.test.ts
-2a7cc5baf5accd62e7212b482dce4d57c4c38de9a852b757b0aade8cc20db347  Docs/design/pods-ui/DESIGN.md
-7e678e9d495a5e9f1f030c6319aa2a7bf1c176c41bd4d8f1bee4073e8b857230  Docs/design/pods-ui/assets/pods-icons.json
-08239e8a96ec39dbf28e70c5b66496c873afc3cccd4bef966aaa6c8d1954ba4c  Docs/design/pods-ui/assets/pods-icons.svg
+
+7abdc6dd608db2312e5a2a40761556c676cac73514506138bac48e75a767b896 apps/desktop/src/fixture-bridge.ts
+36e40971cc33442551135ccf82bdcf4e601b00ee78360091f68439692af21cd2 apps/desktop/src/theme/tokens.css
+5a77c05786a7974dd1a9a157926e14608d66932a53631f57bcd2d7948a44913e apps/desktop/src/theme/icons.ts
+00108e9c56d059f33f631387d9e56fdb4da6b2efac3af219ac677e22a14645aa apps/desktop/tests/foundation.test.ts
+2a7cc5baf5accd62e7212b482dce4d57c4c38de9a852b757b0aade8cc20db347 Docs/design/pods-ui/DESIGN.md
+7e678e9d495a5e9f1f030c6319aa2a7bf1c176c41bd4d8f1bee4073e8b857230 Docs/design/pods-ui/assets/pods-icons.json
+08239e8a96ec39dbf28e70c5b66496c873afc3cccd4bef966aaa6c8d1954ba4c Docs/design/pods-ui/assets/pods-icons.svg
 
 Next: obtain working registry access and user-managed baseline/branch, audit and pin dependencies, run UI-0-03, then risk spikes UI-0-04 and independent phase review. No UI-1 implementation before accepted UI-0.
+
+## 2026-12-29 — frontend worktree and dependency acquisition
+
+User created baseline `a26fb48` and worktree `.worktrees/frontend` on `frontend`; actual HEAD and clean state verified before changes. Main remains `main` and clean when checked. User terminal registry request returned HTTP 200 and provided direct metadata. Codex DNS still returns ENOTFOUND. Desktop-only manifest pins candidates; `DEPENDENCIES.md` preserves metadata, reasons and rollback. Static syntax check of metadata inventory script passed; no packages installed, script-disabled installation and audit still pending. No product shell or component code added.
+
+Recheck on frontend: focused foundation 3/3 passed; lint 0 warnings/errors; typecheck exit 0; unit 1/1; integration 224/225, with the already recorded BUG-035 (`tests/build.test.ts:140`, expected `exited`, actual `running`); no retry or backend fix. Initial root format check failed only on the existing UI-0 receipt; formatting this owned receipt and rechecking. Root package/workspace/lock unchanged; AGENTS.md and CLAUDE.md identical. Root commands resolved the pinned existing tool binaries from the parent workspace; these results are not a fresh isolated dependency installation or independent gate. UI-0-03 and UI-0 remain BLOCKED.
+
+Final format recheck: exit 0.
+
+## 2026-12-29 — desktop shell build checkpoint
+
+- User materialized the isolated frozen pnpm lock with scripts disabled. 273 package manifests inspected, no direct version mismatch, no missing declared license, no Lucide package/lock references. All 12 directly reported integrity values match lock entries; see `apps/desktop/DEPENDENCIES.md`. Optional platform packages, distribution notices and network advisory audit remain pending. No npm prepare/build scripts executed. Electron's binary is absent; reviewed the explicit installer, not executed in this session.
+- Implemented typed Electron host and sandboxed preload; launcher creates a disposable private fixture and cleans only its owned directory; renderer gets only project count over one fixed channel. Build uses React, Vite, Tailwind/shadcn utilities, Base UI and handoff icon paths. Initial catalogue only, not complete shadcn source registry/CMP-01–15 coverage. No product screen or native dispatch.
+- `pnpm run typecheck` and `pnpm run build` in desktop exit 0; Vite transformed 470 modules, generated 14.19 kB CSS and 475.51 kB JS. No Lucide in built assets on grep. `node --test apps/desktop/tests/foundation.test.ts apps/desktop/tests/host.test.ts` 4/4, BUG-040 reproduced and fixed (temporary root not preserved across helper process). `pnpm run start` exit 1 with explicit pinned Electron binary missing. Actual Electron launch, IPC origin/sandbox, screenshots, keyboard, VoiceOver, full palette/variants, font bundling and performance spikes not verified.
+- Root checks: lint 0/0 on 116 files; typecheck exit 0; unit 1/1; integration 224/225 (existing BUG-035, actual running vs expected exited, no retry or backend edit). Root format check red solely on machine-generated `apps/desktop/pnpm-lock.yaml`; did not hand-reformat the frozen resolved lock or weaken the shared format gate. AGENTS/CLAUDE equal, root manifest/workspace/lock unchanged. Main has concurrent backend-owner doc edits; no edits to main by this session. Independent QA and user phase exit remain outstanding; UI-0/03 BLOCKED.
+
+Built artifact digests (ignored generated files; exact build identity only):
+
+```text
+a8a8bac2a5eb96c1a60fbce3fd40a22907b3c050466e8c186032ac3d4ee9ccb0  apps/desktop/pnpm-lock.yaml
+0028396458b1d2c15f22bb94664aa2c7eecb7e326e1d32b1774d428fb39ecfab  apps/desktop/dist/host/main.mjs
+7658dd7f07af86af1f3f524262aa11c2e6f01c27ee850df30ce972b6559cc9d1  apps/desktop/dist/host/preload.cjs
+7366d6981d7617567c1bdd605324d8a6eb6fd38f44fcca1d8717b77a99e46538  apps/desktop/dist/renderer/index.html
+a6b6ca897bd773a13e73d6971ce87921f2721c06eb1f67a26c47bfa9d9fef5ee  apps/desktop/dist/renderer/assets/index-B6x79k18.css
+c0e729fa2897c63e0952ac29c0ebb88e7fe76b9570bba11a10a541a787ef0b6c  apps/desktop/dist/renderer/assets/index-CTPfvyL4.js
+```
+
+## 2026-12-29 — reusable catalogue and fixture isolation
+
+- UI-0-03 still BLOCKED. `frontend` at `a26fb48` plus isolated work; binary and advisory report absent. DNS still ENOTFOUND; local preview bind denied EPERM. Reusable form, overlay, navigation, and surface components added (see `apps/desktop/COMPONENTS.md`). React/Tailwind/shadcn utilities + Base UI, not fetched registry source. Desktop strict typecheck and build exit 0; Vite 530 modules, CSS 18.98 kB, JS 503.35 kB (chunk-size warning, not a measured performance failure). Static SSR accessibility assertions 4/4; no native interaction or screenshot evidence. UI-0-04 not started.
+- Initial root typecheck failed due to mixing main's evolving memory-domain package with frontend sources. BUG-041 confirmed: frontend had no root workspace alias links and ancestor resolution selected main. Fixed generated local links with non-destructive preflight and reject foreign/shadowed aliases, not backend changes. All 12 declared workspace import resolutions now point into this frontend checkout. **Prior mixed-worktree root/fixture evidence is superseded**; earlier reported tests do not establish isolation. Corrected root typecheck exit 0; real fixture/host/link tests 7/7; static component tests 4/4. Fresh root integration against local links 225/225 passed, zero skipped; prior BUG-035 flake not fixed or waived. Root lint 0/0 before generated-link fix (rerun below); unit 1/1 before fix; root formatting red only on untouched generated desktop pnpm lock. Lock unchanged SHA-256 `a8a8bac2a5eb96c1a60fbce3fd40a22907b3c050466e8c186032ac3d4ee9ccb0`; no root manifest/workspace/lock change, no backend edits or commits. AGENTS/CLAUDE identical. Native launch and independent QA still pending.
+
+Current renderer build digests:
+
+```text
+173f681b35ea82ecc87457198895d0065dd40fa3f43cb74b0986409f5c492081  apps/desktop/dist/renderer/index.html
+79b4a680eff46ab8b124fa6aa65d28d2f4beaadd7861c1f042f4813e0029ac81  apps/desktop/dist/renderer/assets/index-ChBpLDWb.js
+6ce9f43bdd23a001c5eeb19506d661eb1213d9465ab68ee649520ac013c0114d  apps/desktop/dist/renderer/assets/index-DyZqODpQ.css
+```
+
+Final corrected lint recheck: 0 warnings/errors on 123 files; corrected root unit: 1/1 pass.
+
+### Native launch checkpoint (2026-12-29)
+
+- User-installed Electron binary 45.8.2 verified by embedded Node mode (Node 24.24.0). User-terminal audit report `.cache/npm-audit.json` records zero reported advisories across 310 dependencies; not a supply-chain safety guarantee. Desktop lock unchanged.
+- `pnpm run build && pnpm run start`: build passed, native launch failed from Codex environment. Standalone Electron `--version` also aborted with SIGABRT (before app code); embedded Node invocation succeeded. Native availability is therefore unverified, not a proven application defect.
+- Added opt-in app-owned `pnpm run test:native` to build and check actual local window, catalogue sections/icons, renderer Node-global absence, narrow fixture bridge, empty disposable fixture read, Graphite background and screenshot capture. It saves a report and screenshot under ignored `.cache/native-smoke-*` only if generated; no production state or renderer-supplied scripts/paths. Launch reports child signals and smoke has a 30-second process limit. These checks are not independent QA or a complete security audit.
+- Fresh desktop strict typecheck and build passed (530 modules; existing 503.35 kB chunk warning). `pnpm run test:native` exited 1: Electron SIGABRT, no report or screenshot. Run the same command from the user's ordinary Mac terminal next. Native UI and security behavior, visual/layout/keyboard/VoiceOver checks, actual shadcn registry source, fonts and remaining component variants are unverified/incomplete. UI-0-03 remains BLOCKED; UI-0-04 and UI-1 not started.
+- Post-smoke-change desktop `pnpm test`: 7/7 foundation/host/link and 4/4 static component tests. Root script executable lookup failed for lint/format in this nested worktree; direct invocation of existing parent-installed tools (`../../node_modules/.bin/oxlint packages apps tests`, `../../node_modules/.bin/prettier --check package.json pnpm-workspace.yaml tsconfig.json packages apps tests`) returned zero lint warnings/errors on 124 files, and format failure solely on generated desktop lock, left byte-identical. AGENTS/CLAUDE equal; root manifest/workspace/lock unchanged.
+
+### Native startup investigation (2026-12-29, BUG-042)
+
+- User terminal output: native smoke exceeded 30 seconds, SIGKILL by launcher, no report, exit 1. Build 123 ms successful. Source-level ESM startup defect reproduced by new regression before fix (1 failure; four entry-level awaits). Changed host entry to non-blocking readiness callback after synchronous setup; added fixed stage diagnostics and async startup error reporting. Actual native hang root cause remains provisional until Mac rerun.
+- Fresh desktop `pnpm run typecheck`, `pnpm run build`, `pnpm test` pass: 8/8 foundation/host/link, 4/4 static component. Direct root `tsc --noEmit -p tsconfig.json` and oxlint pass; prettier remains red only on generated desktop lock. AGENTS/CLAUDE equal and shared root config unchanged. `node scripts/launch.mjs --smoke` in Codex prints fixture initialized then SIGABRT, no report, exit 1. Prior root integration 225/225 remains historical; not rerun for this host-only fix. No UI-0 gate advanced.
+
+### Native smoke success and visual correction (2026-12-29)
+
+- User terminal after BUG-042 fix completed all seven checks, Electron 45.8.2 / Node 24.24.0. Read local report `apps/desktop/.cache/native-smoke-8Xy1Qf/native-smoke.json` and verified PNG digest `a2d05e6627b5bda081d84e46238cb19ca60ab516c466d23c9f0c0b02c6e6555e` (2880×1800 Retina). Lock digest matches; window, seven sections, 63 icons, narrow fixture bridge, zero projects, no renderer require/process, Graphite and capture pass. BUG-042 native symptom resolved. Evidence applies to pre-BUG-043 host/renderer, not current modified candidate.
+- Visual inspection showed unintended idle outlines and fixed-width buttons caused by Tailwind utility name conflicts (BUG-043). Reproduced generated CSS conflict and failing static regression; namespaced classes and added eighth native check for button sizing/outline and fixture label fit. Desktop strict typecheck/build and focused tests pass (8/8 foundation and 5/5 components). New build JS 503.47 kB, CSS 19.01 kB; chunk warning persists. Current candidate needs native rerun, complete registry, fonts, remaining variants and independent keyboard/VoiceOver/visual QA. No phase advance.
+
+### UI-0 component and native keyboard checkpoint (2026-12-29)
+
+- User-terminal `native-smoke-BDPrdJ` passed all eight checks; local report and screenshot inspected, digest `1b7b1a74e6100686abcd92720d28ba0e7146634c14cb2db02fba0484dde74ebc` matched. BUG-043 corrected: exact heights 20/24/28 px, no idle outlines, intrinsic widths and fixture label fit. Evidence applies to prior candidate before new component variants.
+- Added reusable closable panel tabs with adjacent selection, focus restoration, keyboard close and empty state; named checkbox lists with independent disabled choices, explicit check/switch accessible names; focused static regressions. New native smoke checks selected keyboard actions in the disposable catalogue (dialog Enter/Escape and focus return, checkbox Space, panel-tab Right and close). These are not full keyboard traversal, pointer, VoiceOver or independent QA. Desktop typecheck/build and 15/15 focused tests pass (8 foundation/host/link, 7 component). New Vite output 505.53 kB JS, 19.74 kB CSS; chunk-size warning persists. Native keyboard checks have not been executed successfully yet; user-terminal rerun required. Root direct typecheck/lint pass; formatting remains red only on generated lock. No root config or backend source changes. UI-0-03 remains BLOCKED (registry source/fonts and current native/independent QA); UI-0-04 not started.
+
+### UI-0 native interaction failure and source acquisition preparation (2026-12-29)
+
+- Read user-terminal `native-smoke-w0aHO6` report: 9/13, four dialog/panel-tab keyboard failures; screenshot digest confirmed. BUG-044 remains open. Changed only app-owned opt-in native keyboard driver to explicit local Chromium key dispatch, per [Electron Debugger](https://www.electronjs.org/docs/latest/api/debugger) and [CDP Input](https://chromedevtools.github.io/devtools-protocol/tot/Input/), with focus/selection snapshots and isolated close test. No remote debug port, production state, security flag change or weakened assertion. Root cause still unconfirmed; user native rerun necessary. Typecheck/build and 16/16 desktop tests pass (9 foundation/host/link, 7 components); direct root typecheck/lint pass, formatting red only generated desktop lock. No shared lock/config changes.
+- DNS retry from Codex for npm and shadcn failed (`Could not resolve host`). Added `scripts/acquire-ui-sources.mjs` for user-terminal data-only acquisition: exact proposed OFL font tarballs with npm SHA512 validation and 21 base-nova registry snapshots with SHA256 hashes. No installation, extraction or remote code execution. Node syntax check passed; network/download behavior is not verified here. Sources/pins/license still require review before adoption. UI-0-03 stays BLOCKED, UI-0-04 not started.
+
+### UI-0 typography and registry source adoption (2026-12-29)
+
+- User terminal `native-smoke-65ZGT1` passed all 13 checks, including dialog open/Escape focus return, checkbox toggle, panel arrow and close. Verified local report and screenshot digest `948fd25a9609dd20cb9467dce7dacc90ab714813daec100cc689ccf89b3de57b`; BUG-044 no longer reproduced with explicit key driver. This is pre-font/adaptor candidate evidence, not independent QA.
+- `ui-sources-exuMGM`: independently recomputed all 26 acquisition SHA256 values, checked both font archive SHA512 values against exact package metadata and read both OFL-1.1 licenses. Extracted only regular allowlisted WOFF2 files and CSS unicode ranges; bundled 20 font assets with local family aliases, copied original license notices to Vite public assets. All 20 built font digests exactly match source. No external font requests needed, actual native font load pending. Source hashes and registry snapshot metadata recorded in `apps/desktop/src/theme/source-manifest.json`. Registry reviewed: 21 definitions, seven minimally adapted to existing Graphite component API (button, input, textarea, card, skeleton, table, collapsible), including Base UI Input and stable slots. Existing bespoke accessible wrappers remain for others. MIT notice included; exact content hashes, upstream commit not identified. No added npm package or root lock change; resizable and remaining registry dependencies need review. No claim of complete registry or QA.
+- Desktop strict typecheck/build, 18/18 tests (10 foundation/host/link, 8 component) pass. Vite 558 modules, JS 508.29 kB, CSS 28.09 kB, existing chunk warning; all font assets and three license notices present. Direct root lint/typecheck pass. Native smoke now checks actual FontFace load for both families (14 checks). Current candidate native rerun pending; UI-0-03 remains BLOCKED on remaining registry and QA, UI-0-04 not started.
+
+### UI-0 registry completion checkpoint and resize pin (2026-12-29)
+
+- User native `native-smoke-k8iHA8` passed 14/14, both font faces loaded, screenshot SHA-256 `f78d42896142d808940277fbbcf971f4f2459aacc30d4d2d916323d6280e024b` matched saved PNG. Evidence applies to prior candidate. No production state.
+- Adapted 12 additional reviewed registry structures/slots in existing Base UI/Sonner wrappers (select, dropdown-menu, dialog, tabs, toggle-group, checkbox, switch, tooltip, hover-card, sonner, empty, scroll-area); retained Graphite and custom icons, added select scroll affordances. These are customized wrappers, not a wholesale registry install. Resizable and sidebar remain incomplete. Native harness adds five checks: dialog focus containment, menu open/return, select open/keyboard selection; 19 checks in current candidate. Desktop strict typecheck/build and 18/18 focused tests pass; direct root typecheck/lint pass. Current native retest pending.
+- Proposed exact `react-resizable-panels@4.28.2` from user registry metadata (MIT, React 18/19 peer compatibility, SHA512 `sha512-Pb8LJPjQnlGwk5BOQvZkFewcme5II+uonn8toIoaAF298b7I2eUts26qvqszhqF0FuFNqUu/e6pSLyHyu+UVaA==`) for the shadcn Group/Panel/Separator dependency. Manifest only pin added; desktop lock remains unchanged and temporarily out of sync, frozen install not yet possible. `verify-resizable-lock.mjs` checks exact integrity, peer snapshot, known references and that stripping only the new importer/package/snapshot restores previous lock digest. Synthetic expected delta passed; absent, altered integrity, unrelated lock and injected dependency rejected. Actual pnpm lock/install/audit review pending; no resize dependency executed or imported. UI-0-03 BLOCKED, UI-0-04 not started.
+
+### UI-0 resize component checkpoint (2026-12-29)
+
+- Verified prior user-native report `native-smoke-2td0E4`: 19/19 checks passed, screenshot SHA256 `f78d42896142d808940277fbbcf971f4f2459aacc30d4d2d916323d6280e024b`. The exact additive lock guard passes; new isolated desktop lock SHA256 `c18c5a43303681e74303be4c6cb9a35830b7d8f3fd4750b71fbe1c230e24a7e3`. Installed resize 4.28.2 MIT, no install/preinstall/postinstall/prepare script; local audit reports zero advisories across 311 dependencies. No shared lock change.
+- Added reusable ResizableSplit with reviewed shadcn Group/Panel/Separator composition, keyboard/pointer resize primitive, explicit collapse/restore and bounded window-session storage, invalid-storage fallback, no bridge addition. Storage is limited to disposable renderer session, not cross-launch production preferences. CSS uses existing Graphite tokens, original MIT notice bundled.
+- Desktop strict typecheck/build and 19/19 tests (10 foundation, 9 component) pass; build JS 568.98 kB, CSS 28.99 kB, existing chunk warning persists. Four additional native checks prepared (keyboard resize, stored layout, collapse, restore); no claim they passed yet. Full Sidebar/peek, pointer, complete keyboard/VoiceOver, screenshot comparison and independent QA pending. UI-0-03 remains BLOCKED; UI-0-04 not started.
+
+### UI-0-03 BUG-045 checkpoint (2026-12-29)
+
+- User Mac report `native-smoke-MV20h8`: 21/23, exit 1. Verified screenshot SHA-256 `f78d42896142d808940277fbbcf971f4f2459aacc30d4d2d916323d6280e024b` and unchanged desktop lock digest. Keyboard resize 212 to 185.5 px and session layout right/expanded 35 passed. Collapse and restore false; actual operation not reached due to shared RegistryButton overwriting the requested data-slot. Fixed separate id-scoped toggle attribute and exact native selector; no native assertion weakened. Capture focus success, collapsed width and stored layout for next report.
+- New static markup regression fails before fix (8/9) and passes after (9/9); desktop 19/19 total tests, strict typecheck and build pass. Native recheck pending; UI-0-03 BLOCKED, UI-0-04 not started. Root integration not rerun for frontend-only selector change.
+
+### UI-0-03 sidebar and select handoff checkpoint (2026-12-29)
+
+- Verified user-native `native-smoke-ZkTi7V` 22/23; resize all four true, width 212 → 185.5 → 0 → 185.5 px; session saved right/expanded 35 restored. BUG-045 no longer reproduced. Screenshot hash `f78d42896142d808940277fbbcf971f4f2459aacc30d4d2d916323d6280e024b` matches. `selectKeyboardChoice` false; opening focus still on combobox. BUG-046 records timing hypothesis; native driver now requires Outline option focus then Ghost option focus before commit; final choice and popup closure still required. No actual select component defect ruled out.
+- Sidebar: adapted reviewed base-nova controlled expanded/collapsed structure/menu slots on existing desktop catalogue. Expanded 216 px, collapsed 44 px, explicit click/keyboard peek in non-resizing Base UI Popover, hidden collapsed nav and active expanded link. No mobile sheet, cookie, global shortcut, cross-launch preference or product screen. All 21 acquired source definitions represented by customized desktop wrappers; not full upstream registry API. Four additional native assertions for collapse, temporary peek, Escape focus return, expand. Current 27-check smoke not yet run in user terminal.
+- Desktop 20/20 tests (10 foundation/host/link, 10 component), strict typecheck/build pass; Vite 589 modules, JS 576.67 kB, CSS 30.05 kB, chunk warning remains. Independent visual comparison, pointer, full keyboard and VoiceOver QA pending. UI-0-03 BLOCKED, UI-0-04 not started.
+
+### UI-0-03 candidate-pinned pointer smoke checkpoint (2026-12-29)
+
+- No new report after `native-smoke-ZkTi7V` (22/23); BUG-046 and current sidebar remain native-unverified. Do not infer success for the 27-check candidate.
+- New host-only `fingerprintDesktopBuild` hashes a deterministic, sorted traversal of the built host/renderer outputs, desktop package/lock and three fixture launch scripts, rejecting aliased paths. Report includes SHA-256/file count and checks stability from before native observations to after interactions. It does not pin the Electron binary, backend runtime, full source tree or loaded process before the first observation; it is not an independent receipt or security audit. Current local build fingerprint `879e3749f68643bb3e3175cb923c6d1fd516a4d2bf948b250e69164bbdec8a15` (37 files).
+- Added three native CDP pointer checks: divider drag (actual width grows and storage agrees), pointer collapse, pointer restore to dragged width. Hit-test targets after scrolling, send directly to the disposable app-owned WebContents; no system-level input, real project or provider effects. Existing 27 assertions unchanged, new desktop stability + three pointer assertions = 31. Native run has not been executed on this candidate.
+- Strict desktop typecheck/build and 21/21 local tests (11 foundation/host/link, 10 component). Fingerprint regression verifies unchanged irrelevant file, changed built renderer, alias refusal. Build renderer unchanged (576.67 kB JS, 30.05 kB CSS); existing Vite chunk warning persists. Independent QA pending.
+
+#### UI-0-03 manual review checklist (not run)
+
+Use the exact candidate identified by the native build digest, in the disposable catalogue. Record pass/fail/blocked and screenshot evidence where relevant, not inferred acceptance.
+
+| Reference                             | Review                                                                                                    | Required observation                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| QA-KEY-01                             | Traverse all catalogue controls with Tab/Shift+Tab; use Enter/Space, arrows, Escape and tab close         | All visible actions reachable; focus visible; no keyboard trap except modal; return to trigger |
+| QA-VO-01                              | VoiceOver: labels, selected/expanded/disabled states, dialog, select, panel tab, sidebar peek             | Meaningful names/state; no hidden navigation announced; no inaccessible action                 |
+| CMP-14                                | Drag divider, collapse/restore; click, dismiss and expand peek                                            | Bounds respected; current-session widths retained; peek does not resize workspace; no clipping |
+| QA-MOTION-01                          | Reduce Motion enabled, exercise menus, disclosures and feedback                                           | Motion respects platform setting; record any exceptions                                        |
+| QA-WIN-01                             | 1440×900 and minimum 1280×800; revisit long values and scrolling                                          | No clipped controls or horizontal overflow; capture both sizes                                 |
+| QA-THEME-01 / QA-ICON-01 / QA-SHOT-01 | Compare Graphite tokens, text scale, icon geometry and states with design handoff; macOS light appearance | Dark surfaces retained, approved icons only; differences itemized                              |
+
+Production cross-launch persistence/memory, native project picker and live-run states are not claimed by this UI-0 catalogue; verify in owning phases per handoff. A passed smoke does not replace manual or independent review.
+
+#### UI-0-04 preflight (plan only; no gate advance)
+
+After UI-0-02/03 prerequisites, use isolated deterministic fixtures rather than a live provider or production DB.
+
+- Streaming spike: 10,000 ordered fixture events, virtualized thread; exercise stop, cursor reconnect, duplicate replay and gap detection. Measure unique/ordered delivered count, final cursor vs fixture, rendered DOM count, batch latency, frame timing and memory; compare baseline and candidate, disclose device/runtime/workload. Use frozen per-stream cursor contract, never merge separate Sesh/verification/memory ledgers. Exact event integrity is mandatory; proposed performance targets to be reviewed before running.
+- Split pane/diff spike: evaluate proposed Legend List and Pierre Diffs only after exact dependency/license/integrity review; measure at 1440×900, plus minimum 1280×800, including 340–760 px document workbench and D-5 file column collapse below 420 px document width. Capture drag frame timings, diff first paint and responsiveness on deterministic added/removed/folded fixtures, compare screenshot to handoff. Do not assume library suitability or ship a production diff viewer here.
+- Record risks, command gaps, owner and results for ADR review; independent QA and user phase approval still required before UI-1.
+
+### UI-0-03 native success and UI-0-04 first baseline (2026-12-29)
+
+- Verified Mac evidence `native-smoke-xipvMV`: all 31/31 true; build SHA-256 `879e3749f68643bb3e3175cb923c6d1fd516a4d2bf948b250e69164bbdec8a15` (37 files) independently matched then-current build. PNG SHA-256 `a9d8665c3c4037bf0f27b3687150eb3dafdfb3db86db626c696efb42280281bb` matched, lock unchanged. Pointer drag 185.5 → 217.5 px, collapse/restore to 217.5, persisted right/expanded 41.038; sidebar checks pass, select handoff passes. BUG-046 not reproduced. UI-0-03 IMPLEMENTED_UNVERIFIED; independent manual visual/VoiceOver/etc. review remains pending.
+- Began UI-0-04 baseline within UI-0: fixed synthetic contiguous stream (not production cursor), 100-event batches, 10,000 total, stop at 5,000, 20-event replay dedup, resume from last cursor, atomic invalid/gap rejection. Separate HTML/renderer and fixed-width/height windowed thread; 560 px viewport, 28 px rows and 5 overscan. No new NPM dependency, no real transport, no backend edits. Separate trusted launcher mode, renderer has no preload/IPC and network remains disabled. Existing catalogue mode remains.
+- Native command `pnpm run test:spike-events` builds and runs the fixed fixture, 14 checks plus screenshot/report; measures elapsed, batch P95/max (includes two animation frames), frame interval P95/count above 50ms, optional Chromium heap estimates and bounded mounted DOM count. These are diagnostic measurements, not approved performance thresholds. Native benchmark not yet run on Mac. Fixed-height custom virtualizer is baseline for later reviewed Legend List evaluation, not final conversation component; fixed synthetic stop/reconnect is not actual backend interruption/reconnect. Diff/resize spike not started.
+- Local 24/24 tests (14 foundation/host/link/event, 10 component), strict typecheck/build passed; three event tests cover 10k exact order/replay, malformed/gap atomic refusal, virtual range. Multi-entry bundle catalogue 242.04 kB + shared 338.01 kB, event entry 4.05 kB + shared bundle, chunk warning absent (not total load improvement proof). Current combined build SHA-256 `029fbb51cfa91475ff81d1199645aea5bb56ba02581f412e73869f02b8436d1a` (42 files). Prior 31-check native evidence retained for catalogue-only candidate; combined build requires fresh regression. Exact additive lock guard still passes. UI-0-04 IN_PROGRESS; UI-0 and UI-1 gates unchanged.
+
+### UI-0-04 second baseline / combined native suite (2026-12-29)
+
+- No new event-spike evidence located. Implemented the separate synthetic unified-diff benchmark using existing pinned resize primitives and Graphite design system. 40 hunks, 880 total lines (40 added and 40 removed), folded context yields six visible rows per hunk; each fold can restore all 22. Workbench width constrained by 340–760 px; file column 160 px is hidden when available panel width is below 580 px (would leave document under 420 px). This models D-5, not the full D-4 overlay product flow. No real repo read/diff parsing, new dependency, production provider data, or IPC.
+- New no-preload native mode `test:spike-diff` has 16 checks: initial dimensions, paint timing, line counts, fold/restore, scroll-to-bottom/back with elapsed time, actual CDP resize to min/max, file column collapse/restore, 24 two-frame interval samples, 1280×800 window, screenshot capture at both sizes, digest stability and renderer isolation. Frame intervals are diagnostic samples, not continuous FPS or agreed performance thresholds. Actual native results pending. Proposed Pierre Diffs/Legend List still require exact dependency/license review and comparative measurement.
+- Local tests 27/27 (17 foundation/host/link/spikes, 10 component), strict desktop and direct root typechecks/build/lint pass. Three diff regressions cover line numbering, fold integrity and D-5 CSS threshold. Initial authoring typecheck caught one unapproved icon name, replaced with existing approved expand/collapse. No backend edits. Exact additive desktop lock guard unchanged. Combined build fingerprint `363a346b511236106659673c5818520d91bcd6b5530d63db8ca1905b46e0be61` (46 files). Three-mode `pnpm run test:ui0` builds once, runs catalogue (31 checks), events (14), diff (16), fails fast, saves all emitted evidence in ignored cache. Native run and independent QA not yet performed. UI-0-04 remains IN_PROGRESS; UI-0 and UI-1 gates unchanged.
+
+### UI-0 combined native results (2026-12-29)
+
+- User ran `pnpm run test:ui0` in the Mac terminal. All three local reports were read, each reports `passed: true`, all 61 checks true; each build fingerprint matches the current combined desktop build SHA-256 `363a346b511236106659673c5818520d91bcd6b5530d63db8ca1905b46e0be61` (46 files). Electron 45.8.2 / embedded Node 24.24.0; desktop lock SHA-256 `c18c5a43303681e74303be4c6cb9a35830b7d8f3fd4750b71fbe1c230e24a7e3` unchanged.
+- Catalogue: 31/31, `.cache/native-smoke-2xXQ7J`; screenshot SHA-256 `a9d8665c3c4037bf0f27b3687150eb3dafdfb3db86db626c696efb42280281bb` matched.
+- Event baseline: 14/14, `.cache/events-spike-9Yv04V`; 10,000 events, stop at cursor 5,000, 20 replay duplicates ignored, at most 25 mounted rows. Elapsed 3,504.9 ms; batch p95 34.2 ms, max 83.4 ms (includes two animation frames); frame sample p95 17.5 ms across 102 samples, none over 50 ms. Heap readings were identical coarse estimates, not evidence of memory efficiency. Screenshot SHA-256 `cee86908724c93df399e9946ee6d27af344eb328bff77bb8c91ffb5f11f12413` matched.
+- Diff baseline: 16/16, `.cache/diff-spike-bdzD7k`; 1440×900 initial panel/document 640/480 px. Shrunk to 340 px with file column hidden; expanded to 760/600 px with column restored. At 1280×800 the panel/document remained 760/600 px. First paint recorded 28.8 ms; scroll observation 17.7 ms; drag interval p95 16.8 ms across 24 diagnostic two-frame samples. Wide and minimum-size screenshot digests matched `af7016ecaa707c9b80790a9d2efe963cf4cd659d38680a653425dca9b57a7acd` and `8f683b0d27118b0b8dabf17e416b6090063f4a621d404bce0f04814020f7450c`.
+- Scope: synthetic fixed-height single stream and synthetic unified diff; no backend event delivery, variable-height production thread, real Git/artifact data, comparative virtualizer or diff library result. Screenshot digest verification is not visual acceptance. Timing is diagnostic, not continuous FPS or a production SLA. App-owned smoke is implementation evidence only. Earlier 27/27 local tests and typecheck/build/lint evidence applies to this unchanged candidate; not rerun for this documentation checkpoint.
+
+**Review handoff / outstanding:** UI-0-01/02/03 remain IMPLEMENTED_UNVERIFIED; UI-0-04 remains IN_PROGRESS. Evaluate the optional Legend List and Pierre Diffs candidates against these fixtures with exact pin, licence, dependency inventory and rollback review, or obtain an explicit decision to defer adoption. Independent QA must inspect the exact candidate, rerun frozen checks, manually compare screenshots with the approved handoff, examine all required keyboard/pointer/VoiceOver states and fixture isolation, and record unresolved failures. Resolve or assign D-1–D-10 and command gaps per EXECUTION.md; D-7 asset rights and D-8 baseline approval are explicit user decisions. No UI-1 implementation before independent QA and user approval; B6-05 and all backend/live gates unchanged.
+
+### UI-0 exit preparation / UI-1 contract preflight (2026-12-29)
+
+User requested finishing UI-0 and starting UI-1. This is direction to proceed after the existing independent QA/ADR gate, not evidence of independent acceptance. Proposed design review baseline: the unmodified `Docs/design/pods-ui/` handoff (84 files, excluding `.DS_Store`), manifest SHA-256 `1321a5f36513acdcefecdf792296f9793d7dec0e2ea15f14979d2babf96a7b53` (sorted relative path; each line is file SHA-256, two spaces, path, newline). No implementation or design asset edit in this checkpoint.
+
+**Proposed decisions for approval:** D-0 remains accepted under ADR-011; D-1 Session in UI, `sesh` in code; D-2 plan inside Conversation (UI-2); D-3 roles only until UI-6B; D-4 minimum 1280×800, full workbench overlay in UI-3; D-5 hide file column below 420 px document width (measured fixture); D-6 Electron fixture shell retained, independent security review outstanding; D-7 Mind Garden shipping rights unconfirmed, omit unverified artwork; D-8 freeze the above design baseline subject to phase review; D-9 Graphite only, no theme picker; D-10 unsigned local fixture only, signing before distribution. Recommend deferring Legend List and Pierre Diffs evaluation to UI-4 and UI-3 respectively; no dependency adoption, no comparative performance claim, decision pending explicit approval.
+
+**UI-1 scope and command gaps (proposed ownership; no backend task status changes):**
+
+| Flow / gap                              | Available contract / constraint                                                                                                                 | Owning task / next action                                                                                                                                                                     |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1.1, F2.1 Home                         | `project.list` returns durable registered identities; no custom project names, purpose or multi-root project model                              | UI-1: display basename as derived label and canonical path; B4-06/B6-06: request explicit metadata and multi-root contract before promising persistence                                       |
+| F1.2–F1.3 register                      | `project.register` accepts one `root`; `project.inspect` requires an existing project ID; duplicate and wrong/unavailable repo errors are typed | UI-1: native picker bounded to host-created disposable fixture repos, validate/realpath in host, one root only, show real errors; B4-06/B6-06: preregistration inspection and richer metadata |
+| F2.2 project Sessions                   | `sesh.list` accepts project ID, optional cursor/limit; only durable draft/canceled status in base record                                        | UI-1: read-only list, no invented run state or drag; UI-2: Session conversation/Conductor, UI-5B: board moves and richer coordination                                                         |
+| F1.5–F1.6 search                        | Project and paged Session list are available; cross-task search is not present                                                                  | UI-1: search loaded project/Session records, disclose limits; B4-06/B6-06: global scoped query contract                                                                                       |
+| F2.1 updates / Inbox                    | `event.list` scoped to one project; global actionable inbox not exposed                                                                         | UI-1: unavailable if unsupported, no sample events; UI-5B/B5-04: genuine inbox                                                                                                                |
+| Restart                                 | Current UI-0 launcher deliberately removes its owned disposable state after exit                                                                | UI-1: dedicated test-owned fixture state spanning two app launches, host-owned lifecycle and explicit cleanup; no real project writes or production settings                                  |
+| Production client / streams / approvals | UI-0 fixed summary IPC plus host-only read adapter; no production IPC                                                                           | UI-1: narrow typed per-command fixture IPC, bounded schemas and sender checks; B6-05 owns real transport; UI-3/4 gated                                                                        |
+
+Suggested implementation order once authorized: (1) validate the fixture command and response contract; adversarial picker/scope/error tests; (2) reusable Mac window/sidebar/Home empty/loading/error states; (3) native folder registration and typed errors; (4) project list, scoped read-only Sessions and search; (5) restart and 100-project fixture, full keyboard/VoiceOver, screenshot comparison and independent phase QA. Preserve design cases not supported by the current contract as blocked/deferred, not passed.
+
+### Combined QA scheduling addendum (2026-12-29)
+
+Per user direction, UI-0 and UI-1 will be tested together; ADR-011 timing addendum permits fixture-only UI-1 implementation before formal UI-0 acceptance. Historical evidence and unverified statuses are retained. UI-0 outstanding independent visual/accessibility/security QA and library/ADR decisions are in the [combined QA scope](UI-1.md). No waived checks or UI-2 gate advancement.
+
+### Combined UI-1 regression evidence (2026-12-29)
+
+User Mac combined run: catalogue 31/31, event baseline 14/14, diff baseline 16/16 and UI-1 first/reopen 12/12 + 11/11. Verified all report and PNG digests against current combined build `aea4336839aca9e4c39554c3bfb0b3f6ae02789e72e3a3210a06802110c64a13` (53 files), with UI-0 screenshots byte-identical to the prior candidate. See [UI-1 receipt](UI-1.md). No independent QA, optional library decision or phase acceptance claimed.
+
+### Repaired combined candidate evidence (2026-12-29)
+
+Latest user Mac run and independent evidence recheck: 31/31 catalogue, 14/14 event and 16/16 diff checks, all screenshot hashes match build `98e080b109918b76702d2c7e2de7465852e3a8e6a0aba7be226e8e504f88fb67` (53 files). Combined UI-1 24/24 makes 85/85. See [UI-1 receipt](UI-1.md). Manual/visual accessibility and D-1–D-10/library decisions remain open; no phase acceptance claimed.
+
+### Combined UI-0/1/2 native checkpoint — 2026-12-30
+
+Catalogue 31/31, event baseline 14/14, diff baseline 16/16; all report and PNG hashes match the 55-file desktop fingerprint. No library decision, independent visual/accessibility QA or phase acceptance inferred. Total combined suite 117/117 passed on `28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f` (55 files). See [UI-2 receipt](UI-2.md) for evidence directories and limitations. Phase gate unchanged.
+
+### 2026-12-30 continuation — preserved candidate acceptance recheck
+
+See [combined UI-0/1/2 acceptance recheck](UI-012-ACCEPTANCE-2026-12-30.md). Root lock reconciliation preserved; fresh offline frozen script-disabled install passed, 44 desktop tests + scale and root unit/integration passed, strict typechecks/lint/build passed in disposable copy. All 117 retained assertions and nine PNG hashes match current desktop fingerprint. New native launch aborted SIGABRT before report; manual picker/drop, full keyboard/VoiceOver and visual acceptance remain blocked/not run. Root format check still reports the unchanged generated desktop lock; no protected tests or application/backend code edited. No phase acceptance. [UI-3 and later phase contract](../Docs/engineering/FRONTEND-IMPLEMENTATION-CONTRACT.md) prepared only; implementation gates unchanged.
+
+### UI-3/4 implementation exception — later 2026-12-30
+
+User deferred independent review for this iteration and authorized self-reviewed frontend implementation for backend testing. The preserved UI-0/1/2 reports remain historical; new source changes invalidate their current-build fingerprint. All 117 native assertion identities are retained; native GUI launch still aborts SIGABRT in the managed session. Current local test surfaces, tests and backend commit dependency are recorded in [UI-3/4 receipt](UI-3-4.md). No acceptance or backend gate is marked passed.

@@ -1,0 +1,294 @@
+{
+  "fonts": [
+    {
+      "package": "@fontsource-variable/host-grotesk",
+      "version": "6.0.0",
+      "license": "OFL-1.1",
+      "integrity": "sha512-BIO11AJH0lXGrXncMfbYgnuOhUuu64aiYlIEyf7gTbxu7IUvg8guq1WSX+CtT53ytFTkL+JTeEEHWlKC5UdvgQ==",
+      "archiveSha256": "77a68156e4d525f568f08f591b7265d6968bc2293dbaecc112d3b4a0f9400819",
+      "files": [
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-extra-wght-italic.woff2",
+          "sha256": "98048555876f67cbdd572272318ec29a809bc1a6ebd6928b65e2094a533a253e"
+        },
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-extra-wght-normal.woff2",
+          "sha256": "a6563546cb85615e780b0cbf7a5c54dfa207eccb007d4e0e9ca5818d03b115a4"
+        },
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-latin-ext-wght-italic.woff2",
+          "sha256": "a4a98fb723da54d9c91ed87df36381efe06a163380bf757f3238c20fc6bbe4d7"
+        },
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-latin-ext-wght-normal.woff2",
+          "sha256": "6c637d23039e0a7d183e124f21b708ed51d6cc36af15ec234acef6ca91e99002"
+        },
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-latin-wght-italic.woff2",
+          "sha256": "61ee8d33873cfe4e40c1829e52c7cda738f7b6960a4efaf484e146f7cce14d31"
+        },
+        {
+          "file": "src/theme/fonts/host-grotesk/files/host-grotesk-latin-wght-normal.woff2",
+          "sha256": "b8d6402f6607265e23236bc966232e329cd5e915d3102d9d5627dda466aec0cf"
+        }
+      ]
+    },
+    {
+      "package": "@fontsource-variable/geist-mono",
+      "version": "6.0.1",
+      "license": "OFL-1.1",
+      "integrity": "sha512-Co7agl6kVwqt2vxr8w+FNJ00PeGAwctARJOR4zEVJfQwRxIl88ZZ65CmnUhDABkdnWKF3JLh1hLUYXQCiBc8JA==",
+      "archiveSha256": "059166db4e292e62f5ce3c44e09257eb4ab5ddfbaa29bd2bc48a5920e4a2a557",
+      "files": [
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-cyrillic-ext-wght-italic.woff2",
+          "sha256": "558fa8979803f435418c3d47dc03bec51b38b2baf6f3eafdbcb2ea0c06b88a98"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-cyrillic-ext-wght-normal.woff2",
+          "sha256": "3078be6764d0f3da85a11e0e3f1517515859880c913ebe036ac9fd54f02af476"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-cyrillic-wght-italic.woff2",
+          "sha256": "8cab5ca51fd3e443bd6c6b16e7257945795799041c1e7ff0c58e1973b8a64804"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-cyrillic-wght-normal.woff2",
+          "sha256": "a519d712783e4d609d72ae2223f8dec0710ad290cdb127529efe577e668bd2cf"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-extra-wght-italic.woff2",
+          "sha256": "0300ed63f03181e74c0a8c127e35d37ecebaa04875cdf18afd16baf4a370f4c4"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-extra-wght-normal.woff2",
+          "sha256": "a3717edb183aa16d02b17305cd572c32e7c5be6255c88049825c782b68e555c5"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-latin-ext-wght-italic.woff2",
+          "sha256": "c13a1277a99344e2e7b8122a27263542767375ddfc23275900d697414d4e7721"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-latin-ext-wght-normal.woff2",
+          "sha256": "88e9892b7b8ba6fdf650dc2c25e21a76f410887ea9aafdfd711f83e920fe5ba0"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-latin-wght-italic.woff2",
+          "sha256": "1c40e888bf06444d3777e9f9be55b41ca7fbe9378848faaa0350a5982409b2d5"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-latin-wght-normal.woff2",
+          "sha256": "a61e6c81744ffbabae3b0fffca3e2369e6512c91ec9dcb762e4c24bd7ee53999"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-symbols2-wght-italic.woff2",
+          "sha256": "a0153b9bbefc3fc9fe60eb8fbf6e56471b731ad87c7d0b049c406a572d4cce53"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-symbols2-wght-normal.woff2",
+          "sha256": "d350ab14ef5320d1fd8825db0794c5efd5ef1527d9829ec70ff95803862b7439"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-vietnamese-wght-italic.woff2",
+          "sha256": "6042bad22450768b41f940aff72872301c33e662ef20df012a6b0e2a65fd2588"
+        },
+        {
+          "file": "src/theme/fonts/geist-mono/files/geist-mono-vietnamese-wght-normal.woff2",
+          "sha256": "61883061f291c121850921b1520b5023d10bed30c7bf08b264b99d8d2895271d"
+        }
+      ]
+    }
+  ],
+  "registry": [
+    {
+      "name": "button",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/button.json",
+      "snapshotSha256": "9ba7e870178813f0552b818a913a2792fb500c779e36395740b4973e3025d427",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "input",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/input.json",
+      "snapshotSha256": "bbad1bba130ac9750a61844eeb8f043e8a710846e07689fa85398b80a46c2741",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "textarea",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/textarea.json",
+      "snapshotSha256": "8f01f6bc4ee556263bae7644e8b527022fa77ff203f33a258bb47142ef7d9c81",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "select",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/select.json",
+      "snapshotSha256": "425e9b0a28b72617f18fabd75384050113295b88e7ba01c35bede2c72bd5d476",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "dropdown-menu",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/dropdown-menu.json",
+      "snapshotSha256": "335c59dba30145f434a9cc9ccb0438a3c5e2afe857fc11b029de1ecb415224d7",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "dialog",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/dialog.json",
+      "snapshotSha256": "40fc321d25eb9590d07db54b00d9bc1a74274a549aa06d5915a34ba302ed8b94",
+      "dependencies": ["cn"],
+      "registryDependencies": ["button"],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "tabs",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/tabs.json",
+      "snapshotSha256": "b4552a0329dd9a6e2bfaf03405c133874df5a4930c7bb3dd84c9ab5c45b89402",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "card",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/card.json",
+      "snapshotSha256": "e73e3fe00ab2e14c4db1dccb1ff5c67041a94c0926ac3216c1dc6dd6dee9d7e0",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "toggle-group",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/toggle-group.json",
+      "snapshotSha256": "9f103af4a048ec392cb09b886985ec733a360a0033cc7138349f1775851a89d4",
+      "dependencies": ["cn"],
+      "registryDependencies": ["toggle"],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "checkbox",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/checkbox.json",
+      "snapshotSha256": "e6df7b595f25a7ee97c3fb94e0ddc35998f74c98b990d3030e485905ec677178",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "switch",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/switch.json",
+      "snapshotSha256": "1f22350ccbf358a3aa198305c41d91e146abc0a7d5b18a9a23488b8d6b264ab4",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "tooltip",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/tooltip.json",
+      "snapshotSha256": "2f55867faecee2d3616cfd8c6a80b538909a21e62fdfa2788b1ead56093e5395",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "hover-card",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/hover-card.json",
+      "snapshotSha256": "d5588ff6c235f25578739d9402e2577fe436814301403f228d42b65e1cdf8e48",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "sonner",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/sonner.json",
+      "snapshotSha256": "831967f80f645ac3908b356a44748698a9ceed1c6a51b232dd5e87c52a54d7c3",
+      "dependencies": ["sonner", "next-themes"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "skeleton",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/skeleton.json",
+      "snapshotSha256": "85692a09912f518ffd64c540dfcf098fe748a807baf288c107cf8126496cf886",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "empty",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/empty.json",
+      "snapshotSha256": "e89ffe0fc2969956f6e1d601bd3f00b068600ac08e31590f65344e79ff242230",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "table",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/table.json",
+      "snapshotSha256": "054c89df40058a96723c9ed8cde6308e738f3a303fd19301ce94ade032306b60",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true
+    },
+    {
+      "name": "scroll-area",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/scroll-area.json",
+      "snapshotSha256": "be6cdcfbf02a2fa091ec92cb2bc34e35b8a4e4b3a2d041973cfcd68396e6da1d",
+      "dependencies": ["cn"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Existing Pods wrapper composed from reviewed base-nova primitive structure and stable slots; Graphite and custom icons retained, no new helper packages."
+    },
+    {
+      "name": "resizable",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/resizable.json",
+      "snapshotSha256": "7415e497f342485720b6c878c81604eda0aa8b479a2211e4355c324de89a1672",
+      "dependencies": ["cn", "react-resizable-panels"],
+      "registryDependencies": [],
+      "adopted": true,
+      "adaptation": "Group, Panel and Separator composition with Graphite styling and bounded session-local layout."
+    },
+    {
+      "name": "sidebar",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/sidebar.json",
+      "snapshotSha256": "02b1ea430fb246da062048f0161a01d1b34a2c787f6974958c9b20a3142120a6",
+      "dependencies": ["cn"],
+      "registryDependencies": [
+        "button",
+        "input",
+        "separator",
+        "sheet",
+        "skeleton",
+        "tooltip",
+        "use-mobile"
+      ],
+      "adopted": true,
+      "adaptation": "Desktop-only controlled expanded/collapsed structure, menu slots and Base UI transient peek; no mobile sheet, shortcut or cookie. Graphite retained."
+    },
+    {
+      "name": "collapsible",
+      "source": "https://ui.shadcn.com/r/styles/base-nova/collapsible.json",
+      "snapshotSha256": "74f78cd88a30185243847968977cf1de9ffbf576547f2ec1f14b5ef55505b90d",
+      "dependencies": [],
+      "registryDependencies": [],
+      "adopted": true
+    }
+  ]
+}
