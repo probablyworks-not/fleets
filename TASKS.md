@@ -329,3 +329,20 @@ Codex/integrator combined backend e4f7029 and frontend a1c3dc5 in separate local
 ## Core workspace scope — latest user direction, 2026-12-30
 
 Prioritize project creation, named Claude/Codex project agents, Conductor-led task orchestration and actual collaboration, code verification/repair and full shared memory including staged Memory V2 atlas/routes. Browser preview/browser QA/client and broad dashboards/configuration/adaptive work are deferred. Required local IPC and code verification remain core. Delivery slices: one working agent with context → Conductor/team/dependencies and Codex → complete memory/repeat-use proof. Existing IDs/statuses remain canonical; this is scope/priority planning, no code or provider launch. See Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md. Original-repo integration import is still pending Git metadata access.
+
+## Core agent workspace — user direction 2026-12-30
+
+Scope and shared reports: `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Owner Claude, branch `core/backend` (worktree `.worktrees/backend-core`), code candidate `ef27f5c`. These rows group work under the B and MV2 IDs named in the scope file and change none of their statuses. Fixture evidence only; no provider was launched and no independent review occurred (the user deferred it).
+
+| ID    | Status                 | Role        | Task                                                                       | Evidence / what is missing                                   |
+| ----- | ---------------------- | ----------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| CW-01 | IMPLEMENTED_UNVERIFIED | Backend     | Host ownership, bounded errors, permission and deadline fields, plan heads | `tests/host.test.ts`; desktop adoption (UI-BUG-055/056) open |
+| CW-02 | IMPLEMENTED_UNVERIFIED | Backend     | Named agents, capabilities, membership, assignment                         | `tests/agents.test.ts`                                       |
+| CW-03 | IMPLEMENTED_UNVERIFIED | Integration | Codex isolation and execution                                              | fixtures only; live Codex behaviour unknown                  |
+| CW-04 | IMPLEMENTED_UNVERIFIED | Backend     | Authorized knowledge in the sent payload, delivery records                 | `tests/native-run.test.ts`                                   |
+| CW-05 | IMPLEMENTED_UNVERIFIED | Backend     | Protected checks on the produced worktree                                  | `tests/native-run.test.ts`; no OS sandbox                    |
+| CW-06 | IMPLEMENTED_UNVERIFIED | Runtime     | Dependencies, messages, review, bounded repair                             | `tests/team.test.ts`; sequential only                        |
+| CW-07 | IMPLEMENTED_UNVERIFIED | Runtime     | Conductor advice with knowledge, confirmed plan to team run                | `tests/team.test.ts`, `tests/conductor-advise.test.ts`       |
+| CW-08 | IMPLEMENTED_UNVERIFIED | Memory      | Memory V2 core (MV2-01..03 subset)                                         | `tests/atlas.test.ts`; lexical scan, no pilot (AC12)         |
+| CW-09 | BLOCKED                | QA + user   | Live acceptance journey                                                    | needs scoped provider/model/repository/bounds authorization  |
+| CW-10 | TODO                   | Integration | Merge Codex's committed frontend candidate and recheck                     | no Codex commit on `core/frontend` yet                       |

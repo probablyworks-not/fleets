@@ -14,6 +14,9 @@ All meaningful changes here, with task IDs and links. Categories Added, Changed,
 - `candidate.capture` with `runKey` commits a successful run's worktree onto its own branch and identifies it, so protected checks and the gate run on what the agent actually produced. Ignored files, changes outside the write scope or a redirected Git pointer refuse it.
 - A Flock-owned Codex home, so Codex can be launched without the person's configuration or rules (ADR-020). Fixture-tested only; no live Codex run.
 
+- Memory V2 core: `atlas.build/snapshot/neighbourhood/search/entry/freshness/propose/revise`. A rebuildable index of TypeScript files, declarations and static imports; routes, journeys, traps and findings as ordinary memory records pinned to source. A changed or moved place is marked in views and in what an agent is sent. A `FINDING` line in an agent's reply becomes a candidate a person reviews (ADR-023).
+- Knowledge about the task's own words is now taken first within each authority level.
+
 ### Security
 
 - A permission request whose reason is blank, truncated or past its deadline cannot be accepted. A second host on the same state is refused. Codex is refused over a repository `.codex` folder.

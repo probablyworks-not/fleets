@@ -155,15 +155,15 @@ Main 8230e15 retains the unavailable run.start response despite five successful 
 
 B4-01/B2-08 implementation, unreviewed. Replaces the unconditional `run.start` refusal. All commands are local CLI; a Flock-owned loopback T3 server (`pnpm native:serve <state>`) must be configured or they fail `invalid_state`.
 
-| Command | Request | Effect |
-| --- | --- | --- |
-| `run.prepare` | `projectId`, `seshId`, `planRevision`, `taskId`, `runKey`, `instanceId`, `model`, `effort`, optional `timeoutMinutes` (1–60, default 30) | None. Returns `launch` and its `digest` |
-| `run.start` | the same, plus `approvedDigest` | Records consent, worktree lease, one-attempt assignment and journaled intent, then starts the `flock-task` T3 workflow. A repeated run key never redispatches |
-| `run.status` | `projectId`, `runKey` | Observes stage, native thread/turn/model, pending permission requests, usage, changed paths. Settles the attempt and releases the lease at a terminal stage. Stops a thread whose model, instance or mode differs from consent |
-| `run.respond` | `projectId`, `runKey`, `requestId`, `decision` `accept`/`decline` | One-time decision, recorded as a signal before delivery |
-| `run.stop` | `projectId`, `runKey`, `reason` | Cancels the T3 run; the worktree is preserved |
-| `run.reconcile` | `projectId`, `runKey` | Settles an unknown dispatch or cancel by observation. Never redispatches |
-| `run.events` | `projectId`, `runKey`, optional `afterSequence`, `limit` (≤200) | Append-only run event log |
+| Command         | Request                                                                                                                                  | Effect                                                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `run.prepare`   | `projectId`, `seshId`, `planRevision`, `taskId`, `runKey`, `instanceId`, `model`, `effort`, optional `timeoutMinutes` (1–60, default 30) | None. Returns `launch` and its `digest`                                                                                                                                                                                        |
+| `run.start`     | the same, plus `approvedDigest`                                                                                                          | Records consent, worktree lease, one-attempt assignment and journaled intent, then starts the `flock-task` T3 workflow. A repeated run key never redispatches                                                                  |
+| `run.status`    | `projectId`, `runKey`                                                                                                                    | Observes stage, native thread/turn/model, pending permission requests, usage, changed paths. Settles the attempt and releases the lease at a terminal stage. Stops a thread whose model, instance or mode differs from consent |
+| `run.respond`   | `projectId`, `runKey`, `requestId`, `decision` `accept`/`decline`                                                                        | One-time decision, recorded as a signal before delivery                                                                                                                                                                        |
+| `run.stop`      | `projectId`, `runKey`, `reason`                                                                                                          | Cancels the T3 run; the worktree is preserved                                                                                                                                                                                  |
+| `run.reconcile` | `projectId`, `runKey`                                                                                                                    | Settles an unknown dispatch or cancel by observation. Never redispatches                                                                                                                                                       |
+| `run.events`    | `projectId`, `runKey`, optional `afterSequence`, `limit` (≤200)                                                                          | Append-only run event log                                                                                                                                                                                                      |
 
 Refusals: `stale_revision` (plan, goal or launch changed), `needs_approval` (no consent or unapproved acceptance contract), `invalid_state` (dirty repository, dependent task, unfit provider, unresolved runtime state, changed workflow file). Results always carry `verified: false`. `runtime.status.nativeDispatch` is now `configured` or `unavailable`; `configured` does not mean healthy. Schema 35 adds `native_runs` and `native_run_events`. `run.get` is unchanged.
 
@@ -174,3 +174,20 @@ Refusals: `stale_revision` (plan, goal or launch changed), `needs_approval` (no 
 - A completed run succeeds only with an observed model, a readable worktree, writes in scope and an unchanged repository.
 - `plan.heads` `{projectId, seshId}` → `{plan | null, tasks: [{taskId, goalCurrent, acceptance: {revision, digest, decision} | null}]}`, read in one transaction.
 - `conductor.advise.prepare` `{projectId, adviceKey, intent, contextId, instanceId, model, effort, examples?, exclusions?, authorizedScope?}` → `{digest, launch}`, no effect. `.start` adds `approvedDigest`; one supervised turn in an empty folder. `.status` `{projectId, adviceKey}` → `running`, `refused` with `reason`, or `ready` with `suggestion`, `staffing` and a `propose` object for `conductor.propose` (add `idempotencyKey`). `.stop` adds `reason`. Settled results do not change.
+
+## Core workspace contract `core-desktop/1`, revision 6 — 2026-12-30 (candidate, not frozen)
+
+Code candidate `ef27f5c`. Same CLI envelope: `{"ok":true,"result":…}` on stdout, or `{"ok":false,"error":{"code","message"}}` on stderr with exit 2 (1 for an unexpected fault); messages are plain text of at most 500 characters. Full types and fixtures for the client are in the shared scope file's handoff section; this is the operation index.
+
+| Area         | Operations                                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Host         | `host.status`, `host.shutdown`, `run.list`                                                                               |
+| Agents       | `agent.capabilities/create/update/disable/get/list`, `session.member.add/remove/list`, `task.assign`, `task.assignments` |
+| Runs         | existing `run.*`; `run.prepare/start` accept `agentId` and `repairOf` (launch version 2)                                 |
+| Delivery     | `context.delivery.list` by `runKey`, `adviceKey` or `seshId`                                                             |
+| Verification | existing commands; `candidate.capture` accepts `runKey`                                                                  |
+| Team         | `message.send`, `message.list`, `team.prepare/authorize/advance/status/stop`                                             |
+| Conductor    | existing; `conductor.advise.*` accept `includeKnowledge`                                                                 |
+| Atlas        | `atlas.build/snapshot/neighbourhood/search/entry/freshness/propose/revise`                                               |
+
+Atlas requests all carry `projectId`; `seshId` selects that Session's records instead of the project's. `atlas.build {roots?}`; `atlas.neighbourhood {path, depth? 1..3, limit? 1..40}` (at most 80 edges, `truncated` flag); `atlas.search {lens: places|routes|journeys|traps|findings|decisions|history, query?, status?: approved|candidate, limit? 1..50}`; `atlas.entry {memoryId}`; `atlas.propose {idempotencyKey, entry}`; `atlas.revise {memoryId, expectedRevision, entry}`. An entry is a memory record: approve, revoke and forget it with `memory.*`. A revision is a candidate, so the record is not delivered again until it is approved. Refusals: `wrong_repo` when the registered checkout was replaced, `invalid_state` before the first build, `not_found` for a place that does not exist, `idempotency_conflict`.

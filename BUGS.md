@@ -457,4 +457,3 @@ The combined checkout still selected the legacy no-backend test profile by defau
 - Reproduction: `tests/team.test.ts`, first case: the writer's first run fails its check, the repair passes. Expected the reviewer to receive only the report of the passing run; actual it also received the failed run's report, headed "Task build is finished".
 - Root cause: the handoff is written when a run succeeds, before any check, and pending handoffs were all delivered.
 - Fix: a handoff is delivered only when its source run is the verified run the launch builds on; its wording now says the checks passed. Regression assertion failed before the fix and passes after.
-
