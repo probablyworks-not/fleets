@@ -1,4 +1,9 @@
 import {
+  createExecutionBridge,
+  type ExecutionRequest,
+  type ExecutionReply,
+} from "./execution.mts";
+import {
   contractFixture,
   type ContractOperation,
   type PlanView,
@@ -10,9 +15,15 @@ import {
   type BriefView,
   type ContextInspection,
 } from "./contract-fixture.mts";
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID, createHash } from "node:crypto";
+import {
+  lstatSync,
+  realpathSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -89,6 +100,17 @@ export type ProjectMenuAction =
   | "search"
   | "toggle-sidebar";
 export type ProjectsAPI = {
+  execution: (request: ExecutionRequest) => Promise<Result<ExecutionReply>>;
+  startNativeHost: () => Promise<Result<string>>;
+  workspaceInfo: () => Promise<
+    Result<{
+      persistent: boolean;
+      commit: string | null;
+      native: boolean;
+      statePath: string;
+      reason: string;
+    }>
+  >;
   list: () => Promise<Result<ProjectView[]>>;
   choose: () => Promise<Result<Selection | null>>;
   register: (token: string) => Promise<Result<ProjectView>>;
@@ -414,6 +436,13 @@ export function createProjectsFixture(
   cli: string,
   cwd: string,
   scaleTest = false,
+  options: {
+    persistent?: boolean;
+    commit?: string;
+    path?: string;
+    home?: string;
+    snapshot?: string;
+  } = {},
 ) {
   const info = lstatSync(state);
   if (
@@ -428,13 +457,26 @@ export function createProjectsFixture(
   const repositories = join(state, "repositories");
   // The normal app never opts in to the generated scale-test names.
   const allowedNames = scaleTest ? scaleFixtureNames : fixtureNames;
+  const rootsFile = join(state, "desktop-roots.json");
+  const authorizedRoots = new Set<string>(
+    options.persistent && existsSync(rootsFile)
+      ? JSON.parse(readFileSync(rootsFile, "utf8"))
+      : [],
+  );
+  function authorize(root: string) {
+    authorizedRoots.add(root);
+    writeFileSync(rootsFile, JSON.stringify([...authorizedRoots]), {
+      mode: 0o600,
+    });
+  }
   let selection: { token: string; root: string } | undefined;
   let busy = false;
   function safeRoot(root: string): boolean {
     try {
       return (
-        allowedNames.some((name) => root === join(repositories, name)) &&
-        realpathSync(repositories) === repositories &&
+        (options.persistent
+          ? authorizedRoots.has(root)
+          : allowedNames.some((name) => root === join(repositories, name))) &&
         realpathSync(root) === root &&
         lstatSync(root).isDirectory() &&
         realpathSync(join(root, ".git")) === join(root, ".git") &&
@@ -458,6 +500,14 @@ export function createProjectsFixture(
   }
   async function command(
     operation:
+      | "run.prepare"
+      | "run.start"
+      | "run.status"
+      | "run.respond"
+      | "run.stop"
+      | "run.reconcile"
+      | "run.events"
+      | "verification.history"
       | "project.list"
       | "project.register"
       | "sesh.list"
@@ -469,6 +519,32 @@ export function createProjectsFixture(
     input: object,
   ): Promise<Result<unknown>> {
     try {
+      if (options.snapshot) {
+        const manifest = readFileSync(
+          join(cwd, "desktop-snapshot.json"),
+          "utf8",
+        );
+        if (
+          createHash("sha256").update(manifest).digest("hex") !==
+          options.snapshot
+        )
+          return fail("stale_revision", "Pinned backend manifest changed.");
+        for (const entry of JSON.parse(manifest) as {
+          path: string;
+          sha256: string;
+        }[]) {
+          const path = join(cwd, entry.path);
+          if (
+            realpathSync(path) !== path ||
+            createHash("sha256").update(readFileSync(path)).digest("hex") !==
+              entry.sha256
+          )
+            return fail(
+              "stale_revision",
+              "Pinned backend source changed. Relaunch the committed candidate.",
+            );
+        }
+      }
       const { stdout, stderr } = await execute(
         node,
         [
@@ -480,9 +556,15 @@ export function createProjectsFixture(
         ],
         {
           cwd,
-          env: { TZ: "UTC", TMPDIR: realpathSync(tmpdir()) },
+          env: {
+            TZ: "UTC",
+            TMPDIR: realpathSync(tmpdir()),
+            ...(options.persistent
+              ? { HOME: options.home, PATH: options.path }
+              : {}),
+          },
           encoding: "utf8",
-          timeout: 10000,
+          timeout: 45000,
           maxBuffer: 1024 * 1024,
         },
       );
@@ -560,7 +642,89 @@ export function createProjectsFixture(
       );
     });
   }
+  if (options.persistent)
+    for (const name of fixtureNames)
+      authorizedRoots.add(join(repositories, name));
+  const native = Boolean(
+    options.persistent &&
+      options.commit &&
+      existsSync(join(cwd, "apps/cli/src/native-run.ts")),
+  );
+  const workspaceInfo = {
+    persistent: Boolean(options.persistent),
+    commit: options.commit ?? null,
+    native,
+    statePath: options.persistent ? state : "Disposable workspace",
+    reason: native
+      ? "Committed native-run v1 candidate. Host setup and explicit launch consent still required."
+      : "Native execution requires a pinned committed backend containing native-run v1.",
+  };
+  const executeRequest = createExecutionBridge(
+    state,
+    workspaceInfo,
+    (operation, input) =>
+      command(operation as Parameters<typeof command>[0], input),
+  );
+  let nativeServer: ChildProcess | undefined;
+  let nativeServerError = false;
   return {
+    startNativeHost: () =>
+      exclusive(async (): Promise<Result<string>> => {
+        if (!native) return fail("unsupported", workspaceInfo.reason);
+        const guard = await command("project.list", {});
+        if (!guard.ok) return guard;
+        if (existsSync(join(state, "t3/server.json")))
+          return {
+            ok: true,
+            result:
+              "Native host is configured. Prepare a launch to check readiness.",
+          };
+        if (
+          nativeServer &&
+          nativeServer.exitCode === null &&
+          !nativeServerError
+        )
+          return {
+            ok: true,
+            result:
+              "Native host is still starting. Prepare will check readiness.",
+          };
+        nativeServerError = false;
+        nativeServer = spawn(
+          node,
+          [
+            "--disable-warning=ExperimentalWarning",
+            join(cwd, "apps/cli/src/native-server.ts"),
+            state,
+          ],
+          {
+            cwd,
+            env: {
+              HOME: options.home,
+              PATH: options.path,
+              TMPDIR: realpathSync(tmpdir()),
+              TZ: "UTC",
+            },
+            stdio: "ignore",
+          },
+        );
+        nativeServer.once("error", () => {
+          nativeServerError = true;
+        });
+        return {
+          ok: true,
+          result:
+            "Native host startup requested. No agent was launched. Prepare checks host readiness; inspect local server logs if it fails.",
+        };
+      }),
+    workspaceInfo: async () => ({ ok: true as const, result: workspaceInfo }),
+    execution: (request: unknown) =>
+      exclusive(async () => {
+        const r = object(request);
+        const scoped = await scope(r?.projectId);
+        if (!scoped.ok) return scoped;
+        return executeRequest(request);
+      }),
     pickerRoot: repositories,
     staffPlan: (
       p: unknown,
@@ -810,6 +974,20 @@ export function createProjectsFixture(
         selection = undefined;
         const root = await pick();
         if (root === null) return { ok: true, result: null };
+        if (options.persistent) {
+          try {
+            if (
+              realpathSync(root) !== root ||
+              !lstatSync(root).isDirectory() ||
+              realpathSync(join(root, ".git")) !== join(root, ".git") ||
+              !lstatSync(join(root, ".git")).isDirectory()
+            )
+              return fail("wrong_repo", errors.wrong_repo);
+            authorize(root);
+          } catch {
+            return fail("wrong_repo", errors.wrong_repo);
+          }
+        }
         if (!safeRoot(root)) return fail("outside_scope", errors.outside_scope);
         const token = randomUUID();
         selection = { token, root };

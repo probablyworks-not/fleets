@@ -208,3 +208,7 @@ Everything an advisor returns passes through a reducer that enforces this by con
 - Generalizing the context subject touches `context_packs`, which is immutable by trigger, so it is an additive migration with existing task packs preserved, not a rewrite.
 - Measuring whether the advisor is actually better than the floor needs a held-out set of real routing decisions judged by a human. Until that exists, **no quality claim may be made** — "smarter" is a design intent in this ADR, not a measured result.
 - Accepted debt stated up front: no semantic conflict detection beyond same-subject-equal-authority (inherited from ADR-014); no learning loop (that is B7-01 and stays behind its own approval and holdout evaluation); no multi-process concurrency guarantees for context reads.
+
+### ADR-011 frontend testing timing addendum — 2026-12-30, user approved
+
+The user explicitly deferred independent review for this iteration, requested self-review and authorized UI-3/4 frontend implementation until backend can be tested. This overrides the prior frontend start timing gates for this local test slice, without declaring UI-0..4 accepted or any backend gate passed. Keep production state/provider calls behind separate explicit scope and exact consent; do not merge the backend owner's dirty candidate. Committed backend exports may be pinned and capability-checked for test integration. Manual/native observations remain outstanding if not executed. UI-5+ phases retain their original approval/dependency requirements. Detailed slice contract and evidence: tests/UI-3-4.md.

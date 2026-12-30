@@ -1,3 +1,5 @@
+import { WorkbenchLayout } from "./resizable";
+import { ExecutionWorkspace, EvidenceWorkspace } from "./execution-workspace";
 import { useEffect, useId, useRef, useState } from "react";
 import { RegistryTextarea } from "./ui/registry";
 import { Button, Icon, IconButton } from "./primitives";
@@ -464,7 +466,9 @@ export function ConductorWorkspace({
   onClose,
   flow,
   actions,
+  persistent = false,
 }: {
+  persistent?: boolean;
   project: ProjectView;
   draft: string;
   onDraftChange: (value: string) => void;
@@ -504,7 +508,11 @@ export function ConductorWorkspace({
             <Icon name={actions ? "shield" : "circleAlert"} />
             <div>
               <strong>
-                {actions ? "Fixture routing only" : "Conductor unavailable"}
+                {actions
+                  ? persistent
+                    ? "Local test routing · explicit confirmation"
+                    : "Fixture routing only"
+                  : "Conductor unavailable"}
               </strong>
               <p className="muted">
                 {actions
@@ -718,6 +726,11 @@ export function SessionWorkspace({
   connection?: ContractConnection;
 }) {
   const [documents, setDocuments] = useState(false);
+  const workbenchToggle = useRef<HTMLButtonElement>(null);
+  function closeDocuments() {
+    setDocuments(false);
+    requestAnimationFrame(() => workbenchToggle.current?.focus());
+  }
   const flow = useContractWorkspace(connection);
   const canWrite = session.status === "draft";
   const review = flow.contract
@@ -743,14 +756,24 @@ export function SessionWorkspace({
           </span>
         </div>
         <Button
+          ref={workbenchToggle}
           aria-expanded={documents}
           onClick={() => setDocuments(!documents)}
         >
           <Icon name="panel" /> Workbench
         </Button>
       </div>
-      <div
-        className={`session-workspace-layout ${documents ? "with-documents" : ""}`}
+      <WorkbenchLayout
+        id={session.id}
+        pane={
+          documents ? (
+            connection ? (
+              <DocumentControls flow={flow} onClose={closeDocuments} />
+            ) : (
+              <DocumentViewer onClose={closeDocuments} />
+            )
+          ) : null
+        }
       >
         <div className="session-content">
           <TabSet
@@ -849,6 +872,40 @@ export function SessionWorkspace({
                 ),
               },
               {
+                id: "execution",
+                label: "Execution",
+                content: connection ? (
+                  <ExecutionWorkspace
+                    connection={connection}
+                    plan={flow.plan}
+                    taskId={flow.taskId}
+                    contract={flow.contract}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Execution unavailable"
+                    description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
+                id: "evidence",
+                label: "Evidence",
+                content: connection ? (
+                  <EvidenceWorkspace
+                    key={`${connection.projectId}:${connection.sessionId}:${flow.plan?.revision}:${flow.taskId}`}
+                    connection={connection}
+                    plan={flow.plan}
+                    taskId={flow.taskId}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Evidence unavailable"
+                    description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
                 id: "checks",
                 label: "Checks",
                 content: connection ? (
@@ -870,13 +927,7 @@ export function SessionWorkspace({
             ]}
           />
         </div>
-        {documents &&
-          (connection ? (
-            <DocumentControls flow={flow} onClose={() => setDocuments(false)} />
-          ) : (
-            <DocumentViewer onClose={() => setDocuments(false)} />
-          ))}
-      </div>
+      </WorkbenchLayout>
     </section>
   );
 }

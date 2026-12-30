@@ -13,16 +13,19 @@
     "deps:inventory": "node scripts/dependency-inventory.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.host.json",
     "build": "tsc -p tsconfig.host.json && vite build",
-    "start": "node scripts/launch.mjs",
+    "start": "node scripts/launch.mjs --test-workspace",
     "test:components": "vite build --ssr tests/component-contract.tsx --outDir dist/component-test --emptyOutDir && node --test dist/component-test/component-contract.js",
     "fixture:links": "node scripts/fixture-links.mjs",
-    "test": "pnpm run fixture:links && pnpm run test:foundation && pnpm run test:components",
+    "test": "pnpm run fixture:links && pnpm run test:foundation && pnpm run test:components && pnpm run test:execution",
     "test:native": "pnpm run build && node scripts/launch.mjs --smoke",
     "test:spike-events": "pnpm run build && node scripts/launch.mjs --events-spike",
     "test:spike-diff": "pnpm run build && node scripts/launch.mjs --diff-spike",
     "test:ui0": "pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike",
     "test:ui01": "pnpm test && pnpm run typecheck && pnpm run test:scale && pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike && node scripts/launch.mjs --projects-smoke",
-    "test:scale": "pnpm run fixture:links && node --test tests/projects-scale.test.ts"
+    "test:scale": "pnpm run fixture:links && node --test tests/projects-scale.test.ts",
+    "test:execution": "node --test tests/execution.test.ts tests/test-workspace.test.mjs tests/worktree-diff.test.ts",
+    "start:test": "node scripts/launch.mjs --test-workspace",
+    "start:fixture": "node scripts/launch.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

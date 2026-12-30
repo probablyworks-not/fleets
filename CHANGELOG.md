@@ -2,6 +2,18 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (desktop accepts native-run backend 03c80ec)
+
+### Fixed
+
+- UI-BUG-054: the desktop host accepts the isolated-agent launch field and permission requests up to 64,000 characters. Tests use a fake adapter; no real agent has been run from the app. Independent review pending.
+
+## [Unreleased] — 2026-12-30 (frontend frozen workspace install)
+
+### Fixed
+
+- BUG-042: reconcile the root workspace lock with the audited standalone desktop lock, preserving existing dependency versions, integrities, and snapshots. Clean Mac arm64 offline frozen install with scripts disabled passes; root and desktop regressions, typecheck, lint and identical desktop build pass. Independent lock and install review pending; no native acceptance gate advanced.
+
 ## [Unreleased] — 2026-12-30 (deterministic staffing desktop integration)
 
 ### Added
@@ -465,3 +477,14 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 ### Local monorepo integration checkpoint
 
 2026-12-29 integration checkpoint: frontend fd2c81e plus committed backend main e93e4a4, merge pending user staging/commit. All 36 auto-merged backend paths match MERGE_HEAD byte-for-byte; no backend implementation edited. Five shared docs reconciled, historical UI records retained and frontend issue IDs qualified as UI-BUG-040–049 to avoid independent backend numbering. Root `pnpm test`: unit 1/1, integration 282 pass / 2 optional live Funes skips / 0 fail (284 total); desktop `pnpm test` 39/39, typecheck and build pass. Direct root oxlint 0/0 on 160 files and root tsc --noEmit pass. Root Prettier check warns only on generated desktop pnpm-lock.yaml; lock preserved unchanged. Desktop fingerprint 2ef20a00c91f5a9596d93a08fb5244606f33c282bd197ea0c18d8b166323db53/53; this does not pin the incoming backend. Combined native and manual QA still pending on merged candidate; no phase or B-task advancement. Conductor proposal/confirmation not present in committed backend; ongoing main edits excluded. No push.
+
+## 2026-12-30 — Frontend acceptance recheck and upcoming phase contract
+
+- Preserved and revalidated BUG-042 root-lock repair using structural comparison and fresh offline script-disabled frozen install; reproduced identical desktop build, all 44 desktop tests, scale, root tests and strict checks. Retained 117 native assertions and nine PNG hashes rechecked; fresh native launch SIGABRT means no manual/independent phase acceptance. Existing generated desktop lock format failure remains recorded.
+- Added tests/UI-012-ACCEPTANCE-2026-12-30.md and Docs/engineering/FRONTEND-IMPLEMENTATION-CONTRACT.md: detailed UI-3 workbench/proof/repair/release flow and UI-4–7 component/state/backend/QA requirements. Written dependency handoff prepared for backend owner. No application/backend/test/dependency changes, merge, live dispatch or phase advance.
+
+## 2026-12-30 — Local backend test workspace and UI-3/4 controls
+
+- User authorized self-reviewed implementation before previous frontend start gates, with no backend acceptance implied; mirrored instruction/ADR/roadmap records.
+- Added persistent local test-project registration, per-commit backend export/hash pin, explicit local-host setup, exact-revision Workbench tabs/split, historical evidence and scoped native execution consent/status/events/permission/stop/reconcile/restore/diff. No dependencies, backend merge or provider calls; native backend candidate is still uncommitted and excluded.
+- 58 desktop tests plus scale pass; root tests/typecheck/lint and desktop build pass, generated desktop lock format warning persists. Native SIGABRT means current GUI/manual QA remains unverified. Preserved all 117 original native assertion identities, without treating their prior build reports as current. Full phase completion and backend API gaps in tests/UI-3-4.md.

@@ -320,3 +320,29 @@ button.session-row:hover {
   display: flex;
   align-items: center;
 }
+
+.workbench-maximized {
+  position: fixed;
+  inset: 40px 0 0 0;
+  z-index: 30;
+  width: auto !important;
+  max-width: none !important;
+  background: var(--background);
+  overflow: auto;
+}
+.goal-document-pane {
+  overflow: auto;
+  min-width: 0;
+}
+.workbench-layout {
+  align-items: flex-start;
+  gap: 8px;
+}
+.workbench-layout > [data-slot="resizable-handle"] {
+  align-self: stretch;
+  min-height: 400px;
+}
+.goal-document-pane .goal-pane-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}

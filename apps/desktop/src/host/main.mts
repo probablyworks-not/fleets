@@ -18,6 +18,10 @@ const eventsSpike = smoke && process.env.PODS_UI0_EVENTS_SPIKE === "1";
 const diffSpike = smoke && process.env.PODS_UI0_DIFF_SPIKE === "1";
 const spike = eventsSpike || diffSpike;
 const projectsMode = !smoke;
+const persistentTest = projectsMode && process.env.PODS_DESKTOP_TEST === "1";
+const backendRoot = persistentTest
+  ? process.env.PODS_DESKTOP_BACKEND!
+  : resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const projectStage =
   projectsMode && ["first", "reopen"].includes(process.env.PODS_UI1_SMOKE ?? "")
     ? (process.env.PODS_UI1_SMOKE as "first" | "reopen")
@@ -79,6 +83,13 @@ nativeTheme.themeSource = "dark";
 const execute = promisify(execFile);
 let window: BrowserWindow | undefined;
 let busy = false;
+if (persistentTest) {
+  if (!app.requestSingleInstanceLock()) app.exit(0);
+  app.on("second-instance", () => {
+    window?.show();
+    window?.focus();
+  });
+}
 // Complete ESM entry evaluation before Electron emits ready.
 // Pre-ready profile setup above stays synchronous.
 trace("waiting for app ready");
@@ -206,8 +217,16 @@ async function start() {
     const projects = createProjectsFixture(
       fixturePath,
       nodePath,
-      resolve(desktop, "../cli/src/main.ts"),
-      resolve(desktop, "../.."),
+      join(backendRoot, "apps/cli/src/main.ts"),
+      backendRoot,
+      false,
+      {
+        persistent: persistentTest,
+        commit: process.env.PODS_DESKTOP_COMMIT || undefined,
+        snapshot: process.env.PODS_DESKTOP_SNAPSHOT || undefined,
+        home: process.env.HOME,
+        path: process.env.PODS_DESKTOP_PATH,
+      },
     );
     const allowed = (event: Electron.IpcMainInvokeEvent) =>
       event.sender === contents &&
@@ -217,6 +236,17 @@ async function start() {
       ok: false,
       error: { code: "invalid_input", message: "Fixture request denied" },
     };
+    ipcMain.handle("pods:start-native-host", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 0 ? projects.startNativeHost() : denied,
+    );
+    ipcMain.handle("pods:workspace-info", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 0 ? projects.workspaceInfo() : denied,
+    );
+    ipcMain.handle("pods:execution", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 1
+        ? projects.execution(args[0])
+        : denied,
+    );
     ipcMain.handle("pods:projects-list", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 0 ? projects.list() : denied,
     );

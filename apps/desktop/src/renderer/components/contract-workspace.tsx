@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   GoalView,
   ProjectsAPI,
@@ -14,6 +14,7 @@ import type {
   ContextInspection,
 } from "../../host/contract-fixture.mts";
 import { Button, IconButton } from "./primitives";
+import { PanelTabs, closePanelTab } from "./navigation";
 import { CheckField, InputField, TextareaField } from "./forms";
 
 export type ContractConnection = {
@@ -718,45 +719,133 @@ export function DocumentControls({
   flow: Flow;
   onClose: () => void;
 }) {
+  const [documents, setDocuments] = useState<DocumentView[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [files, setFiles] = useState(true);
+  const [narrow, setNarrow] = useState(false);
+  const paneRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = paneRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries) =>
+      setNarrow(entries[0].contentRect.width < 420),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const [maximized, setMaximized] = useState(false);
+  const key = (d: DocumentView) => `${d.artifactId}:${d.revision}:${d.digest}`;
+  useEffect(() => {
+    const d = flow.document;
+    if (!d) return;
+    const id = key(d);
+    setDocuments((old) => (old.some((x) => key(x) === id) ? old : [...old, d]));
+    setActive(id);
+  }, [flow.document]);
   return (
-    <aside className="goal-document-pane" aria-label="Documents">
+    <aside
+      ref={paneRef}
+      className={`goal-document-pane ${maximized ? "workbench-maximized" : ""}`}
+      aria-label="Documents"
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !(event.target instanceof HTMLInputElement) &&
+          !(event.target instanceof HTMLTextAreaElement) &&
+          !document.querySelector("[role=dialog],[role=menu],[role=listbox]")
+        ) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      tabIndex={-1}
+    >
       <header className="goal-pane-header">
         <strong>Documents</strong>
-        <IconButton name="x" label="Close documents" onClick={onClose} />
+        <div className="execution-actions">
+          <Button
+            size={24}
+            aria-pressed={files && !narrow}
+            disabled={narrow}
+            onClick={() => setFiles(!files)}
+          >
+            {files ? "Hide files" : "Show files"}
+          </Button>
+          <Button
+            size={24}
+            aria-pressed={maximized}
+            onClick={() => setMaximized(!maximized)}
+          >
+            {maximized ? "Restore" : "Maximise"}
+          </Button>
+          <IconButton name="x" label="Close documents" onClick={onClose} />
+        </div>
       </header>
       <div className="goal-document-body contract-fields">
         <Button disabled={flow.pending} onClick={flow.refreshDocuments}>
           Load documents
         </Button>
-        {flow.documents === undefined ? (
-          <p className="muted">Load the scoped artifact list.</p>
-        ) : !flow.documents.length ? (
-          <p>No documents recorded.</p>
-        ) : (
-          flow.documents.map((a) => (
-            <Button
-              key={a.artifactId}
-              variant="ghost"
-              disabled={flow.pending || a.byteLength > 64 * 1024}
-              onClick={() => flow.openDocument(a)}
-            >
-              {a.kind}: {a.artifactId} (r{a.revision})
-            </Button>
-          ))
+        {files && !narrow && (
+          <section aria-label="Session artifacts">
+            {flow.documents === undefined ? (
+              <p>Load the scoped artifact list.</p>
+            ) : !flow.documents.length ? (
+              <p>No documents recorded.</p>
+            ) : (
+              flow.documents.map((a) => (
+                <Button
+                  key={`${a.artifactId}:${a.revision}`}
+                  variant="ghost"
+                  disabled={flow.pending || a.byteLength > 64 * 1024}
+                  onClick={() => flow.openDocument(a)}
+                >
+                  {a.kind}: {a.artifactId} (r{a.revision})
+                </Button>
+              ))
+            )}
+            {flow.documents?.length === 50 && (
+              <p className="muted">Showing the first 50 documents.</p>
+            )}
+          </section>
         )}
-        {flow.documents?.length === 50 && (
-          <p className="muted">Showing the first 50 documents.</p>
+        {narrow && (
+          <p className="muted">
+            Files hidden while document width is below 420 px.
+          </p>
         )}
-        {flow.document && (
-          <>
-            <p>
-              {flow.document.artifactId} · r{flow.document.revision}
-            </p>
-            <p className="muted">
-              <code>{flow.document.digest}</code>
-            </p>
-            <pre>{flow.document.text}</pre>
-          </>
+        <PanelTabs
+          label="Open documents"
+          items={documents.map((d) => ({
+            id: key(d),
+            label: `${d.kind} r${d.revision}`,
+            content: (
+              <section aria-label="Exact artifact revision">
+                <p>
+                  {d.artifactId} · r{d.revision}
+                </p>
+                <p className="muted">
+                  <code>{d.digest}</code>
+                </p>
+                <pre>{d.text}</pre>
+              </section>
+            ),
+          }))}
+          activeId={active}
+          onChange={setActive}
+          onClose={(id) => {
+            const result = closePanelTab(
+              documents.map((d) => ({ ...d, id: key(d) })),
+              active,
+              id,
+            );
+            setDocuments(result.items);
+            setActive(result.activeId);
+          }}
+        />
+        {!documents.length && (
+          <p>
+            No document open. Choose an artifact to inspect its exact revision.
+          </p>
         )}
         <Notice flow={flow} />
       </div>

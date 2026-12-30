@@ -1,5 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Group, Panel, Separator, useGroupRef } from "react-resizable-panels";
+import {
+  Group,
+  Panel,
+  Separator,
+  useGroupRef,
+  usePanelRef,
+} from "react-resizable-panels";
 import { Button } from "./primitives";
 
 type SavedSplit = { right: number; expanded: number };
@@ -126,5 +132,82 @@ export function ResizableSplit({
         </Panel>
       </Group>
     </div>
+  );
+}
+
+// Product workbench composition of the same registered split primitives.
+// Pixel bounds differ from the catalogue's percent-based demonstration.
+export function WorkbenchLayout({
+  id,
+  children,
+  pane,
+}: {
+  id: string;
+  children: ReactNode;
+  pane: ReactNode;
+}) {
+  const panel = usePanelRef();
+  const storageKey = `pods:workbench:${id}`;
+  const [initial] = useState(() => {
+    try {
+      const n = Number(sessionStorage.getItem(storageKey));
+      return n >= 340 && n <= 760 ? n : 480;
+    } catch {
+      return 480;
+    }
+  });
+  return (
+    <Group
+      orientation="horizontal"
+      id={`workbench-${id}`}
+      className="workbench-layout"
+      data-slot="resizable-panel-group"
+    >
+      <Panel id={`${id}-content`} minSize={300} className="session-content">
+        {children}
+      </Panel>
+      {pane && (
+        <>
+          <Separator
+            className="split-handle"
+            aria-label="Workbench divider"
+            data-slot="resizable-handle"
+            onKeyDownCapture={(event) => {
+              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                event.stopPropagation();
+                const size = panel.current?.getSize().inPixels ?? initial;
+                panel.current?.resize(
+                  Math.max(
+                    340,
+                    Math.min(
+                      760,
+                      size + (event.key === "ArrowLeft" ? 16 : -16),
+                    ),
+                  ),
+                );
+              }
+            }}
+          />
+          <Panel
+            id={`${id}-workbench`}
+            panelRef={panel}
+            defaultSize={initial}
+            minSize={340}
+            maxSize={760}
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={(size) => {
+              try {
+                sessionStorage.setItem(storageKey, String(size.inPixels));
+              } catch {
+                /* optional layout preference */
+              }
+            }}
+          >
+            {pane}
+          </Panel>
+        </>
+      )}
+    </Group>
   );
 }

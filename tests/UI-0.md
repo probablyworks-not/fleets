@@ -208,7 +208,14 @@ User Mac combined run: catalogue 31/31, event baseline 14/14, diff baseline 16/1
 
 Latest user Mac run and independent evidence recheck: 31/31 catalogue, 14/14 event and 16/16 diff checks, all screenshot hashes match build `98e080b109918b76702d2c7e2de7465852e3a8e6a0aba7be226e8e504f88fb67` (53 files). Combined UI-1 24/24 makes 85/85. See [UI-1 receipt](UI-1.md). Manual/visual accessibility and D-1–D-10/library decisions remain open; no phase acceptance claimed.
 
-
 ### Combined UI-0/1/2 native checkpoint — 2026-12-30
 
 Catalogue 31/31, event baseline 14/14, diff baseline 16/16; all report and PNG hashes match the 55-file desktop fingerprint. No library decision, independent visual/accessibility QA or phase acceptance inferred. Total combined suite 117/117 passed on `28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f` (55 files). See [UI-2 receipt](UI-2.md) for evidence directories and limitations. Phase gate unchanged.
+
+### 2026-12-30 continuation — preserved candidate acceptance recheck
+
+See [combined UI-0/1/2 acceptance recheck](UI-012-ACCEPTANCE-2026-12-30.md). Root lock reconciliation preserved; fresh offline frozen script-disabled install passed, 44 desktop tests + scale and root unit/integration passed, strict typechecks/lint/build passed in disposable copy. All 117 retained assertions and nine PNG hashes match current desktop fingerprint. New native launch aborted SIGABRT before report; manual picker/drop, full keyboard/VoiceOver and visual acceptance remain blocked/not run. Root format check still reports the unchanged generated desktop lock; no protected tests or application/backend code edited. No phase acceptance. [UI-3 and later phase contract](../Docs/engineering/FRONTEND-IMPLEMENTATION-CONTRACT.md) prepared only; implementation gates unchanged.
+
+### UI-3/4 implementation exception — later 2026-12-30
+
+User deferred independent review for this iteration and authorized self-reviewed frontend implementation for backend testing. The preserved UI-0/1/2 reports remain historical; new source changes invalidate their current-build fingerprint. All 117 native assertion identities are retained; native GUI launch still aborts SIGABRT in the managed session. Current local test surfaces, tests and backend commit dependency are recorded in [UI-3/4 receipt](UI-3-4.md). No acceptance or backend gate is marked passed.

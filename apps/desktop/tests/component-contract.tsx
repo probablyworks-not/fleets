@@ -550,3 +550,53 @@ test("connected acceptance only enables exact draft decisions, not approved or s
     assert.equal((html.match(/<button[^>]*disabled/g) || []).length, 2);
   }
 });
+
+import { LaunchReview } from "../src/renderer/components/execution-workspace";
+import type { PreparedLaunch } from "../src/host/execution.mts";
+test("native launch review binds visible scope/digest and requires explicit consent, with hostile prompt text escaped", () => {
+  const prepared: PreparedLaunch = {
+    digest: "d".repeat(64),
+    launch: {
+      version: 1,
+      projectId: "project",
+      seshId: "session",
+      planRevision: 1,
+      taskId: "read",
+      runKey: "run",
+      instanceId: "actual-instance",
+      model: "actual-model",
+      effort: "medium",
+      timeoutMinutes: 2,
+      repositoryRoot: "/fixture",
+      baseCommit: "a".repeat(40),
+      worktreePath: "/isolated/worktree",
+      branch: "fixture",
+      writeScope: [],
+      prompt: "<script>not executed</script>",
+      maxProviderTurns: 2,
+      runtimeMode: "approval-required",
+    },
+  };
+  const render = (consent: boolean, pending = false) =>
+    renderToStaticMarkup(
+      <LaunchReview
+        prepared={prepared}
+        consent={consent}
+        pending={pending}
+        onConsent={() => {}}
+        onStart={() => {}}
+      />,
+    );
+  const initial = render(false);
+  assert.match(initial, /d{64}/);
+  assert.match(initial, /Read-only/);
+  assert.match(initial, /actual-instance/);
+  assert.match(
+    initial,
+    /<button[^>]*disabled[^>]*>[\s\S]*Start approved launch/,
+  );
+  assert.doesNotMatch(initial, /<script>/);
+  const approved = render(true);
+  assert.doesNotMatch(approved, /<button[^>]*disabled/);
+  assert.match(render(true, true), /<button[^>]*disabled/);
+});

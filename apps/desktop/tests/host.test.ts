@@ -126,13 +126,14 @@ test("native build fingerprint pins only declared desktop artifacts and rejects 
     "pnpm-lock.yaml",
     "scripts/launch.mjs",
     "scripts/fixture-links.mjs",
+    "scripts/test-workspace.mjs",
     "scripts/fixture-read.ts",
     "dist/host/main.mjs",
     "dist/renderer/index.html",
   ])
     writeFileSync(join(fixture, path), path);
   const initial = fingerprintDesktopBuild(fixture);
-  assert.equal(initial.fileCount, 7);
+  assert.equal(initial.fileCount, 8);
   assert.match(initial.sha256, /^[a-f0-9]{64}$/);
   writeFileSync(join(fixture, "unrelated.txt"), "ignored");
   assert.deepEqual(fingerprintDesktopBuild(fixture), initial);

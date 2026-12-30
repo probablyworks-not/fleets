@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 contextBridge.exposeInMainWorld(
   "podsProjects",
   Object.freeze({
+    startNativeHost: () => ipcRenderer.invoke("pods:start-native-host"),
+    workspaceInfo: () => ipcRenderer.invoke("pods:workspace-info"),
+    execution: (request: unknown) =>
+      ipcRenderer.invoke("pods:execution", request),
     list: () => ipcRenderer.invoke("pods:projects-list"),
     choose: () => ipcRenderer.invoke("pods:projects-choose"),
     drop: (file: File) => {

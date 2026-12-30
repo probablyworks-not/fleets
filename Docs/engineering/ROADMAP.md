@@ -28,6 +28,7 @@ From CLI register fixture → Conductor classifies scope and creates Sesh → ap
 B0 decisions gate B1 implementation; B1 domain/API gate B2; B2 controlled dispatch gate B3; B3 evidence gate B4. Internal independent subgraphs are in TASKS. Every session update task and session log; every bug add BUGS entry, every change update CHANGELOG; risky decisions append ADR and contract revision. Weekly PM review only advances proven milestones, reprioritizes remaining work, and records issues/risks. No concurrent scheduler ownership, unknown side effects stop for reconciliation.
 
 ## Frontend track — 2026-12-29 (ADR-011)
+
 The user authorized starting frontend in stages using the Claude design handoff at [pods-ui/EXECUTION.md](../design/pods-ui/EXECUTION.md). TASKS.md owns status and dependencies. UI-0 starts now; subsequent phases require independent QA and user phase review. User-directed ADR-011 timing addendum permits UI-1 implementation before UI-0 formal acceptance, with one combined independent UI-0/UI-1 review and user decision before UI-2. B2/B3/B4 statuses remain as recorded, with no dependency bypass for native execution. Memory (B5-05–07) remains separately owned backend work; prioritize its UI once its contracts and phase prerequisites are accepted.
 | Phase | Outcome | Required gate |
 | --- | --- | --- |
@@ -49,3 +50,5 @@ UI-0/1 already exercise real backend CLI against disposable state. UI-2 is the n
 Main remains Claude-owned and frontend Codex-owned, in one repository. Integrate only committed, independently reviewed backend snapshots at explicit checkpoints; preserve frontend changes first, resolve overlapping documentation with the owner, and rerun the impacted regression gates on the combined candidate. Do not automatically merge a dirty worktree, point the desktop at a live database, or advance backend statuses. See [UI-2 preflight](../../tests/UI-2.md) for the immediate contract gap.
 
 User-approved UI-2 timing exception (2026-12-29): frontend presentation now starts with existing project/Session data; unsupported Conductor, plan, checks, artifact and approval actions remain unavailable. Integrate approved committed backend contracts next, then perform combined UI-0/1/2 manual and independent QA. This does not advance UI-3 or any B gate.
+
+2026-12-30 user-directed frontend testing exception: UI-3/4 local frontend test controls may be implemented now with self-review while backend native composition proceeds. Prior frontend start gates are deferred for this slice; no UI/backend acceptance or live execution inferred. Main dirty code is excluded; only committed pinned backend exports may be exercised. See ADR-011 addendum and tests/UI-3-4.md. Later frontend phases remain gated.

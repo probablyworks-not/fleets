@@ -1,3 +1,4 @@
+import { prepareTestWorkspace } from "./test-workspace.mjs";
 import { prepareFixtureLinks } from "./fixture-links.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -7,6 +8,7 @@ import {
   lstatSync,
   mkdtempSync,
   readFileSync,
+  writeFileSync,
   realpathSync,
   rmSync,
 } from "node:fs";
@@ -19,13 +21,16 @@ const eventsSpike = args.length === 1 && args[0] === "--events-spike";
 const diffSpike = args.length === 1 && args[0] === "--diff-spike";
 const smoke = args.length === 1 && args[0] === "--smoke";
 const automated = smoke || eventsSpike || diffSpike;
+const persistent =
+  args[0] === "--test-workspace" &&
+  (args.length === 1 || (args.length === 4 && args[1] === "--backend"));
 const projectsSmoke = args.length === 1 && args[0] === "--projects-smoke";
 const evidenceName = diffSpike
   ? "diff-spike"
   : eventsSpike
     ? "events-spike"
     : "native-smoke";
-if (args.length && !automated && !projectsSmoke)
+if (args.length && !automated && !projectsSmoke && !persistent)
   throw new Error("Unsupported launch argument");
 const electronDir = join(desktop, "node_modules/electron/dist");
 const binary = join(electronDir, "Electron.app/Contents/MacOS/Electron");
@@ -60,17 +65,23 @@ if (
   process.exit(1);
 }
 prepareFixtureLinks();
-const fixture = realpathSync(
-  mkdtempSync(join(realpathSync(tmpdir()), "pods-ui-fixture-")),
-);
+const profile = persistent
+  ? prepareTestWorkspace(desktop, args[2], args[3])
+  : null;
+const fixture =
+  profile?.state ??
+  realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "pods-ui-fixture-")));
 const node = realpathSync(process.execPath);
-const cli = resolve(desktop, "../cli/src/main.ts");
-const cleanup = () => rmSync(fixture, { recursive: true, force: true });
+const backendRoot = profile?.backend ?? resolve(desktop, "../..");
+const cli = join(backendRoot, "apps/cli/src/main.ts");
+const cleanup = () => {
+  if (!persistent) rmSync(fixture, { recursive: true, force: true });
+};
 const init = spawnSync(
   node,
   ["--disable-warning=ExperimentalWarning", cli, fixture, "init", "{}"],
   {
-    cwd: resolve(desktop, "../.."),
+    cwd: backendRoot,
     env: { TZ: "UTC" },
     encoding: "utf8",
     timeout: 10000,
@@ -83,9 +94,10 @@ if (init.status !== 0) {
 }
 if (!automated) {
   const repositories = join(fixture, "repositories");
-  mkdirSync(repositories, { mode: 0o700 });
+  mkdirSync(repositories, { mode: 0o700, recursive: true });
   for (const name of ["Captions", "Upstarts", "Notlinear"]) {
     const root = join(repositories, name);
+    if (existsSync(join(root, ".git"))) continue;
     const created = spawnSync(
       "/usr/bin/git",
       ["init", "-q", "--template=", root],
@@ -104,6 +116,40 @@ if (!automated) {
       cleanup();
       throw new Error("Could not initialize disposable project repository");
     }
+    if (persistent) {
+      writeFileSync(
+        join(root, "README.md"),
+        "# Disposable backend test project\n\nFLOCK_DESKTOP_PRACTICE_MARKER\n",
+        { mode: 0o600 },
+      );
+      for (const argv of [
+        ["-C", root, "add", "README.md"],
+        [
+          "-C",
+          root,
+          "-c",
+          "user.name=Pods Fixture",
+          "-c",
+          "user.email=fixture@invalid",
+          "commit",
+          "-qm",
+          "Disposable practice baseline",
+        ],
+      ]) {
+        const result = spawnSync("/usr/bin/git", argv, {
+          env: {
+            PATH: "/usr/bin:/bin",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_SYSTEM: "/dev/null",
+            TZ: "UTC",
+          },
+          encoding: "utf8",
+          timeout: 10000,
+        });
+        if (result.status !== 0)
+          throw Error("Could not commit the disposable practice baseline");
+      }
+    }
   }
 }
 const env = {
@@ -112,6 +158,11 @@ const env = {
   PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
   TZ: "UTC",
   PODS_UI0_NODE: node,
+  PODS_DESKTOP_TEST: persistent ? "1" : "0",
+  PODS_DESKTOP_BACKEND: backendRoot,
+  PODS_DESKTOP_COMMIT: profile?.commit ?? "",
+  PODS_DESKTOP_SNAPSHOT: profile?.snapshot ?? "",
+  PODS_DESKTOP_PATH: process.env.PATH ?? "/usr/bin:/bin",
   PODS_UI0_FIXTURE: fixture,
   PODS_UI0_SMOKE: automated ? "1" : "0",
   PODS_UI0_EVENTS_SPIKE: eventsSpike ? "1" : "0",

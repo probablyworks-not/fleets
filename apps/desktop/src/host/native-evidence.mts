@@ -29,6 +29,7 @@ export function fingerprintDesktopBuild(desktop: string) {
     "pnpm-lock.yaml",
     "scripts/launch.mjs",
     "scripts/fixture-links.mjs",
+    "scripts/test-workspace.mjs",
     "scripts/fixture-read.ts",
     "dist/host",
     "dist/renderer",

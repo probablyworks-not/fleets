@@ -3,9 +3,11 @@
 Identical content in AGENTS.md and CLAUDE.md. Every Claude Code and Codex session must read this file, PRODUCT.md, TASKS.md, BUGS.md and the relevant Docs/engineering files before changing anything. These rules apply to human-led and delegated work. This is Pods/Flock, not the existing CC token observer. Confirm canonical repository root and selected task before any write.
 
 ## Current mission
+
 Backend first, local-only, TypeScript control plane for goal-oriented Seshes, durable agent execution, contracts, artifact provenance and independent proof. UI design is reference only except the user-approved ADR-011 staged frontend exception: UI-0 through UI-2 may proceed in isolated frontend paths using disposable fixtures and available command contracts, phase by phase; no live dispatch or production state. UI-3 onward remains gated by B4 acceptance and explicit phase approval. Backend verification gates and ownership remain unchanged. See Docs/engineering/ROADMAP.md for milestones; TASKS.md is the single execution queue.
 
 ## Non-negotiable
+
 1. Check scope, task ID, dependencies, branch, dirty status and canonical project identity; preserve user files. Never edit other projects, global Claude/Codex config, credential stores or the token observer. No production data, destructive operations, external sends, deployment, cloud publication, credential access or new billing without explicit scoped approval.
 2. Planning/design/research requests are read-only unless the user explicitly authorizes implementation. Start with the smallest useful task; do not claim extra features or assign unnecessary agents. Ask one consolidated question only for material ambiguity; record reasonable low-risk assumptions.
 3. One owner per task and overlapping write scope. Concurrent work only on explicitly partitioned branches/worktrees with a frozen interface contract. Integrator owns serial merge and regression proof. No unauthorized task spawning or runtime-provider duplication.
@@ -18,12 +20,17 @@ Backend first, local-only, TypeScript control plane for goal-oriented Seshes, du
 10. Before handoff, run appropriate declared format/lint/typecheck/unit/integration checks once configured; record exact result, skipped checks and reason. Until task B0-02 creates commands, do not claim they exist. Verify docs consistency and AGENTS.md/CLAUDE.md equality even on doc changes.
 
 ## Roles
+
 PM/planner: intake, scope, contract, ordered task dependencies; no implementation by default. Tech lead: interfaces and ADRs; Sesh plan and risk, no giant rewrites. Backend engineer: implementation within assigned module, upgrade-safe migrations and tests. Provider/integration engineer: pinned upstream adapter and capability tests. QA/verifier: independent protected harness, exact candidate receipt; no implementation edits or policy weakening. Reviewer: read-only diff and evidence, blocking findings. Documentation/learning: update records with sources; proposals never silently become rules. Same person/model may play multiple roles for trivial work; reviewer independence is a policy boundary, not a pretend identity.
 
 ## Execution protocol
+
 At start: read task and linked skill, confirm deps done and approved scope, record owner/status/branch. During: capture decisions, bug IDs, commands and artifacts; re-plan if contract changes; keep changes small. Finish: report what changed, files, tests and results, limitations, exact next task. Move task to Verified/Done only after its acceptance criteria and reviewer gate; otherwise mark Blocked or Implemented (unverified). On stop/crash: preserve worktree and journal; report checkpoint; never discard dirty work. If two agents conflict or action may exceed permission, stop and escalate.
 
 ## Skills and documents
+
 Mirrored repo-local skills in .agents/skills and .claude/skills; read the relevant SKILL.md manually if automatic discovery is unavailable. Do not copy template Python/FastAPI or frontend assumptions into current backend. Docs/engineering/ARCHITECTURE.md, DATA-MODEL.md, API-CONTRACT.md, OPEN-SOURCE-INTEGRATION.md, FOUNDATION-SPIKE.md, VERIFICATION.md, SECURITY.md, ROADMAP.md, ADRS.md, SESSION-LOG.md, MEMORY.md and SOURCE-REGISTER.md are canonical execution references. Existing PRD/analysis/design in Docs remain product context; latest explicit user direction and approved ADR resolve conflicts. No global hooks/skills install without approval.
 
 **2026-12-29 user-approved timing exception (UI-2 presentation only):** UI-2 may now implement frontend-only screens and reusable presentation components before combined UI-0/1 manual acceptance and before the Conductor command lands. Keep backend-dependent mutations disabled, use only real scoped data already available, show unknown/unavailable explicitly, no mocked success or dispatch. Run combined independent manual/visual/accessibility QA and exact-candidate regression after UI-2 backend integration; prior requirements are deferred, not waived. UI-2 end-to-end completion still requires the approved backend contract and all phase acceptance; UI-3+ gates and backend ownership are unchanged.
+
+**2026-12-30 user-approved frontend testing exception:** The user explicitly deferred independent review for this iteration, requested self-review and authorized frontend implementation through backend testing (UI-3/4) before backend gate acceptance. Implement scoped local test-workspace, proof and execution UI on frontend only. Self-review is not independent acceptance; backend gates remain unchanged. Live controls require a compatible committed, pinned backend candidate and explicit in-app launch/permission consent. Never incorporate the backend owner's dirty work or auto-run a provider. Existing manual/native QA remains recorded as outstanding.

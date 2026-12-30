@@ -43,6 +43,18 @@ async function request<T>(
   }
 }
 function ProjectsApp() {
+  const [workspace, setWorkspace] = useState<{
+    persistent: boolean;
+    commit: string | null;
+    reason: string;
+    native: boolean;
+    statePath: string;
+  }>();
+  useEffect(() => {
+    void window.podsProjects?.workspaceInfo().then((r) => {
+      if (r.ok) setWorkspace(r.result);
+    });
+  }, []);
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -341,7 +353,11 @@ function ProjectsApp() {
         <header className="titlebar">
           <div className="titlebar-left">
             <strong>Pods</strong>
-            <span className="muted">Fixture workspace</span>
+            <span className="muted">
+              {workspace?.persistent
+                ? "Local backend test workspace"
+                : "Fixture workspace"}
+            </span>
           </div>
         </header>
         <SidebarNav
@@ -366,6 +382,44 @@ function ProjectsApp() {
           }}
         />
         <main className="projects-main">
+          {workspace?.persistent && (
+            <section
+              className="test-workspace-banner"
+              aria-label="Backend connection"
+            >
+              <strong>Local test workspace · data retained on close</strong>
+              <p>{workspace.reason}</p>
+              <p>
+                Backend:{" "}
+                <code>
+                  {workspace.commit ?? "Frontend baseline; no native commands"}
+                </code>
+              </p>
+              <p>
+                State: <code>{workspace.statePath}</code>
+              </p>
+              {workspace.native && (
+                <>
+                  <Button
+                    onClick={() =>
+                      void window.podsProjects
+                        ?.startNativeHost()
+                        .then((r) =>
+                          notifyInfo(r.ok ? r.result : r.error.message),
+                        )
+                    }
+                  >
+                    Start local native host
+                  </Button>
+                  <p>
+                    No agent starts with this button. Prepare and approve a
+                    launch in a Session separately.
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
           <div className="projects-header">
             <div>
               {active ? (
@@ -406,7 +460,11 @@ function ProjectsApp() {
               <Modal
                 trigger="+ New project"
                 title="New project"
-                description="Register a disposable Git checkout in this fixture workspace."
+                description={
+                  workspace?.persistent
+                    ? "Choose a local Git repository for explicit backend testing. Records persist; an agent requires separate launch consent."
+                    : "Register a disposable Git checkout in this fixture workspace."
+                }
                 open={open}
                 onOpenChange={changeOpen}
                 submitting={pending}
@@ -451,7 +509,11 @@ function ProjectsApp() {
                       <Icon name="folderOpen" size={18} />
                       <div>
                         <strong>{selected.name}</strong>
-                        <p className="muted">Disposable Git repository</p>
+                        <p className="muted">
+                          {workspace?.persistent
+                            ? "Local Git repository · selected for testing"
+                            : "Disposable Git repository"}
+                        </p>
                       </div>
                       <Button
                         variant="ghost"
@@ -466,7 +528,9 @@ function ProjectsApp() {
                     <>
                       <Icon name="folder" size={20} />
                       <span className="muted">
-                        Choose or drop a fixture repository
+                        {workspace?.persistent
+                          ? "Choose or drop a local Git repository"
+                          : "Choose or drop a fixture repository"}
                       </span>
                     </>
                   )}
@@ -530,6 +594,7 @@ function ProjectsApp() {
             <section className="projects-section">
               <ConductorWorkspace
                 key={active.id}
+                persistent={workspace?.persistent}
                 project={active}
                 flow={flows[active.id] ?? {}}
                 actions={{

@@ -823,5 +823,63 @@ test("UI-2 explicit staffing persists role briefs and scoped context references 
     await host.readContract(project, session, 1, qa.taskId, 1),
     approved,
   );
+  const proof = await fresh.execution({
+    projectId: project,
+    sessionId: session,
+    planRevision: 1,
+    taskId: qa.taskId,
+    action: "proof",
+  });
+  assert.deepEqual(proof, { ok: true, result: [] });
+  assert.equal(
+    (
+      await fresh.execution({
+        projectId: other,
+        sessionId: session,
+        planRevision: 1,
+        taskId: qa.taskId,
+        action: "proof",
+      })
+    ).ok,
+    false,
+  );
+
   assert.deepEqual(await host.listBriefs(project, session, 1), briefs);
+});
+
+test("persistent test workspace registers only picker-selected local Git roots and restores scoped records", async (t) => {
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "pods-ui-fixture-"))),
+    outside = realpathSync(mkdtempSync(join(tmpdir(), "pods-user-project-")));
+  t.after(() => {
+    rmSync(state, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  mkdirSync(join(state, "repositories"));
+  git(outside);
+  writeFileSync(join(outside, "sentinel.txt"), "unchanged");
+  run(state, "init");
+  const host = createProjectsFixture(state, node, cli, cwd, false, {
+    persistent: true,
+  });
+  assert.equal((await host.register("forged-token")).ok, false);
+  assert.equal(
+    (await host.choose(async () => join(outside, "sentinel.txt"))).ok,
+    false,
+  );
+  const selection = await host.choose(async () => outside);
+  assert.ok(selection.ok && selection.result);
+  const result = await host.register(selection.result.token);
+  assert.ok(result.ok);
+  const reopened = createProjectsFixture(state, node, cli, cwd, false, {
+    persistent: true,
+  });
+  assert.deepEqual(await reopened.list(), {
+    ok: true,
+    result: [result.result],
+  });
+  assert.equal((await reopened.startNativeHost()).ok, false);
+  assert.equal(
+    readFileSync(join(outside, "sentinel.txt"), "utf8"),
+    "unchanged",
+  );
 });

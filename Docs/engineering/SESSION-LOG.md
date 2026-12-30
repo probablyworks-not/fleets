@@ -646,13 +646,11 @@ cmp AGENTS.md CLAUDE.md; git diff --exit-code -- package.json pnpm-workspace.yam
 
 2026-12-29 integration checkpoint: frontend fd2c81e plus committed backend main e93e4a4, merge pending user staging/commit. All 36 auto-merged backend paths match MERGE_HEAD byte-for-byte; no backend implementation edited. Five shared docs reconciled, historical UI records retained and frontend issue IDs qualified as UI-BUG-040–049 to avoid independent backend numbering. Root `pnpm test`: unit 1/1, integration 282 pass / 2 optional live Funes skips / 0 fail (284 total); desktop `pnpm test` 39/39, typecheck and build pass. Direct root oxlint 0/0 on 160 files and root tsc --noEmit pass. Root Prettier check warns only on generated desktop pnpm-lock.yaml; lock preserved unchanged. Desktop fingerprint 2ef20a00c91f5a9596d93a08fb5244606f33c282bd197ea0c18d8b166323db53/53; this does not pin the incoming backend. Combined native and manual QA still pending on merged candidate; no phase or B-task advancement. Conductor proposal/confirmation not present in committed backend; ongoing main edits excluded. No push.
 
-
 ## 2026-12-30 — Conductor candidate integration
 
 - Frontend `2b9e869` merging incoming main `411aaa0` including B4-08. Four shared-doc conflicts retained both histories; incoming backend files match MERGE_HEAD. Connected real scoped disposable intake/readback with no dispatch, exact digest and idempotency, persisted Session/goal identity. No backend code edits, dependencies or pushes. Desktop local 41/41, strict typecheck and build pass; fingerprint 2386fdec3a984d8b719f08d0bdd61a66afabe9e2ed819b11f671ba3d91bc128d/53. Native 104 checks pending Mac run, independent/manual acceptance pending. UI-2-07 IN_PROGRESS; separate plan/acceptance/artifact contracts and message transport remain unavailable. User must stage/commit the merge because Git metadata is read-only here.
 
 - Merged root validation: 1/1 unit, 306 integration passed, 2 skipped, zero failures; root lint 0/0 (164 files) and typecheck pass. Newer uncommitted main work excluded.
-
 
 ## 2026-12-30 — UI-2 contract fixture integration
 
@@ -662,14 +660,11 @@ cmp AGENTS.md CLAUDE.md; git diff --exit-code -- package.json pnpm-workspace.yam
 
 - Root regression 1/1 unit + 306/308 integration, 2 existing optional Funes skips, no failures. Focused fixture 2/2 after added superseded/decline regression. Declared format script missing worktree prettier; direct parent-tool format check warns only on unchanged desktop pnpm-lock.yaml.
 
-
 - UI-BUG-051: user Terminal returned 109/109 individual true checks, 35/35 reopen but aggregate failure on old count 30. Verified same build/IDs, six saved PNG hashes; extra two not copied by launcher. Fixed exact required assertion key gate, evidence copying and stale limitation text. Focused host 5/5 and strict typecheck/build, lint 0/0 (167 files); new fingerprint 75460dc4d26dee56fcbef653ef437f217db9f7e4d45c4e93e041c5094cf83df0/55. Original failure retained, rerun native on exact build required. No product/backend changes or phase advance.
 
 - Full desktop local regression after harness repair: 43/43 passed.
 
-
 - UI-2 native repaired checkpoint: exact fingerprint 75460dc4d26dee56fcbef653ef437f217db9f7e4d45c4e93e041c5094cf83df0/55, all five reports passed 109/109, eight PNG hashes verified and stable project/Session IDs. UI-BUG-051 repaired recheck passes. Author inspected UI-2 screenshots, not independent/manual QA; lower acceptance controls outside capture. Main now 0b7d3ec with proposal v2 and role/context changes, not yet synced; B4-07 remains blocked. UI-2-07 IN_PROGRESS. No source or gate change, no Git writes/push.
-
 
 ## 2026-12-30 — Repaired main and Conductor v2 desktop compatibility
 
@@ -679,5 +674,27 @@ cmp AGENTS.md CLAUDE.md; git diff --exit-code -- package.json pnpm-workspace.yam
 
 - Frontend a3b1888, backend base 2ff5bf7; main concurrent edits excluded. Verified historical merged native 109/109, eight PNG hashes, same project/Session IDs. Added explicit initial role staffing from stored goal revision, actual plan/brief references, bounded scoped context metadata inspection and exact staffed QA acceptance readback. No memory bodies, claim, dispatch, model advisor invocation, or backend changes. Full desktop 44/44, targeted expanded staffing pass, scale 1/1, root unit 1/1 and integration 398/400 (two existing skips), strict typecheck/build and lint 0/0. Fingerprint 28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f/55. Expanded native 117-check harness awaits Terminal; combined independent/manual acceptance, model planner/head lookup and B4-07 remain pending. No gate advance, commit or push.
 
-
 - Native staffing checkpoint: user Mac Terminal returned all 117/117 checks true (31 catalogue, 14 events, 16 diff, 14 first, 42 reopen). Author recomputed exact current desktop fingerprint 28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f/55, all nine PNG hashes and stable first/reopen project/Session identity; exact project-stage guards pass. Author screenshot inspection is not independent/manual acceptance. No further code changes; documentation receipts updated in UI-0/1/2. Main 2ff5bf7 and concurrent dirty backend work untouched. B4-07/B2-10 remain BLOCKED; UI-2-07 IN_PROGRESS, no Git writes or push.
+
+## 2026-12-30 — Frontend root lock reconciliation and QA handoff
+
+- Frontend clean parent 81b43b8 on main base 2ff5bf7. Main has ongoing uncommitted backend work; no merge or backend changes. Reproduced BUG-042 in disposable archived candidate, reconciled root workspace importer/snapshots byte-for-byte in value with existing approved desktop lock and backend records. Root frozen lock-only and actual fresh offline script-disabled install passed (277 package files reused, zero downloads), root unit 1/1 + integration 398/400 (two optional Funes skips), desktop 44/44, root/desktop typechecks and lint 0/0, build byte-identical by declared native fingerprint 28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f/55. Root lock bf508c497d2f95bf3ae01aa69e174db8a4f2a93843fbcc03894b7290686a98f5; standalone desktop lock unchanged. Fresh Electron binary startup not attempted. Installed user dependencies untouched. Root format check remains red only on the unchanged generated desktop lock; frontend-authored Markdown formatting repaired without changing native evidence. BUG-042 IMPLEMENTED_UNVERIFIED; no phase advancement. Combined independent/manual QA handoff in tests/UI-2.md; B4-07, B2-10 blocked.
+
+## 2026-12-30 — UI-2-07 acceptance continuation and UI-3 contract
+
+- Owner Codex; canonical frontend worktree/branch, parent 81b43b84f0410917415c179a6316b85b56068b5a / backend 2ff5bf7. Read AGENTS/PRODUCT/TASKS/BUGS, relevant frontend/planning/verification skills, design handoff and engineering references; main E2E roadmap at 8230e15 read only. Preserved all ten entry dirty files and root lock; no main/backend/source/test/policy writes or merge.
+- Owned root tests 1/1 + 398/400 (2 optional skips); root typecheck could not start because root tsc missing. Desktop 44/44, scale 1/1, strict TS and build pass. Fresh disposable archived/dirty-overlay candidate installed offline frozen with isolated copied cache (277 reused/0 downloaded/scripts disabled); root and desktop suites/typechecks/lint/build pass. Root format FAIL only unchanged generated desktop lock. AGENTS/CLAUDE equal. Both fresh/owned build fingerprints match 28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f/55.
+- Rechecked retained 117 true assertions, exact first/reopen keys and identity, all nine image hashes. One native smoke launch aborted SIGABRT before report. No retry or reduced sandbox; actual picker/drop/VoiceOver/pointer/manual keyboard and full visual QA remain blocked/not run. Inspected Session/staffing retained PNGs against design; full fidelity not accepted. Owner continuation is not independent reviewer approval.
+- Added combined receipt and single v1 frontend implementation contract covering detailed UI-3 slices plus UI-4/5A/5B/6A/6B/7, reusable component inventory, states/flows/backend requirements and QA cases. Written backend-owner handoff for heads/paging/planner/staffing/freeze/proof queries; not sent externally. UI-2-07 IN_PROGRESS, later implementation TODO and gated by B4-07/acceptance/phase approval. No code functionality added or gate advanced.
+
+## 2026-12-30 — UI-3/UI-4 test-workspace implementation start
+
+Owner Codex, frontend at 81b43b8 plus preserved dirty lock/docs. User explicitly authorizes self-reviewed UI-3/4 implementation to test backend, deferring independent review and frontend start gates only. Main 8230e15 inspected read-only: native-run v1 is still uncommitted and excluded. Scope: apps/desktop, additive frontend tests and records; no backend merge/edit or provider invocation. Implement persistent explicitly selected local test projects, pinned backend export, evidence inspection and consent-bound execution controls. Keep original 117 assertion identities; new build invalidates prior native pass as current evidence.
+
+## 2026-12-30 — UI-3/4 local test-workspace checkpoint
+
+- Owner Codex, frontend only, parent 81b43b8 with preserved dirty lock/docs. Latest explicit user instruction defers independent review and authorizes self-reviewed frontend implementation through backend testing. AGENTS/CLAUDE identical exception, ADR/roadmap/tasks aligned. No main/backend code edit, merge, commit, push, external send or provider call. Main inspected committed 8230e15; native-run v1 changes remain dirty and excluded.
+- Implemented persistent private test profiles and picker-selected local Git roots, per-commit backend archive/source digest pin, explicit native-host startup control, Workbench tabs/pixel split/maximise/artifact view, real historical evidence reads, fixed scoped launch prepare/exact consent/start/observe/permission/stop/reconcile/restore/events and bounded actual launch-worktree diff. Unknown usage/results preserved. Backend lacks text/tool delta/pause-resume/current-gate/repair-release discovery contracts, so unsupported controls remain disabled/explained.
+- Desktop 27 foundation/host +19 components +12 execution/profile/diff =58 pass; scale 1/1, strict typecheck/build pass. Isolated frozen offline script-disabled install, root typecheck/lint (0/0), unit 1/1 and integration 398/400 (2 optional Funes skips) pass. Format failure only unchanged generated desktop lock. Targeted final checks/identity in tests/UI-3-4.md.
+- Introspection found UI-BUG-052 consent-display recovery gap and added scoped saved-launch readback/submission state. Controlled transport-loss/reopen regression rejects repeat starts; scratch removal of guard yields 8 pass/1 fail (falsified). No real dispatch or unknown outcome presented as success. One native smoke launch SIGABRT before report; no retry/security relaxation. Original 117 assertion identities and evidence preserved, but their reports are stale for changed build. Both UI phases IN_PROGRESS, not accepted; independent review deferred at user request.
+- Next dependency: backend owner commits native-run candidate and supplies exact SHA/capability contract; desktop can pin its exported committed bytes and test one explicitly approved disposable read task. Do not execute dirty backend or infer B-gate approval.
