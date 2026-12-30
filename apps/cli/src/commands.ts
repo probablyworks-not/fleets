@@ -36,6 +36,8 @@ import { nativeCapabilities } from "./native-capabilities.ts";
 
 import { conductorCommands, conductorDispatch } from "./conductor.ts";
 
+import { coordinationCommands, coordinationDispatch } from "./coordination.ts";
+
 export const commands = [
   "runtime.capabilities",
   ...verificationCommands,
@@ -43,6 +45,7 @@ export const commands = [
   ...contextCommands,
   ...specCommands,
   ...conductorCommands,
+  ...coordinationCommands,
   "init",
   "project.register",
   "project.get",
@@ -180,6 +183,13 @@ export function dispatch(
       memoryObjects,
       actor,
       command as (typeof conductorCommands)[number],
+      input,
+    );
+  if ((coordinationCommands as readonly string[]).includes(command))
+    return coordinationDispatch(
+      db,
+      actor,
+      command as (typeof coordinationCommands)[number],
       input,
     );
   if ((specCommands as readonly string[]).includes(command))

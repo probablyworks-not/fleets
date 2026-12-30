@@ -8,7 +8,7 @@ import {
   SeshError,
   SpecError,
 } from "@flock/domain";
-import { ConductorError } from "@flock/runtime";
+import { ConductorError, ProviderError } from "@flock/runtime";
 import { openStore, schemaVersion } from "@flock/store";
 import { commands, dispatch } from "./commands.ts";
 import { choice, CliError, object } from "./inputs.ts";
@@ -71,7 +71,11 @@ try {
     error instanceof MemoryError ||
     error instanceof SpecError ||
     error instanceof JournalError ||
-    error instanceof ConductorError;
+    error instanceof ConductorError ||
+    // B5-09 validates through ProviderError. Without this a refused usage
+    // report would surface as an opaque internal_error with exit 1, hiding a
+    // caller's own malformed input behind a crash.
+    error instanceof ProviderError;
   process.stderr.write(
     JSON.stringify({
       ok: false,
