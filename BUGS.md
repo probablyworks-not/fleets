@@ -238,3 +238,48 @@ The earlier exit-1 provider startup failure did not reproduce from plain Termina
 - Root cause: not yet established by the owner. Most likely the desktop dependencies were installed without committing the regenerated lockfile.
 - Fix: **not applied here.** It is owned by the frontend worktree, which this backend task is not permitted to modify, and the correct fix (regenerate and commit the lockfile, then re-pin) belongs with its owner. Status: **open, investigation complete, unfixed.**
 - Found during a throwaway trial merge of `main` into `frontend` on 2026-12-30 while assessing combined backend/frontend testing. The trial worktree and branch were removed; neither `main` nor `frontend` was modified.
+
+## BUG-043 — a held claim did not block a conflicting claim in a later plan revision (2026-12-30)
+
+- Scope: `packages/runtime/src/conductor/briefs.ts`, `packages/store/src/briefs.ts`; B5-23. **Found by independent verification (V-001), not by the implementer.** Severity high: it defeats the guarantee B5-23 exists to provide.
+- Reproduction: staff a Sesh with `backend` holding `src` write, claim that brief; restaff the same Sesh at the new expected revision, producing plan revision 2; claim its `backend` brief. No concurrency, no trigger removal, no database tampering.
+- Expected: the outstanding claim on `src` refuses the second claim. Actual: **accepted** — two briefs with `src` write scope both held, `scopesConflict` true over the persisted rows.
+- Root cause: `claim` read its siblings with `listBriefs(projectId, seshId, brief.planRevision)`. That query is scoped to a single plan revision, so a brief claimed under an earlier revision was invisible. **Conflict is a property of the Sesh, not of one revision of its plan**, and the query encoded the wrong noun.
+- Fix: added `listSeshBriefs(projectId, seshId)` to `BriefStore` and used it for the conflict scan, while dependency resolution stays within the brief's own revision because `dependsOn` names task ids of that plan. Applied.
+- Regression: `tests/conductor-briefs.test.ts`, "a held claim blocks a conflicting claim in a LATER plan revision", asserting both the refusal and that persisted state holds exactly one conflicting brief. Falsified by restoring the single-revision query: **13 pass / 1 fail**.
+- Why the original tests missed it: every brief test operated on one plan revision, so the faulty query and a correct one were indistinguishable. The guard was falsified in B5-22 and bit — against the only case the suite could express.
+
+## BUG-044 — a validated role selection could be widened through the caller's own alias (2026-12-30)
+
+- Scope: `packages/runtime/src/conductor/roles.ts`; B5-17. **Found by independent verification (V-002).** Severity high: it defeats the read-only-role boundary outright.
+- Reproduction: hold a scope entry `{path: "src", access: "read"}`, pass it to `validateRoleSelection` for `reviewer`, then set `entry.access = "write"` after validation returns, and staff the selection.
+- Expected: a validated capability is immutable, or staffing refuses the write scope. Actual: a domain-valid plan containing **`reviewer` with `src` write scope**. Reproduced identically for `qa` and `pm`.
+- Root cause: `Object.freeze([...scope])` copies and freezes the _array_ and leaves the caller's **entry objects** shared and mutable. The validation ran against values the caller could still change afterwards. **A validated capability the caller can still edit is not a capability; it is a suggestion.**
+- Fix: each entry is now copied and frozen individually. Applied.
+- Regression: two tests in `tests/conductor-roles.test.ts` covering all three read-only roles and direct reassignment of a frozen entry. Falsified by restoring the shallow freeze: **9 pass / 2 fail**. The verifier's original reproduction now yields `access: "read"`.
+- Honest note on exploitability: the CLI path parses fresh objects per request, so no external request was shown to exploit this. It is an in-process module-boundary defect, and the module is the boundary this project relies on.
+
+## BUG-045 — a vacuous disjoint-scope assertion with a false coverage claim (2026-12-30)
+
+- Scope: `tests/conductor-briefs.test.ts`; B5-23 evidence. **Found by independent verification (V-005).** Severity medium: a test, not a product defect — but it is the test that was supposed to catch BUG-043.
+- Expected: the test demonstrates that an incompatible claim is refused. Actual: it staffed two briefs whose scopes **cannot** overlap and asserted they do not overlap. The forbidden condition was not expressible in its inputs. Its comment also claimed to test the "ready set" while **never calling `ready`**.
+- Root cause: implementer error, mine. I wrote the assertion to restate a property the inputs guaranteed, then described it as proving something stronger.
+- Fix: replaced with a test that calls `ready`, asserts both same-stage briefs are offered together, checks pairwise non-conflict over the set actually offered, and claims every offered brief successfully. The real conflict case is now BUG-043's regression test.
+- **This is the fifth vacuous assertion found in this codebase** (after B5-13's digest, B5-15's reducer-only binding, B5-18's body column, and this). Four of those I found myself by falsification; this one I did not, because falsifying a guard only tests the cases the suite can express.
+
+## BUG-046 — the memory single-door detector missed namespace imports and most module extensions (2026-12-30)
+
+- Scope: `tests/context-single-door.test.ts`; B5-12 enforcement. **Found by independent verification (V-003).** Severity medium: the rule was unenforced against ordinary syntax. **No off-allowlist access existed in the source**, so nothing was leaking; the enforcement was the defect.
+- Reproduction: feed `importedNames` the text `import * as store from "@flock/store"; const m = store.sqliteMemory(db, dir);` — it returned `[]`.
+- Root cause: the detector matched only `import { ... } from` named bindings. A namespace import is not exotic syntax. The walker also read only `.ts`, skipping `.mts`, `.cts` and `.tsx` — and the desktop host is written in `.mts`/`.cts`, so that gap was not theoretical either.
+- Fix: namespace aliases are resolved to the access-granting members actually read off them, destructured `require` is matched, and the walker now reads every TypeScript module extension. Applied.
+- Regression: a test asserting the namespace form is caught, that a namespace import touching nothing is **not** an offence, and that a destructured require is caught. Falsified by removing namespace resolution: **6 pass / 1 fail**.
+
+## BUG-047 — the monotonicity detector missed a destructured suggestion (2026-12-30)
+
+- Scope: `tests/context-single-door.test.ts`; B5-15 enforcement. **Found by independent verification (V-004).** Severity medium, with the same shape as BUG-046: the law held in the reducer, the architectural rule did not bind.
+- Reproduction: `const { suggestion } = envelope; return suggestion.routing;` — the predicate returned false, and the verifier used that form to select `attach` from a `conflict` floor without calling the reducer.
+- Root cause: an inline regex matching only `.suggestion.` and `.suggestion[`. The same read one step removed was invisible. **A rule a rename defeats is not a rule.**
+- Fix: extracted the predicate into a named `readsAdvice` function so the scanner and its self-test cannot drift, and added destructuring detection. Applied.
+- Regression: the self-test now asserts the destructured form is caught and that a type declaration and a comment are not. Falsified by restoring the old predicate: **6 pass / 1 fail**.
+- Limitation stated rather than hidden: this is still a **regex over source text, not a type-aware analysis**, and no claim is made that every possible syntax is caught. Two concrete misses were reported and closed; others may exist.

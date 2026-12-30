@@ -124,6 +124,17 @@ export function sqliteBriefs(
         .map((row) => briefOf(row as Row));
     },
 
+    listSeshBriefs(projectId, seshId) {
+      return db
+        .prepare(
+          `SELECT * FROM task_briefs
+            WHERE project_id = ? AND sesh_id = ?
+            ORDER BY plan_revision, task_id`,
+        )
+        .all(projectId, seshId)
+        .map((row) => briefOf(row as Row));
+    },
+
     getBrief(projectId, briefId) {
       const row = db
         .prepare(

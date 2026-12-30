@@ -305,7 +305,17 @@ export function validateRoleSelection(
     }
     return Object.freeze({
       role,
-      scope: Object.freeze([...scope]),
+      // Each entry is COPIED and frozen, not just the array. BUG-044: a
+      // shallow freeze left the caller holding an alias to its own objects, so
+      // flipping `access` to "write" after validation handed a read-only role
+      // write scope — the exact boundary this function exists to hold. A
+      // validated capability that the caller can still edit is not a
+      // capability; it is a suggestion.
+      scope: Object.freeze(
+        scope.map((entry) =>
+          Object.freeze({ path: entry.path, access: entry.access }),
+        ),
+      ),
       requiredCheckIds: role.requiredCheckIds,
     });
   });

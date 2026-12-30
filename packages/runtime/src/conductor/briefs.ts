@@ -96,6 +96,12 @@ export interface BriefStore {
     seshId: string,
     planRevision: number,
   ): TaskBrief[];
+  /**
+   * Every brief of a Sesh, across all plan revisions. Conflict is a property
+   * of the Sesh and not of one revision of its plan: a brief claimed under
+   * revision 1 is still outstanding when revision 2 is staffed (BUG-043).
+   */
+  listSeshBriefs(projectId: string, seshId: string): TaskBrief[];
   getBrief(projectId: string, briefId: string): TaskBrief | undefined;
   claimBrief(projectId: string, briefId: string, assignmentId: string): boolean;
 }
@@ -297,14 +303,18 @@ export function conductorBriefs(
             "already_claimed",
           );
         }
-        const siblings = store.listBriefs(
-          projectId,
-          brief.seshId,
-          brief.planRevision,
-        );
+        // Dependencies are read within the brief's own revision, because
+        // `dependsOn` names task ids of that plan.
         const byTask = new Map(
-          siblings.map((entry) => [entry.taskId, entry] as const),
+          store
+            .listBriefs(projectId, brief.seshId, brief.planRevision)
+            .map((entry) => [entry.taskId, entry] as const),
         );
+        // Conflict, by contrast, spans every revision of the Sesh. Scoping it
+        // to one revision was BUG-043: a brief claimed under an earlier plan
+        // stayed outstanding and invisible, so two workers could hold the same
+        // write path with nothing concurrent and nothing tampered with.
+        const outstanding = store.listSeshBriefs(projectId, brief.seshId);
         for (const taskId of brief.dependsOn) {
           const dependency = byTask.get(taskId);
           if (!dependency || dependency.assignmentId === null) {
@@ -318,7 +328,7 @@ export function conductorBriefs(
         // The property of the moment rather than of the plan: whatever the
         // plan says, two briefs whose scopes cannot be held at once are never
         // both outstanding.
-        for (const sibling of siblings) {
+        for (const sibling of outstanding) {
           if (sibling.briefId === brief.briefId) continue;
           if (sibling.assignmentId === null) continue;
           if (scopesConflict(sibling.scope, brief.scope)) {

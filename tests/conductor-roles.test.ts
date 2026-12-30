@@ -211,3 +211,49 @@ test("the catalogue is frozen, so a selection cannot edit a declaration", () => 
   });
   assert.equal(roleCatalogue.reviewer.mayWrite, false);
 });
+
+test("a validated selection cannot be widened through a caller's alias", () => {
+  // BUG-044 (V-002), found by independent verification. `Object.freeze([...x])`
+  // freezes the array and leaves its entry objects mutable, so a caller that
+  // kept a reference could flip `access` to "write" after validation and hand
+  // a read-only role write scope — defeating the one boundary this function
+  // exists to hold. Proven here for every read-only role.
+  for (const role of ["reviewer", "qa", "pm"] as const) {
+    const entry = { path: "src", access: "read" as "read" | "write" };
+    const selection = validateRoleSelection({
+      template: null,
+      assignments: [{ role, scope: [entry] }],
+    });
+    entry.access = "write";
+
+    const validated = selection.assignments[0]!.scope;
+    assert.ok(Object.isFrozen(validated), `${role}: the array is frozen`);
+    assert.ok(
+      validated.every((item) => Object.isFrozen(item)),
+      `${role}: every entry is frozen, not just the array`,
+    );
+    assert.deepEqual(
+      validated.map((item) => [item.path, item.access]),
+      [["src", "read"]],
+      `${role}: the validated scope is unaffected by the caller's mutation`,
+    );
+  }
+});
+
+test("a frozen entry cannot be reassigned even with a direct reference", () => {
+  const selection = validateRoleSelection({
+    template: null,
+    assignments: [
+      { role: "reviewer", scope: [{ path: "src", access: "read" }] },
+    ],
+  });
+  const entry = selection.assignments[0]!.scope[0]!;
+  // Non-strict assignment to a frozen object is silently ignored; the point is
+  // that the value does not change, however it is attacked.
+  try {
+    (entry as { access: string }).access = "write";
+  } catch {
+    // Strict mode throws; either outcome is acceptable.
+  }
+  assert.equal(entry.access, "read");
+});

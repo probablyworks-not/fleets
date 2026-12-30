@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { scopesConflict } from "@flock/domain";
 import {
   contextService,
   memoryService,
@@ -159,8 +160,9 @@ function openFixture(t: TestContext) {
     }[],
     template?: string,
     items?: StaffingRequest["items"],
+    expectedRevision = 0,
   ) {
-    return briefs.staff("project", sesh.id, 0, {
+    return briefs.staff("project", sesh.id, expectedRevision, {
       goalId: goal.goalId,
       goalRevision: goal.revision,
       intent: "Add a staffing path so a role selection becomes real tasks.",
@@ -473,45 +475,55 @@ test("a brief is claimed once; the same claim replays, a second is refused", (t)
   );
 });
 
-test("two briefs whose scopes cannot be held at once are never both held", (t) => {
+test("the ready set is conflict-free, asserted by actually calling ready", (t) => {
+  // BUG-045 (V-005), found by independent verification. The test that stood
+  // here asserted that two briefs with DISJOINT scopes do not overlap, which
+  // their inputs made impossible to violate — a vacuous assertion — and its
+  // comment claimed to test the ready set while never calling `ready`.
+  // This version calls `ready` and checks the property it actually claims.
   const fixture = openFixture(t);
-  // backend and design share a stage and are therefore concurrent. Their
-  // scopes are disjoint, so the plan is sound and both can be claimed.
   const { plan } = fixture.staff([
     { role: "backend", scope: [{ path: "src", access: "write" }] },
     { role: "design", scope: [{ path: "design", access: "write" }] },
     { role: "reviewer" },
   ]);
-  const byTask = new Map(
-    fixture.briefs
-      .list("project", fixture.seshId, plan.revision)
-      .map((brief) => [brief.taskId, brief]),
-  );
-  fixture.briefs.claim("project", byTask.get("backend")!.briefId, "assign-1");
-  fixture.briefs.claim("project", byTask.get("design")!.briefId, "assign-2");
 
-  // The ready set is conflict-free by construction, asserted as a property
-  // rather than assumed: no two concurrently claimable briefs overlap.
-  const held = fixture.briefs
-    .list("project", fixture.seshId, plan.revision)
-    .filter((brief) => brief.assignmentId !== null);
-  for (const [index, left] of held.entries()) {
-    for (const right of held.slice(index + 1)) {
-      const overlap = left.scope.some((a) =>
-        right.scope.some(
-          (b) =>
-            (a.access === "write" || b.access === "write") &&
-            (b.path === a.path ||
-              b.path.startsWith(a.path + "/") ||
-              a.path.startsWith(b.path + "/")),
-        ),
-      );
+  const ready = fixture.briefs.ready("project", fixture.seshId, plan.revision);
+  assert.deepEqual(
+    ready.map((brief) => brief.taskId).sort(),
+    ["backend", "design"],
+    "both same-stage roles are ready at once",
+  );
+
+  // The claim that earns its place: every pair the scheduler would hand out
+  // simultaneously can actually be held simultaneously. With same-stage,
+  // genuinely parallel briefs this is a real question, not a tautology —
+  // `validatePlan` is what makes it true, and this is what would catch it
+  // ceasing to be true.
+  for (const [index, left] of ready.entries()) {
+    for (const right of ready.slice(index + 1)) {
       assert.ok(
-        !overlap,
-        `${left.taskId} and ${right.taskId} are held at once without overlap`,
+        !scopesConflict(left.scope, right.scope),
+        `${left.taskId} and ${right.taskId} are offered together and do not conflict`,
       );
     }
   }
+
+  // And claiming every ready brief really does succeed, which is the part the
+  // old test only implied.
+  for (const brief of ready) {
+    fixture.briefs.claim("project", brief.briefId, `assign-${brief.taskId}`);
+  }
+  assert.equal(
+    (
+      fixture.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM task_briefs WHERE assignment_id IS NOT NULL",
+        )
+        .get() as { n: number }
+    ).n,
+    2,
+  );
 });
 
 test("the claim-time scope guard bites even when the plan permitted it", (t) => {
@@ -545,6 +557,10 @@ test("the claim-time scope guard bites even when the plan permitted it", (t) => 
       },
       insertBrief: () => {},
       listBriefs: () => [
+        { ...byTask.get("backend")!, assignmentId: "assign-1" },
+        widened,
+      ],
+      listSeshBriefs: () => [
         { ...byTask.get("backend")!, assignmentId: "assign-1" },
         widened,
       ],
@@ -643,4 +659,52 @@ test("a failure partway through staffing leaves no half-staffed Sesh", (t) => {
       `${table} was rolled back, leaving no half-staffed Sesh`,
     );
   }
+});
+
+test("a held claim blocks a conflicting claim in a LATER plan revision", (t) => {
+  // BUG-043 (V-001), found by independent verification. The disjoint-scope
+  // guard scoped its sibling query to one plan revision, so a brief claimed
+  // under revision 1 was invisible to a claim under revision 2 — and two
+  // workers could hold the same write path with nothing concurrent, no trigger
+  // removed and no database tampering required.
+  const fixture = openFixture(t);
+  const first = fixture.staff([
+    { role: "backend", scope: [{ path: "src", access: "write" }] },
+    { role: "reviewer" },
+  ]);
+  const firstBackend = first.briefs.find((b) => b.taskId === "backend")!;
+  fixture.briefs.claim("project", firstBackend.briefId, "assignment-old");
+
+  // Restaff the same Sesh. This is legitimate: a plan may be revised.
+  const second = fixture.staff(
+    [
+      { role: "backend", scope: [{ path: "src", access: "write" }] },
+      { role: "reviewer" },
+    ],
+    undefined,
+    undefined,
+    first.plan.revision,
+  );
+  assert.equal(second.plan.revision, first.plan.revision + 1);
+  const secondBackend = second.briefs.find((b) => b.taskId === "backend")!;
+
+  const refusal = (() => {
+    try {
+      fixture.briefs.claim("project", secondBackend.briefId, "assignment-new");
+      return null;
+    } catch (error) {
+      return error as ConductorError;
+    }
+  })();
+  assert.ok(
+    refusal instanceof ConductorError,
+    "the outstanding claim on src must block a second claim on src",
+  );
+  assert.equal(refusal.reason, "scope_conflict");
+
+  // And the escape is checked at the only place that matters: persisted state.
+  const held = fixture.db
+    .prepare("SELECT scope FROM task_briefs WHERE assignment_id IS NOT NULL")
+    .all() as { scope: string }[];
+  assert.equal(held.length, 1, "exactly one conflicting brief is ever held");
 });

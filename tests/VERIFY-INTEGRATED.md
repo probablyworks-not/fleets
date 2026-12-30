@@ -25,17 +25,17 @@ two phases separate in your report and never let a Phase B edit touch code.
 
 The implementer measured the following. A differing number is a finding.
 
-| Fact                                 | Value                                                                                                                                                |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Merge `main` → `frontend`            | **only 3 conflicts, all documentation**: `Docs/engineering/{ADRS,ROADMAP,SESSION-LOG}.md`. **No code conflicts.**                                    |
-| Backend suite (either branch merged) | unit 1/1; integration **396 declared, 394 pass, 0 fail, 2 skipped**                                                                                  |
-| The 2 skips                          | live-Funes tests; they skip unless `FLOCK_FUNES_BIN` and `FLOCK_FUNES_HOME` are set. **Not a failure.**                                              |
-| Desktop `pnpm -C apps/desktop test`  | **25 pass / 0 fail**, then **18 pass / 0 fail** (two suites)                                                                                         |
-| Lint on merged tree                  | 0 warnings, 0 errors, **184 files**                                                                                                                  |
-| Typecheck on merged tree             | exit 0                                                                                                                                               |
-| `format:check`                       | exit 1 with **only** `tests/UI-0.md`. Pre-existing, owned by the frontend worktree.                                                                  |
-| Schema version                       | **30**                                                                                                                                               |
-| `pnpm install --frozen-lockfile`     | **FAILS. This is BUG-042**, pre-existing on `frontend`, not caused by the merge or by B5. Use `--no-frozen-lockfile` and **report that you had to**. |
+| Fact                                 | Value                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Merge `main` → `frontend`            | **4 conflicts, all documentation**: `BUGS.md` and `Docs/engineering/{ADRS,ROADMAP,SESSION-LOG}.md`. **No code conflicts.** **Corrected 2026-12-30 (finding V-006)**: this brief originally said 3. It was measured before BUG-042 was committed to `BUGS.md`, so a later commit of mine invalidated my own baseline. Resolve all four. |
+| Backend suite (either branch merged) | unit 1/1; integration **400 declared, 398 pass, 0 fail, 2 skipped** after the BUG-043..047 fixes. It was **396/394** at `014d10f`, which is what a verifier pinned to that commit will see.                                                                                                                                            |
+| The 2 skips                          | live-Funes tests; they skip unless `FLOCK_FUNES_BIN` and `FLOCK_FUNES_HOME` are set. **Not a failure.**                                                                                                                                                                                                                                |
+| Desktop `pnpm -C apps/desktop test`  | **25 pass / 0 fail**, then **18 pass / 0 fail** (two suites)                                                                                                                                                                                                                                                                           |
+| Lint on merged tree                  | 0 warnings, 0 errors, **184 files**                                                                                                                                                                                                                                                                                                    |
+| Typecheck on merged tree             | exit 0                                                                                                                                                                                                                                                                                                                                 |
+| `format:check`                       | exit 1. On the **backend** candidate: only `tests/UI-0.md`. On the **combined** tree: only `apps/desktop/pnpm-lock.yaml`, because the frontend holds an already-formatted copy of that receipt. **Corrected 2026-12-30 (finding V-008)**: this brief originally claimed `tests/UI-0.md` for both.                                      |
+| Schema version                       | **30**                                                                                                                                                                                                                                                                                                                                 |
+| `pnpm install --frozen-lockfile`     | **FAILS. This is BUG-042**, pre-existing on `frontend`, not caused by the merge or by B5. Use `--no-frozen-lockfile` and **report that you had to**.                                                                                                                                                                                   |
 
 **The root `pnpm test` runs no desktop test whatsoever.** Backend and frontend
 are two separate commands today. Treat "they both pass" as two results, never as
@@ -100,10 +100,10 @@ Rows under review, each `IMPLEMENTED_UNVERIFIED` with no review:
 ```
 git worktree add -b integration-check <some-temp-dir> main
 cd <some-temp-dir>
-git merge frontend          # expect exactly 3 documentation conflicts
+git merge frontend          # expect exactly 4 documentation conflicts
 ```
 
-Resolve **only** those three documentation conflicts, keeping both histories
+Resolve **only** those four documentation conflicts, keeping both histories
 rather than deleting either side's entries. **If any code file conflicts, stop
 and report it** — that contradicts the established facts above and is a finding.
 
