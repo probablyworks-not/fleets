@@ -371,6 +371,21 @@ export function isAncestor(
   return git(root, ["merge-base", ancestor, descendant]).trim() === ancestor;
 }
 
+/** Tracked and unignored files of a checkout, relative to its root. */
+export function listFiles(worktree: string): string[] {
+  const root = canonicalDirectory(worktree, "worktree path");
+  return git(root, [
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ])
+    .split("\0")
+    .filter(Boolean)
+    .sort();
+}
+
 export function currentCommit(repoRoot: string): string {
   const root = canonicalDirectory(repoRoot, "repository root");
   return git(root, ["rev-parse", "HEAD"]).trim();

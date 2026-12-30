@@ -53,6 +53,7 @@ import { agentCommands, agentDispatch } from "./agents.ts";
 import { messageCommands, messageDispatch } from "./messages.ts";
 
 import { teamCommands, teamDispatch } from "./team.ts";
+import { atlasCommands, atlasDispatch } from "./atlas.ts";
 
 import { adviseCommands, adviseDispatch } from "./advise.ts";
 
@@ -73,6 +74,7 @@ export const commands = [
   ...agentCommands,
   ...messageCommands,
   ...teamCommands,
+  ...atlasCommands,
   ...adviseCommands,
   "init",
   "project.register",
@@ -218,6 +220,14 @@ export function dispatch(
       dirname(objects),
       actor,
       command as (typeof teamCommands)[number],
+      input,
+    );
+  if ((atlasCommands as readonly string[]).includes(command))
+    return atlasDispatch(
+      db,
+      memoryObjects,
+      actor,
+      command as (typeof atlasCommands)[number],
       input,
     );
   if ((adviseCommands as readonly string[]).includes(command))

@@ -15,6 +15,7 @@ import {
 } from "@flock/store";
 import type { ContextDelivery, DeliveredItem } from "@flock/store";
 import { choice, CliError, integer, object, string } from "./inputs.ts";
+import { assessEntry } from "@flock/integrations";
 import { memoryScopeOf } from "./memory.ts";
 
 export const contextCommands = [
@@ -218,6 +219,23 @@ export function agentKnowledge(
       scope: chosen.origins[item.memoryId]!,
     }));
     const indented = (text: string) => text.replace(/^/gm, "  ");
+    // Knowledge pinned to source that has moved on is still sent, marked, so
+    // nobody mistakes it for a description of the code as it is now.
+    const projectId =
+      wanted.scope.kind === "global" ? null : wanted.scope.projectId;
+    const root = projectId
+      ? sqliteProjects(db).get(projectId)?.canonicalRoot
+      : undefined;
+    const stale = new Map<string, string>();
+    for (const item of chosen.items) {
+      const revision = memories.revision(item.memoryId, item.revision);
+      const freshness =
+        root && chosen.origins[item.memoryId]!.kind !== "global"
+          ? assessEntry(root, revision?.details ?? {})
+          : null;
+      if (freshness && freshness.status !== "current")
+        stale.set(item.memoryId, freshness.reasons.slice(0, 5).join("; "));
+    }
     const section = [
       ...opening,
       ...(items.length
@@ -228,7 +246,10 @@ export function agentKnowledge(
                 `Knowledge ${item.memoryId} (revision ${item.revision}, ${item.kind})\n` +
                 indented(
                   `${item.title}\n${memories.readBody(item.bodyDigest)}`,
-                ),
+                ) +
+                (stale.has(item.memoryId)
+                  ? `\n  NEEDS RECHECKING: ${stale.get(item.memoryId)}. Verify against the current source before relying on it.`
+                  : ""),
             ),
             ...closing,
           ]
@@ -249,6 +270,7 @@ export function agentKnowledge(
         kind: item.kind,
         title: item.title,
         bytes: item.bytes,
+        needsRechecking: stale.get(item.memoryId) ?? null,
       })),
     };
   }
@@ -263,6 +285,7 @@ export function agentKnowledge(
       request(wanted),
       [
         `You are working as ${JSON.stringify(wanted.agentName)}, the ${wanted.role} agent of this project.`,
+        'If you learn where something lives, or a trap worth remembering, add a line "FINDING <file>#<name>: <one sentence>" (the #<name> part is optional). A person reviews it before anyone else is told.',
       ],
       [
         "End your final reply with one line: KNOWLEDGE-USED: followed by the ids you actually relied on, separated by commas, or none.",

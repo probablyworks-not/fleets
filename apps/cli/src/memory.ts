@@ -5,6 +5,7 @@ import type {
   MemoryConfidence,
   MemoryKind,
   MemoryProposal,
+  MemoryRecord,
   MemoryScope,
   MemorySource,
   MemorySourceKind,
@@ -271,4 +272,47 @@ export function memoryDispatch(
     case "memory.forget":
       return service.forget(actor, scope(), memoryId(), string(input.reason));
   }
+}
+
+/**
+ * One project's (or Session's) own records, for the atlas commands and for the
+ * findings an agent reports. It shows a person their records, as memory.list
+ * and memory.get do; what an agent is sent still goes through context.
+ */
+export function projectMemory(
+  db: DatabaseSync,
+  objects: string,
+  actor: string,
+  projectId: string,
+  seshId: string | null,
+) {
+  const repository = sqliteMemory(db, objects);
+  const service = memoryService(
+    repository,
+    () => true,
+    () => new Date(),
+    randomUUID,
+  );
+  const scope: MemoryScope = seshId
+    ? { kind: "sesh", projectId, seshId }
+    : { kind: "project", projectId };
+  return {
+    records() {
+      const found: MemoryRecord[] = [];
+      for (let after = ""; found.length < 2000; ) {
+        const page = service.list(actor, scope, after, 100);
+        for (const entry of page)
+          found.push(service.get(actor, scope, entry.memoryId));
+        if (page.length < 100) break;
+        after = page.at(-1)!.memoryId;
+      }
+      return found;
+    },
+    get: (memoryId: string) => service.get(actor, scope, memoryId),
+    body: (digest: string) => repository.readBody(digest),
+    propose: (kind: MemoryKind, proposal: MemoryProposal) =>
+      service.propose(actor, scope, kind, proposal),
+    revise: (memoryId: string, expected: number, proposal: MemoryProposal) =>
+      service.revise(actor, scope, memoryId, expected, proposal),
+  };
 }

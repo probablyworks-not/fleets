@@ -1672,6 +1672,18 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'A message delivery is immutable'); END;
   CREATE TRIGGER team_message_deliveries_no_delete BEFORE DELETE ON team_message_deliveries
   BEGIN SELECT RAISE(ABORT, 'A message delivery history is retained'); END;`,
+  // Memory V2. A derived, rebuildable code index: the latest row is current.
+  // Reviewed knowledge about the code lives in the memory records, not here.
+  `CREATE TABLE atlas_snapshots (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    snapshot_id TEXT NOT NULL,
+    head TEXT NOT NULL,
+    manifest_digest TEXT NOT NULL CHECK (length(manifest_digest) = 64),
+    roots TEXT NOT NULL CHECK (json_valid(roots)),
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, snapshot_id)
+  ) STRICT;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

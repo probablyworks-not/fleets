@@ -189,3 +189,4 @@ export * from "./build.ts";
 export * from "./checks.ts";
 export * from "./serial-integration.ts";
 export { funesEvidence, parseFunesOneline } from "./funes.ts";
+export * from "./atlas.ts";

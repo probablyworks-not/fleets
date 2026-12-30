@@ -764,6 +764,44 @@ test("an agent is sent its authorized knowledge and only that", async (t) => {
   );
 });
 
+test("what one run learned reaches the next only after a person approves it", async (t) => {
+  const s = await withAgent(t);
+  await s.assign();
+  const prepared = await s.native("run.prepare", s.agentLaunch);
+  assert.match(prepared.knowledge.section, /FINDING <file>#<name>/);
+  await s.native("run.start", {
+    ...s.agentLaunch,
+    approvedDigest: prepared.digest,
+  });
+  s.state.status = "completed";
+  s.state.reply = "done\nFINDING notes.txt: the marker is on the first line";
+  await s.native("run.status", s.ref);
+  await s.native("run.status", s.ref);
+
+  const found = await s.call("atlas.search", {
+    projectId: s.projectId,
+    lens: "findings",
+    status: "candidate",
+  });
+  assert.equal(found.results.length, 1);
+  const [finding] = found.results;
+  assert.equal(finding.author, s.agent.agentId);
+  const next = { ...s.agentLaunch, runKey: "run-2" };
+  const before = await s.native("run.prepare", next);
+  assert.doesNotMatch(before.knowledge.section, /first line/);
+
+  await s.call("memory.decide", {
+    scope: { kind: "project", projectId: s.projectId },
+    memoryId: finding.memoryId,
+    revision: 1,
+    decision: "approved",
+    digest: finding.digest,
+  });
+  const after = await s.native("run.prepare", next);
+  assert.match(after.knowledge.section, /the marker is on the first line/);
+  assert.notEqual(after.digest, before.digest);
+});
+
 test("revoked or forgotten knowledge is not sent, even after consent", async (t) => {
   const s = await withAgent(t);
   const project = { kind: "project", projectId: s.projectId };

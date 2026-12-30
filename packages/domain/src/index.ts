@@ -10,3 +10,4 @@ export * from "./memory.ts";
 export * from "./context.ts";
 export * from "./specs.ts";
 export * from "./agent.ts";
+export * from "./atlas.ts";

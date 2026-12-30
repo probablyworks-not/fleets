@@ -54,6 +54,7 @@ import {
 import type { NativeRun } from "@flock/store";
 import { agentsOf } from "./agents.ts";
 import { agentKnowledge } from "./context.ts";
+import { captureFindings } from "./atlas.ts";
 import type { AgentKnowledgeRequest } from "./context.ts";
 import { choice, CliError, integer, string } from "./inputs.ts";
 import { agentThread, fitProvider } from "./native-agent.ts";
@@ -962,6 +963,25 @@ export async function nativeRunDispatch(
     );
   }
 
+  /** What a named agent says it learned about the code, for a person to judge. */
+  function findings(reply: string): void {
+    if (!launch.agent) return;
+    const captured = captureFindings(
+      db,
+      join(stateDirectory, "memory-objects"),
+      actor,
+      {
+        projectId,
+        runKey,
+        agentId: launch.agent.agentId,
+        worktree: launch.worktreePath,
+      },
+      reply,
+    );
+    if (captured.recorded.length || captured.refused.length)
+      emit(runKey, "findings.proposed", captured);
+  }
+
   /**
    * What a finished named agent leaves for its team: a handoff to whoever
    * depends on the task, the messages it wrote and, for a reviewer, its
@@ -1145,6 +1165,7 @@ export async function nativeRunDispatch(
       if (reply !== null && snapshot && !wrong) {
         acknowledge(reply);
         converse(reply, latest()?.state === "succeeded");
+        if (!work.worktreeUnreadable) findings(reply);
       }
       observe(runKey, "run.finished", {
         stage,
