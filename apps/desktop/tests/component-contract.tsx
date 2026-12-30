@@ -459,6 +459,14 @@ test("connected conductor only enables a nonblank draft and explicit digest-boun
   assert.ok(send);
   assert.doesNotMatch(send, /disabled=""/);
   const p = {
+    schemaVersion: 2 as const,
+    contextId: null,
+    contextDigest: null,
+    restatedIntent: null,
+    questions: [],
+    needsHuman: false,
+    advice: null,
+    refusals: [],
     proposalId: "proposal",
     digest: "a".repeat(64),
     projectId: project.id,
@@ -481,6 +489,32 @@ test("connected conductor only enables a nonblank draft and explicit digest-boun
   assert.match(proposed, /Lexical only/);
   assert.match(proposed, /Create Session/);
   assert.match(proposed, /readonly=""/i);
+  assert.match(proposed, /No model advice was supplied/);
+  const advised = render("Real local draft", {
+    proposal: {
+      ...p,
+      needsHuman: true,
+      contextId: "context-id",
+      contextDigest: "b".repeat(64),
+      restatedIntent: "Advisor wording",
+      questions: ["Which scope?"],
+      advice: {
+        model: "test advisor",
+        effort: "none",
+        promptDigest: "c".repeat(64),
+        citations: ["memory-ref"],
+      },
+      refusals: [{ ordinal: 1, axis: "scope", detail: "Widening refused" }],
+    },
+  });
+  assert.match(
+    advised,
+    /Suggested interpretation \(not recorded as the goal\)/,
+  );
+  assert.match(advised, /Human review required/);
+  assert.match(advised, /Which scope\?/);
+  assert.match(advised, /Widening refused/);
+  assert.match(advised, /Real local draft/);
   const stale = render("Real local draft", {
     proposal: p,
     error: { code: "stale_revision", message: "Changed" },

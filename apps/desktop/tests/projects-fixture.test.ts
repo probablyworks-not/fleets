@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { createProjectsFixture } from "../src/host/projects-fixture.mts";
+import {
+  createProjectsFixture,
+  proposalView,
+} from "../src/host/projects-fixture.mts";
 const cli = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const cwd = fileURLToPath(new URL("../../../", import.meta.url));
 const node = realpathSync(process.execPath);
@@ -187,6 +190,24 @@ test("UI-2 real scoped proposal, cancel, creation and replay through the fixture
   const result = await host.propose(project, intent, key);
   assert.ok(result.ok);
   const p = result.result;
+  assert.equal(p.schemaVersion, 2);
+  assert.equal(p.advice, null);
+  assert.deepEqual(p.questions, []);
+  const wire = run(state, "conductor.get", {
+    projectId: project,
+    proposalId: p.proposalId,
+  });
+  assert.deepEqual(proposalView(wire, project), p);
+  for (const malformed of [
+    { schemaVersion: 1 },
+    { schemaVersion: 3 },
+    { questions: ["unbound"] },
+    { contextId: randomUUID() },
+    { needsHuman: "yes" },
+    { advice: { model: "unbound" } },
+  ]) {
+    assert.equal(proposalView({ ...wire, ...malformed }, project), undefined);
+  }
   assert.equal(p.recommendation, "create");
   assert.equal(p.confirmable, true);
   assert.deepEqual(await host.sessions(project), { ok: true, result: [] });
@@ -533,6 +554,56 @@ test("UI-2 real scoped proposal, cancel, creation and replay through the fixture
   );
   assert.ok(canceled.ok);
   assert.equal(canceled.result.session, null);
+  // Only the test supplies deterministic advice; the app cannot invoke a model.
+  const snapshot = run(state, "conductor.context", {
+    projectId: project,
+  }).context;
+  const advised = run(state, "conductor.propose", {
+    projectId: project,
+    idempotencyKey: randomUUID(),
+    intent: "Review unrelated mango inventory",
+    contextId: snapshot.contextId,
+    contextDigest: snapshot.digest,
+    advice: {
+      schemaVersion: 1,
+      promptDigest: "b".repeat(64),
+      contextDigest: snapshot.digest,
+      model: "test-only",
+      effort: "none",
+      receivedAt: "1970-01-01T00:00:00.000Z",
+      suggestion: {
+        restatedIntent: "Suggested mango approach",
+        routing: null,
+        risks: ["Review scope"],
+        questions: ["Which inventory?"],
+        template: null,
+        roles: [],
+        plan: null,
+        scope: null,
+        maxTasks: null,
+        citations: [],
+      },
+    },
+  }).proposal;
+  const reviewed = await host.getProposal(project, advised.proposalId);
+  assert.ok(reviewed.ok, JSON.stringify(reviewed));
+  assert.equal(reviewed.result.intent, "Review unrelated mango inventory");
+  assert.equal(reviewed.result.restatedIntent, "Suggested mango approach");
+  assert.deepEqual(reviewed.result.questions, ["Which inventory?"]);
+  assert.equal(reviewed.result.contextDigest, snapshot.digest);
+  assert.equal(reviewed.result.advice?.model, "test-only");
+  assert.equal((await host.getProposal(other, advised.proposalId)).ok, false);
+  assert.ok(
+    (
+      await host.decideProposal(
+        project,
+        advised.proposalId,
+        advised.digest,
+        "cancel",
+        randomUUID(),
+      )
+    ).ok,
+  );
   const final = await host.sessions(project);
   assert.ok(final.ok);
   assert.equal(final.result.length, 1);

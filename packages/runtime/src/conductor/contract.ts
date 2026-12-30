@@ -119,6 +119,8 @@ export type ProposalCandidate = Readonly<{
  * between proposal and confirmation without the confirmation failing.
  */
 export type ProposalContent = Readonly<{
+  /** The proposal content schema. An older or newer one is not interpreted. */
+  schemaVersion: number;
   projectId: string;
   title: string;
   goal: Readonly<{
@@ -134,6 +136,32 @@ export type ProposalContent = Readonly<{
   candidates: readonly ProposalCandidate[];
   assumptions: readonly string[];
   risks: readonly string[];
+  /* --- B5-16: what an advisor contributed, if anything --- */
+  /** The situational snapshot the advice answered, when advice was given. */
+  contextId: string | null;
+  contextDigest: string | null;
+  /**
+   * A clearer reading of the goal, offered for a person to read. The recorded
+   * goal is always the user's own text; this never replaces it.
+   */
+  restatedIntent: string | null;
+  /** Questions a person should answer. Added by anyone, removed by no one. */
+  questions: readonly string[];
+  /**
+   * True when no automated path may proceed without a person. Confirmation is
+   * itself a person, so this does not block `conductor.confirm`; it tells an
+   * automated caller to stop.
+   */
+  needsHuman: boolean;
+  /** Provenance of the advice. Auditable, deliberately not reproducible. */
+  advice: Readonly<{
+    model: string;
+    effort: string;
+    promptDigest: string;
+    citations: readonly string[];
+  }> | null;
+  /** Suggestions that would have reduced caution, and why they did not apply. */
+  refusals: readonly AdviceRefusal[];
 }>;
 
 /** A proposal as it is stored and read back. */
@@ -244,3 +272,229 @@ export type ProposalStore = {
     content: GoalContent,
   ): GoalRevision;
 };
+
+/* ------------------------------------------------------------------ *
+ * Situational snapshot: conductor.context (B5-13)                      *
+ * ------------------------------------------------------------------ */
+
+/** A draft Session as the situational snapshot records it. */
+export type ConductorContextSession = Readonly<{
+  ordinal: number;
+  seshId: string;
+  title: string;
+  status: "draft" | "canceled";
+  seshVersion: number;
+  changedAt: string;
+  goalCount: number;
+  /** The latest goal revision, or null when the Session has no goal yet. */
+  goalId: string | null;
+  goalRevision: number | null;
+  intent: string | null;
+}>;
+
+/** An accepted specification head as the snapshot records it. */
+export type ConductorContextSpec = Readonly<{
+  ordinal: number;
+  specId: string;
+  title: string;
+  version: number;
+  requirementCount: number;
+  digest: string;
+}>;
+
+export type ConductorContextOmissionSource =
+  | "sessions"
+  | "specs"
+  | "knowledge"
+  | "verification"
+  | "blockers";
+
+export type ConductorContextOmissionReason =
+  | "source_empty"
+  | "limit_reached"
+  | "source_unsupported"
+  | "unauthorized";
+
+/** Why a source contributed nothing. Never an absence, always a record. */
+export type ConductorContextOmission = Readonly<{
+  ordinal: number;
+  source: ConductorContextOmissionSource;
+  reason: ConductorContextOmissionReason;
+  detail: string;
+}>;
+
+/**
+ * Approved knowledge enters the snapshot as a reference to a context pack
+ * assembled for a `conductor` consumer, never as text, so forgetting a memory
+ * leaves no readable copy here.
+ */
+export type KnowledgeReference = Readonly<{
+  packId: string;
+  digest: string;
+  itemCount: number;
+  omissionCount: number;
+}>;
+
+export type ConductorContext = Readonly<{
+  contextId: string;
+  projectId: string;
+  schemaVersion: number;
+  at: string;
+  assembledBy: string;
+  knowledgePackId: string | null;
+  knowledgePackDigest: string | null;
+  knowledgeItemCount: number;
+  knowledgeOmissionCount: number;
+  sessionCount: number;
+  specCount: number;
+  omissionCount: number;
+  digest: string;
+}>;
+
+export type ConductorContextView = Readonly<{
+  context: ConductorContext;
+  sessions: readonly ConductorContextSession[];
+  specs: readonly ConductorContextSpec[];
+  omissions: readonly ConductorContextOmission[];
+}>;
+
+/** Storage for situational snapshots. Every method runs inside `transaction`. */
+export type SituationStore = {
+  transaction<T>(work: () => T): T;
+  hasProject(projectId: string): boolean;
+  /** Draft Sessions with their latest goal and goal count, ordered by id. */
+  situationSeshes(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextSession, "ordinal">[];
+  /** Accepted specification heads, ordered by id. */
+  specHeads(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextSpec, "ordinal">[];
+  insertContext(
+    context: ConductorContext,
+    sessions: readonly ConductorContextSession[],
+    specs: readonly ConductorContextSpec[],
+    omissions: readonly ConductorContextOmission[],
+  ): void;
+  getContext(
+    projectId: string,
+    contextId: string,
+  ): ConductorContext | undefined;
+  contextSessions(contextId: string): readonly ConductorContextSession[];
+  contextSpecs(contextId: string): readonly ConductorContextSpec[];
+  contextOmissions(contextId: string): readonly ConductorContextOmission[];
+};
+
+/* ------------------------------------------------------------------ *
+ * Advisor port and the monotonicity law (B5-14, B5-15)                 *
+ * ------------------------------------------------------------------ */
+
+/** What an advisor is shown. It sees a situation; it never sees authority. */
+export type AdvisorRequest = Readonly<{
+  projectId: string;
+  /** The B5-13 snapshot the advice must answer. */
+  contextId: string;
+  contextDigest: string;
+  goal: Readonly<{
+    intent: string;
+    examples: readonly string[];
+    exclusions: readonly string[];
+  }>;
+  /** What the deterministic floor already decided. */
+  floor: Classification;
+  candidates: readonly ProposalCandidate[];
+  authorizedScope: readonly Scope[];
+  maxTasks: number;
+}>;
+
+/** What an advisor may suggest. Every field is a suggestion, never a decision. */
+export type AdvisorSuggestion = Readonly<{
+  /** A clearer reading of the goal. The recorded goal stays the user's text. */
+  restatedIntent: string | null;
+  routing: Readonly<{
+    outcome: ClassificationOutcome;
+    seshId: string | null;
+    reason: string;
+  }> | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  template: string | null;
+  roles: readonly string[];
+  plan: PlanContract | null;
+  scope: readonly Scope[] | null;
+  maxTasks: number | null;
+  /** Memory and specification ids the advice rests on. */
+  citations: readonly string[];
+}>;
+
+/**
+ * One piece of advice with everything needed to audit it. Advice is not
+ * reproducible — a model is not a function — so the envelope records what it
+ * saw and what produced it instead. Auditable, not repeatable.
+ */
+export type AdvisorEnvelope = Readonly<{
+  schemaVersion: number;
+  promptDigest: string;
+  contextDigest: string;
+  model: string;
+  effort: string;
+  receivedAt: string;
+  suggestion: AdvisorSuggestion;
+}>;
+
+/** An advisor. Returns one envelope, or null when none is available. */
+export type ConductorAdvisor = (
+  request: AdvisorRequest,
+) => Promise<unknown | null>;
+
+/** What the deterministic floor decided, before any advice. */
+export type FloorDecision = Readonly<{
+  outcome: ClassificationOutcome;
+  seshId: string | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  scope: readonly Scope[];
+  maxTasks: number;
+  needsHuman: boolean;
+}>;
+
+/** A suggestion that would have reduced caution, and why it did not apply. */
+export type AdviceRefusal = Readonly<{
+  ordinal: number;
+  axis: "routing" | "scope" | "maxTasks" | "needsHuman";
+  detail: string;
+}>;
+
+/** The floor combined with advice, never less cautious than the floor. */
+export type AdvisedDecision = Readonly<{
+  outcome: ClassificationOutcome;
+  seshId: string | null;
+  risks: readonly string[];
+  questions: readonly string[];
+  scope: readonly Scope[];
+  maxTasks: number;
+  needsHuman: boolean;
+  /** Whether any advice was considered at all. */
+  advised: boolean;
+  refusals: readonly AdviceRefusal[];
+  /**
+   * Informational advice, carried through untouched because it adds knowledge
+   * rather than relaxing a constraint. It passes through the reducer so that
+   * the reducer stays the single reader of a suggestion: a caller that opened
+   * the envelope itself would not be bound by the monotonicity law.
+   */
+  restatedIntent: string | null;
+  template: string | null;
+  roles: readonly string[];
+  plan: PlanContract | null;
+  citations: readonly string[];
+  /** Provenance of the advice that was considered, when there was any. */
+  provenance: Readonly<{
+    model: string;
+    effort: string;
+    promptDigest: string;
+    contextDigest: string;
+  }> | null;
+}>;

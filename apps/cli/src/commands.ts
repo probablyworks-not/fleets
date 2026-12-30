@@ -177,6 +177,7 @@ export function dispatch(
   if ((conductorCommands as readonly string[]).includes(command))
     return conductorDispatch(
       db,
+      memoryObjects,
       actor,
       command as (typeof conductorCommands)[number],
       input,

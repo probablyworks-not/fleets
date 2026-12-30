@@ -336,8 +336,67 @@ function ConnectedRoutingCard({
                 ))}
               </ul>
             </div>
+            {p.needsHuman && <p role="status">Human review required.</p>}
+            {p.advice ? (
+              <details
+                className="advisor-review"
+                open={p.questions.length > 0 || p.refusals.length > 0}
+              >
+                <summary>Advisor recommendations ({p.advice.model})</summary>
+                {p.restatedIntent && (
+                  <>
+                    <strong>
+                      Suggested interpretation (not recorded as the goal)
+                    </strong>
+                    <p>{p.restatedIntent}</p>
+                  </>
+                )}
+                {p.questions.length > 0 && (
+                  <>
+                    <strong>Questions to review</strong>
+                    <ul>
+                      {p.questions.map((q, i) => (
+                        <li key={i}>{q}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {p.refusals.length > 0 && (
+                  <>
+                    <strong>Refused suggestions</strong>
+                    <ul>
+                      {p.refusals.map((r, i) => (
+                        <li key={i}>
+                          {r.axis}: {r.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <p className="muted">
+                  Context {p.contextId} · <code>{p.contextDigest}</code>
+                </p>
+                <p className="muted">
+                  Prompt digest <code>{p.advice.promptDigest}</code> ·{" "}
+                  {p.advice.effort}
+                </p>
+                {p.advice.citations.length > 0 && (
+                  <>
+                    <strong>Evidence references</strong>
+                    <ul>
+                      {p.advice.citations.map((c, i) => (
+                        <li key={i}>{c}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </details>
+            ) : (
+              <p className="muted">No model advice was supplied.</p>
+            )}
             <p className="muted">
-              Proposal digest <code>{p.digest}</code>
+              Proposal v{p.schemaVersion} · Proposal digest{" "}
+              <code>{p.digest}</code>
             </p>
             <p className="muted">
               {expired
@@ -449,7 +508,7 @@ export function ConductorWorkspace({
               </strong>
               <p className="muted">
                 {actions
-                  ? "Lexical routing through the local backend. No provider or scheduler dispatch."
+                  ? "Deterministic routing through the local backend. No model invocation or scheduler dispatch."
                   : "The backend proposal and confirmation commands are not connected."}
               </p>
             </div>

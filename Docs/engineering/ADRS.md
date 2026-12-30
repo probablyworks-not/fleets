@@ -166,3 +166,45 @@ Consequence: B5-06 becomes dependency-eligible. Accepting B5-05 does not by itse
 - ~~The scenarios gap is recorded and unowned.~~ **Closed 2026-12-29** by migration 26, on user instruction: `spec_requirement_scenarios` and `spec_change_delta_scenarios`, named `WHEN`/`THEN` on both the accepted and the proposal side, covered by the requirement and change digests. The same migration adds the requirement↔memory motivation link. This does not change ADR-015 or ADR-016: OpenSpec is still not installed and still not a dependency — a gap its behaviour exposed was closed natively, which is exactly the use the evaluation was for.
 
 **ADR-011 second timing addendum (2026-12-29, user approved):** The user approved building UI-2 screens and reusable components now, disabling backend-dependent actions until Claude exposes the commands, integrating the real backend once available, and performing remaining manual QA together after integration. This supersedes the preceding timing rule only for UI-2 presentation implementation. No backend task/phase acceptance, no fake records or approval, no live dispatch, no production state, no release, no waived QA. UI-3 onward remains gated.
+
+### ADR-017 — the Conductor is advised, never decided, by a model; context is a shared service no component bypasses (accepted 2026-12-30)
+
+**Status: accepted by the user on 2026-12-30**, as written, with implementation of B5-11 through B5-18 authorized in dependency order; B5-19 (live model wiring) and B5-20 (held-out evaluation) remain blocked. Acceptance of this ADR is not acceptance of any implementation: each row still needs its own evidence and review. This ADR records a design the user asked for on 2026-12-30 — "a smart Conductor from the get go… keep memory as a context, separate; anybody should be able to access that, Conductor and agents". It is not a claim that any of it works.
+
+**Context.** The Conductor today (B2-06, B4-08) routes a goal by lexical overlap of its wording against open Sessions. It reads no code, no memory, no spec, no run history, and consults no model. That is a deliberate safety floor and it is also, on its own, not useful enough: two differently phrased goals about the same work are not matched, no role or plan is suggested, and nothing is learned from what the project already knows. The product intent is a Conductor that behaves like a scrum master over a team of role agents — PM, tech lead, backend, design, QA, reviewer — and that understands the project and each Session.
+
+**Decision, in three parts.**
+
+**1. Three layers, strictly ordered by authority.** The deterministic floor decides; a model advises; a human confirms. Concretely: `classifyGoal` and `validatePlan` keep every decision they hold today. An advisor produces a **validated suggestion envelope** — a restated intent, routing evidence, a suggested template and roles, a draft plan, draft acceptance criteria, clarifying questions — which is parsed, schema-checked and authority-checked before it can reach any product record. `conductor.confirm` remains the only path that creates anything.
+
+**2. The monotonicity law: an advisor may only make the system more cautious.** This is the load-bearing rule of the whole design, and it is stated as an invariant rather than a guideline because it is the one property that makes a model safe to put in this position.
+
+- It may turn `create` into `conflict`. It may **never** turn `conflict` into `attach`.
+- It may add a risk or a clarifying question. It may never remove one the floor produced.
+- It may narrow proposed scope. It may never widen it, and `coversScope` still refuses anything outside authorized scope.
+- It may lower a fanout or a budget. It may never raise one.
+- It may mark a goal as needing a human. It may never mark one as not needing a human.
+
+Everything an advisor returns passes through a reducer that enforces this by construction: the result is the **more cautious** of the floor's answer and the advisor's, never the advisor's alone. The property is testable over generated suggestion sets, including adversarial ones, which is why it is a law here and not a prompt instruction. **A prompt is not an enforcement mechanism**; the trust model already says model output never grants permission.
+
+**3. Context is a shared service, and no component reads memory directly.** This is the user's "separate, anybody can access it" requirement, implemented as a boundary rather than a convenience.
+
+- **Memory (B5-05) stays the sole authority** on what is known: propose → decide, scoped, versioned, superseded, revoked. Unchanged by this ADR.
+- **`memory.effective` stays the only selection path**, so candidate, rejected, superseded, revoked, expired and out-of-project knowledge is excluded by construction and not by a caller remembering to filter.
+- **`context.assemble` becomes the single read surface for every consumer**, not a Conductor-owned helper. Its subject generalizes from a task to a `consumer` — `{kind: conductor | assignment | verifier | reviewer | client, id, role}`. The Conductor's intake, an agent's assignment, the verifier, a reviewer and a future UI all get context the same way, through the same authority ladder, with the same recorded omissions.
+- **Agents never receive raw memory.** They receive a pack of references and body digests, as ADR-014 already requires, so a forgotten memory leaves no readable copy behind in an agent's context.
+- A consumer's scope decides what it may see. Cross-project still needs explicit approval. A consumer outside scope receives nothing and is **told** it received nothing, rather than being handed a silently narrowed pack.
+
+**Why "anybody can access it" and "nothing bypasses it" are the same decision.** A shared context service is only safe because it is the _only_ door: one audited path, one omission record, one authority ladder, one place where scope is enforced. If any component could also read memory directly, the guarantees the pack makes about what an agent saw would be unfalsifiable. Opening the door widely and nailing the other doors shut are a single move.
+
+**Why not let the model route.** Attaching a goal to the wrong Session silently mixes unrelated work, and the mistake surfaces much later as a confused plan or a wrong scope. The floor's failure mode is a missed match, which a person sees immediately as a duplicate Session and can fix. The model's failure mode is a confident wrong merge. Preferring the recoverable failure is the whole argument.
+
+**Why not wait for native dispatch.** B2-08, B2-10, B4-03 and B4-07 are BLOCKED on native dispatch, so a live model cannot be verified today. Most of this design needs no model at all: the shared context surface, the Conductor's situational projection, the advisor port and its deterministic fake, the monotonicity reducer, the role catalogue and the agent context handoff are all deterministic and independently testable. **Only the final live wiring is blocked**, and it is isolated in one task so the rest is not held hostage to it.
+
+**Consequences, including the costs.**
+
+- An advisor that can only add caution will sometimes ask a human about a goal a confident model would have routed correctly. That friction is accepted deliberately and is the price of the failure mode chosen above.
+- Advisor output is non-deterministic, so proposals stop being reproducible from the goal text alone. Mitigation: the envelope records the prompt digest, the context pack digest, the model and effort, and every citation, so a proposal is _auditable_ even where it is not reproducible. Reproducibility is genuinely lost and is not claimed back.
+- Generalizing the context subject touches `context_packs`, which is immutable by trigger, so it is an additive migration with existing task packs preserved, not a rewrite.
+- Measuring whether the advisor is actually better than the floor needs a held-out set of real routing decisions judged by a human. Until that exists, **no quality claim may be made** — "smarter" is a design intent in this ADR, not a measured result.
+- Accepted debt stated up front: no semantic conflict detection beyond same-subject-equal-authority (inherited from ADR-014); no learning loop (that is B7-01 and stays behind its own approval and holdout evaluation); no multi-process concurrency guarantees for context reads.

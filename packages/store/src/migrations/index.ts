@@ -1029,6 +1029,141 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are immutable'); END;
   CREATE TRIGGER conductor_confirmations_no_delete BEFORE DELETE ON conductor_confirmations
   BEGIN SELECT RAISE(ABORT, 'Confirmation receipts are retained'); END;`,
+  // B5-11: a context pack's subject generalizes from a task to any consumer.
+  // Additive, with defaults that describe what every existing row already is,
+  // so packs assembled before this migration keep verifying against their own
+  // digests rather than being rewritten.
+  `ALTER TABLE context_packs ADD COLUMN consumer_kind TEXT NOT NULL DEFAULT 'task'
+    CHECK (consumer_kind IN ('task', 'conductor', 'assignment', 'verifier', 'reviewer', 'client'));
+  ALTER TABLE context_packs ADD COLUMN consumer_role TEXT NOT NULL DEFAULT 'task';
+  CREATE INDEX context_packs_consumer ON context_packs(consumer_kind, task_id, assembled_at);`,
+  // B5-13: the Conductor's situational snapshot. A generated, versioned,
+  // read-only projection, immutable by trigger, on the same discipline as a
+  // context pack (ADR-014): it records references and counts, never bodies,
+  // and every source that contributed nothing is recorded as an omission.
+  `CREATE TABLE conductor_contexts (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+    at TEXT NOT NULL,
+    assembled_by TEXT NOT NULL,
+    knowledge_pack_id TEXT,
+    knowledge_pack_digest TEXT
+      CHECK (knowledge_pack_digest IS NULL OR
+        (length(knowledge_pack_digest) = 64 AND knowledge_pack_digest NOT GLOB '*[^0-9a-f]*')),
+    knowledge_item_count INTEGER NOT NULL CHECK (knowledge_item_count >= 0),
+    knowledge_omission_count INTEGER NOT NULL CHECK (knowledge_omission_count >= 0),
+    session_count INTEGER NOT NULL CHECK (session_count >= 0),
+    spec_count INTEGER NOT NULL CHECK (spec_count >= 0),
+    omission_count INTEGER NOT NULL CHECK (omission_count >= 0),
+    digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+    CHECK ((knowledge_pack_id IS NULL) = (knowledge_pack_digest IS NULL))
+  ) STRICT;
+  CREATE INDEX conductor_contexts_project ON conductor_contexts(project_id, at, id);
+  CREATE TABLE conductor_context_sessions (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    sesh_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('draft', 'canceled')),
+    sesh_version INTEGER NOT NULL CHECK (sesh_version >= 1),
+    changed_at TEXT NOT NULL,
+    goal_count INTEGER NOT NULL CHECK (goal_count >= 0),
+    goal_id TEXT,
+    goal_revision INTEGER CHECK (goal_revision IS NULL OR goal_revision >= 1),
+    intent TEXT,
+    PRIMARY KEY (context_id, ordinal),
+    CHECK ((goal_id IS NULL) = (goal_revision IS NULL))
+  ) STRICT;
+  CREATE TABLE conductor_context_specs (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    spec_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version >= 0),
+    requirement_count INTEGER NOT NULL CHECK (requirement_count >= 0),
+    digest TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TABLE conductor_context_omissions (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    source TEXT NOT NULL CHECK (source IN
+      ('sessions', 'specs', 'knowledge', 'verification', 'blockers')),
+    reason TEXT NOT NULL CHECK (reason IN
+      ('source_empty', 'limit_reached', 'source_unsupported', 'unauthorized')),
+    detail TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TRIGGER conductor_contexts_no_update BEFORE UPDATE ON conductor_contexts
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_contexts_no_delete BEFORE DELETE ON conductor_contexts
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_sessions_no_update BEFORE UPDATE ON conductor_context_sessions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_sessions_no_delete BEFORE DELETE ON conductor_context_sessions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_specs_no_update BEFORE UPDATE ON conductor_context_specs
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_specs_no_delete BEFORE DELETE ON conductor_context_specs
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_omissions_no_update BEFORE UPDATE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_omissions_no_delete BEFORE DELETE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;`,
+  // B5-22 — task briefs: the staffing record a dispatched assignment is later
+  // created FROM. Deliberately not the `assignments` table: an assignment
+  // carries a lease, a fencing token and a process identity, which are what
+  // authorize execution. Writing a brief into that table would mean inventing
+  // a lease for work nobody is doing, and a fake lease is worse than a second
+  // table. A brief is staffing; an assignment is execution.
+  `CREATE TABLE task_briefs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    brief_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    template TEXT,
+    risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high')),
+    -- The pack is referenced, never copied: B5-18's guarantee is that a brief
+    -- holds an id and a digest and no knowledge text of its own.
+    context_id TEXT NOT NULL,
+    context_digest TEXT NOT NULL,
+    required_check_ids TEXT NOT NULL,
+    depends_on TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    assignment_id TEXT,
+    PRIMARY KEY (project_id, brief_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX task_briefs_task
+    ON task_briefs(project_id, sesh_id, plan_revision, task_id);
+  CREATE INDEX task_briefs_context
+    ON task_briefs(project_id, context_id);
+  CREATE TRIGGER task_briefs_no_content_change BEFORE UPDATE ON task_briefs
+  WHEN NEW.project_id IS NOT OLD.project_id
+    OR NEW.brief_id IS NOT OLD.brief_id
+    OR NEW.sesh_id IS NOT OLD.sesh_id
+    OR NEW.plan_revision IS NOT OLD.plan_revision
+    OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.role IS NOT OLD.role
+    OR NEW.template IS NOT OLD.template
+    OR NEW.risk IS NOT OLD.risk
+    OR NEW.context_id IS NOT OLD.context_id
+    OR NEW.context_digest IS NOT OLD.context_digest
+    OR NEW.required_check_ids IS NOT OLD.required_check_ids
+    OR NEW.depends_on IS NOT OLD.depends_on
+    OR NEW.scope IS NOT OLD.scope
+    OR NEW.digest IS NOT OLD.digest
+    OR NEW.created_at IS NOT OLD.created_at
+  BEGIN SELECT RAISE(ABORT, 'A task brief is immutable once staffed'); END;
+  CREATE TRIGGER task_briefs_claimed_once BEFORE UPDATE ON task_briefs
+  WHEN OLD.assignment_id IS NOT NULL AND NEW.assignment_id IS NOT OLD.assignment_id
+  BEGIN SELECT RAISE(ABORT, 'A brief is claimed by one assignment only'); END;
+  CREATE TRIGGER task_briefs_no_delete BEFORE DELETE ON task_briefs
+  BEGIN SELECT RAISE(ABORT, 'Staffing history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

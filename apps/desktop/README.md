@@ -74,3 +74,7 @@ The merged B4-08 candidate now powers the Conductor dock through fixed, scoped I
 ### Manual fixture contract journey
 
 After confirming a goal, use **Author fixture plan** to select the real goal and explicitly supply a relative read scope and expected result. Save the initial plan, define a manual check (text only), save it, select the stored definition and save the initial acceptance contract. Review the exact revision/digest and approve or decline. Use Load plan / Load contract for existing explicit revision readback; Workbench lists and opens scoped documents. No automatic planner, execution, check results, or live provider. The user-authored initial plan/contract is a narrowly scoped fixture path, not the final production UX.
+
+### Conductor v2 compatibility
+
+The merged candidate displays stored proposal v2 advice, questions, context and refusal evidence without invoking a model. Original goal and explicit digest-bound confirmation remain authoritative. No staffing/claim or execution actions are exposed.

@@ -26,6 +26,23 @@ export type SessionView = {
   changedAt: string;
 };
 export type ProposalView = {
+  schemaVersion: 2;
+  contextId: string | null;
+  contextDigest: string | null;
+  restatedIntent: string | null;
+  questions: string[];
+  needsHuman: boolean;
+  advice: {
+    model: string;
+    effort: string;
+    promptDigest: string;
+    citations: string[];
+  } | null;
+  refusals: {
+    ordinal: number;
+    axis: "routing" | "scope" | "maxTasks" | "needsHuman";
+    detail: string;
+  }[];
   proposalId: string;
   digest: string;
   projectId: string;
@@ -220,7 +237,7 @@ function sessionView(
     changedAt: row.changedAt,
   };
 }
-function proposalView(
+export function proposalView(
   value: unknown,
   projectId: string,
 ): ProposalView | undefined {
@@ -228,6 +245,7 @@ function proposalView(
   const goal = object(row?.goal);
   if (
     !row ||
+    row.schemaVersion !== 2 ||
     row.projectId !== projectId ||
     !id(row.proposalId) ||
     !digestValue(row.digest) ||
@@ -249,6 +267,14 @@ function proposalView(
     !timestamp(row.expiresAt) ||
     !boundedStrings(row.assumptions) ||
     !boundedStrings(row.risks) ||
+    !boundedStrings(row.questions) ||
+    typeof row.needsHuman !== "boolean" ||
+    (row.restatedIntent !== null && !text(row.restatedIntent)) ||
+    (row.contextId !== null && !id(row.contextId)) ||
+    (row.contextDigest !== null && !digestValue(row.contextDigest)) ||
+    (row.contextId === null) !== (row.contextDigest === null) ||
+    !Array.isArray(row.refusals) ||
+    row.refusals.length > 250 ||
     !Array.isArray(row.candidates) ||
     row.candidates.length > 250
   )
@@ -265,6 +291,50 @@ function proposalView(
     (!row.targetSeshId || row.targetSeshVersion === null)
   )
     return;
+  let advice: ProposalView["advice"] = null;
+  if (row.advice !== null) {
+    const a = object(row.advice);
+    if (
+      !a ||
+      !row.contextId ||
+      !row.contextDigest ||
+      !text(a.model, 256) ||
+      !text(a.effort, 256) ||
+      !digestValue(a.promptDigest) ||
+      !boundedStrings(a.citations)
+    )
+      return;
+    advice = {
+      model: a.model,
+      effort: a.effort,
+      promptDigest: a.promptDigest,
+      citations: a.citations,
+    };
+  } else if (
+    row.restatedIntent !== null ||
+    row.questions.length ||
+    row.refusals.length
+  ) {
+    // The deterministic floor does not invent advisor suggestions.
+    return;
+  }
+  const refusals: ProposalView["refusals"] = [];
+  for (const raw of row.refusals) {
+    const r = object(raw);
+    if (
+      !r ||
+      typeof r.ordinal !== "number" ||
+      !Number.isSafeInteger(r.ordinal) ||
+      r.ordinal < 0 ||
+      (r.axis !== "routing" &&
+        r.axis !== "scope" &&
+        r.axis !== "maxTasks" &&
+        r.axis !== "needsHuman") ||
+      !text(r.detail)
+    )
+      return;
+    refusals.push({ ordinal: r.ordinal, axis: r.axis, detail: r.detail });
+  }
   const candidates: ProposalView["candidates"] = [];
   for (const value of row.candidates) {
     const candidate = object(value);
@@ -287,6 +357,14 @@ function proposalView(
     });
   }
   return {
+    schemaVersion: 2,
+    contextId: row.contextId,
+    contextDigest: row.contextDigest,
+    restatedIntent: row.restatedIntent,
+    questions: row.questions,
+    needsHuman: row.needsHuman,
+    advice,
+    refusals,
     proposalId: row.proposalId,
     digest: row.digest,
     projectId,

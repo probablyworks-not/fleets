@@ -27,7 +27,17 @@ function decode(row: Record<string, SQLOutputValue>): PlanRevision {
   };
 }
 
-export function sqlitePlans(db: DatabaseSync): PlanRepository {
+export function sqlitePlans(
+  db: DatabaseSync,
+  /**
+   * Set when the caller already holds a write transaction, as B5-22's staffing
+   * does: `immediateTransaction` is not reentrant, so a composed service joins
+   * the transaction it is called inside instead of opening a second one. The
+   * same flag `sqliteCommandJournal` takes, for the same reason; the default
+   * leaves behaviour exactly as it was.
+   */
+  inTransaction = false,
+): PlanRepository {
   const seshes = sqliteSeshes(db);
   const latest = db.prepare(
     "SELECT * FROM plan_revisions WHERE sesh_id = ? ORDER BY revision DESC LIMIT 1",
@@ -39,7 +49,9 @@ export function sqlitePlans(db: DatabaseSync): PlanRepository {
     "INSERT INTO plan_revisions (sesh_id, revision, created_at, contract, digest) VALUES (?, ?, ?, ?, ?)",
   );
   return {
-    transaction: seshes.transaction,
+    transaction: inTransaction
+      ? <T>(work: () => T): T => work()
+      : seshes.transaction,
     getSesh: seshes.getSesh,
     latestGoal: seshes.latestRevision,
     latest: (seshId) => {
