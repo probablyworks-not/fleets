@@ -60,3 +60,7 @@ Main remains Claude-owned and frontend Codex-owned, in one repository. Integrate
 User-approved UI-2 timing exception (2026-12-29): frontend presentation now starts with existing project/Session data; unsupported Conductor, plan, checks, artifact and approval actions remain unavailable. Integrate approved committed backend contracts next, then perform combined UI-0/1/2 manual and independent QA. This does not advance UI-3 or any B gate.
 
 2026-12-30 user-directed frontend testing exception: UI-3/4 local frontend test controls may be implemented now with self-review while backend native composition proceeds. Prior frontend start gates are deferred for this slice; no UI/backend acceptance or live execution inferred. Main dirty code is excluded; only committed pinned backend exports may be exercised. See ADR-011 addendum and tests/UI-3-4.md. Later frontend phases remain gated.
+
+## Core agent workspace priority — 2026-12-30
+
+Latest user scope: projects, collaborating named Claude/Codex agents, Conductor orchestration and full shared memory. Browser/client previews and browser QA can wait; protected code verification and required host/IPC contracts remain. Build the one-agent/context path first, then actual dependent worker collaboration and Codex, then complete memory atlas/UI/repeat-use acceptance within the same milestone. See CORE-AGENT-WORKSPACE-SCOPE.md; no acceptance status advanced.

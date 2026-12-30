@@ -655,3 +655,7 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 - Combined committed backend e4f7029 and desktop a1c3dc5 in an independent local clone; six shared-document conflicts retain both histories. Original repository Git metadata denied branch creation; originals untouched.
 - Unified desktop startup now defaults to the same checkout's committed native backend export. Additive regression failed before and passes after; explicit pins and disposable modes remain.
 - Added current backend/frontend gap comparison and S0–S7 crosswalk in Docs/engineering/INTEGRATION-STATUS.md. Combined root 495 integration +1 unit pass/2 optional skips; desktop 61 and scale pass, strict typechecks/build/lint pass. Generated desktop lock format warning persists. No provider run or gate promotion.
+
+## 2026-12-30 — Scoped core agent workspace milestone
+
+Added CORE-AGENT-WORKSPACE-SCOPE.md: projects, named Claude/Codex agents, Conductor orchestration, actual collaboration, protected code checks and full shared memory/Memory V2, with three incremental acceptance slices. Browser/visual QA client, broad configuration/analytics and adaptive work deferred. Planning only; no implementation or live run implied.
