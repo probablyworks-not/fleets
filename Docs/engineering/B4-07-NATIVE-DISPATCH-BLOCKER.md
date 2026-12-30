@@ -95,7 +95,6 @@ A named root cause for each provider, with a captured reproduction; either a fix
 
 [tests/B2-10.md](../../tests/B2-10.md) (the Codex attempt and the B4 retry table), [tests/B4-03.md](../../tests/B4-03.md), [tests/B4-07.md](../../tests/B4-07.md), [packages/runtime/src/scheduler/t3-workflow.ts](../../packages/runtime/src/scheduler/t3-workflow.ts) (253 lines, the pinned adapter), [apps/cli/src/native-capabilities.ts](../../apps/cli/src/native-capabilities.ts) (72 lines, read-only discovery), [spike/t3-workflow/b4-adapter-probe.ts](../../spike/t3-workflow/b4-adapter-probe.ts) (manual probe, never run unattended), BUG-023 in [BUGS.md](../../BUGS.md), and AGENTS.md rules 5, 6 and 7.
 
-
 ## H1 comparison — 2026-12-29
 
 **Investigation result: launch-environment restriction confirmed at the direct Codex boundary. No Flock code defect reproduced.** Owner: Codex investigator, main at `e93e4a41c3ccbba362165fccd661dc2aa0d6497d`; user confirmed sole write scope and authorized exactly one read-only live Codex task. No separate provider authorization was inferred.
@@ -145,3 +144,15 @@ Command: `python3 /tmp/flock-t3-codex-complete.s3cuc2fq/run.py`. Live CLI: `t3 t
 Preserved failed runner and receipt (SHA-256 aaba5ef03324f9e4f9f468c6487569f658e131862a7aff58cf9d205decce818d); corrected copy `/tmp/flock-t3-codex-complete-fixed.sevv406c/run.py` accepts -c and -lc only with exact frozen quoted rg literal; rejects added commands, redirects, other targets/wrappers/executables, unquoted expression. Offline regression executed the exact extracted old and corrected source blocks against captured command: original false, corrected true; eight corrected cases passed. No live recheck or retry, no permission weakening, no Flock code change. Further Codex attempt needs explicit retry authorization after escalation.
 
 **Boundary:** Direct Codex and T3 Claude completion proven; T3 Codex native starts and approval pauses proven, but not completed read through T3 in these diagnostics. No product-native dispatcher or independent feature QA demonstrated; all five gates retain BLOCKED. The upstream T3 probes don't substitute for Flock intent→dispatch→completion. No gate advanced.
+
+## Live runs from an agent session — 2026-12-30 (supersedes H1's environmental premise)
+
+**The `EPERM` restriction this document is built on is not present in every agent session.** On 2026-12-30 a Claude session, with the user's explicit authorization to run real agents, bound a loopback socket from inside the session (`BOUND 57332`) where the H1 probe had returned `EPERM`, then ran five live tasks that all succeeded: direct `codex exec`, direct `claude -p`, `t3 thread start --provider claudeAgent`, `t3 thread start --provider codex`, and a write-enabled `codex exec` that authored a correct fix to a genuinely failing baseline.
+
+**Three recorded failure modes did not reproduce**: the Codex app-server `Operation not permitted`, the Claude 100-second timeout, and the T3 Codex approval pause that cancelled the run. The approval pause did not occur because the models used a read tool rather than a shell command — **no approval policy was amended**, and none should be.
+
+The earlier entries are **left unedited and were accurate for the environment they describe**; this one supersedes their environmental premise for the current state, per the rule that status history is appended and never erased.
+
+**What has not changed, and is now the whole of the gap:** Flock still cannot dispatch. `run.start` in `apps/cli/src/verification.ts` refuses unconditionally with "Native scheduler/provider dispatch is unavailable in this CLI candidate". Every one of those five runs drove the upstream CLI **directly, not through Flock's adapter**. So the blocker was never purely environmental — it is also missing code, and that code is still missing. B2-08's failure classification, B4-03's independent QA and B4-07's acceptance are all still open, and **no gate was advanced**.
+
+Full record, including what the runs do not establish: [LIVE-PROVIDER-RUNS-2026-12-30.md](LIVE-PROVIDER-RUNS-2026-12-30.md).

@@ -2,6 +2,133 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (B5 coordination: the five unblocked rows)
+
+### Added
+
+- **B5-01 minimal role selection** (IMPLEMENTED_UNVERIFIED, not reviewed). Two of
+  this row's three halves already existed and said so in their own headers: B5-17
+  declared the template catalogue and B5-21 built the task graph. What was missing
+  was its first acceptance word — **how few roles the work actually needs**.
+  `minimalRoleSelection` and `rolesForRisk` add that, with a new declared
+  `minimumRoles` per template. **Escalation is declared, not inferred**: low is the
+  template's own floor, medium adds its independent assessors, high is everything
+  it declares. Two assertions are **properties over the whole catalogue** rather
+  than examples — escalation is monotone (low ⊆ medium ⊆ high, for all five
+  templates), and **every tier that staffs a writer also staffs an independent
+  assessor**, which is the reason the minimum is written by hand instead of
+  computed as "the writers". The result goes back through `validateRoleSelection`,
+  so BUG-044's per-entry freeze and the read-only-role rule still hold. Scope for a
+  role a tier does not staff is **refused, not dropped**: quietly ignoring it would
+  hide what the caller asked for. 9 tests. Evidence [B5-01](tests/B5-01.md).
+
+- **B5-02 direct bounded ask and handoff** (IMPLEMENTED_UNVERIFIED, not reviewed).
+  One question from a brief to a role, with a deadline, a context pack by
+  reference, and exactly one reply. **Asking is not dispatching** — a test asserts
+  no row appears in `runs`, `external_actions` or `assignments`. Message kinds are
+  **declared, not free text**: each names the single role accountable for it, so a
+  question to the wrong role is refused rather than sitting in an inbox nobody
+  owns; the PM, designer and QA channels the row named all exist. Four bounds,
+  each in code **and** in the schema: depth capped at 3; **one question of one kind
+  per role per chain**, because `PM asks QA asks PM asks QA` is the actual shape of
+  an agent loop and a unique index refuses its second step; one reply, by trigger
+  and WHERE clause; and an expired handoff that cannot be answered. The bound is
+  per chain, not a permanent ban. 17 tests, every assertion reading persisted rows
+  with a movable clock so a deadline genuinely passes. Migration 31.
+  Evidence [B5-02](tests/B5-02.md).
+
+- **B5-03 serial integration order over parallel work** (IMPLEMENTED_UNVERIFIED,
+  not reviewed). B5-22/B5-23 gave parallel work its start; this is what happens
+  when two workers who legitimately ran in parallel both finish. **It does not
+  perform a merge** — no git, no worktree, no branch. It owns the order and the
+  gate, and the git work stays behind the B2-04 worktree boundary rather than being
+  reimplemented worse. Seriality is a **unique partial index**, so a second
+  mid-merge row for a Session is unwritable, and a test reaches past the service to
+  prove it. Order is dependency-then-task-id and **beginning out of order is
+  refused**, so a recorded ordinal describes what happened rather than what someone
+  attempted. The clause that matters: **completing requires a receipt whose
+  candidate digest is the tree the merge produced** — a receipt from the worker's
+  own tree is evidence about a different tree, refused by digest comparison and not
+  trusted by provenance. The head moves only on a successful completion, which
+  correctly makes every still-queued candidate stale, because each was proven on a
+  tree that no longer exists. A merge producing the head it started from is
+  refused: an unchanged tree proves nothing. 14 tests. Migration 32.
+  Evidence [B5-03](tests/B5-03.md).
+
+- **B5-04 dynamic goal revisions and dependency invalidation**
+  (IMPLEMENTED_UNVERIFIED, not reviewed). `reviseGoal` has existed since B1 and is
+  used unchanged; this records the **consequence**. **Staleness is transitive** —
+  a review of a stale implementation is a stale review — and deliberately scoped to
+  the revised goal, because widening it to the whole plan would make every revision
+  look catastrophic and teach everyone to ignore the report. Work in flight is
+  **named, never cancelled here**: stopping live work is an external effect and a
+  person's call. **Old approval no bypass**: `authorizes` is the single place that
+  question is answered, and `requireCurrentApproval` **throws rather than returning
+  a boolean**, because a boolean is easy to forget to check and what is being
+  checked is whether a person agreed to this work. Affected and unapproved are
+  reported as different facts. One answer per revision step: a replay repeats, a
+  contradiction is refused, because the first finding is what the plan was
+  replanned against. 14 tests. Migration 33. Evidence [B5-04](tests/B5-04.md).
+
+- **B5-09 provider usage dedup, corrections and attempt/time metrics**
+  (IMPLEMENTED_UNVERIFIED, not reviewed). The dedup key is a digest over **what the
+  provider said**, excluding when Pods looked — including the observation time
+  would make every poll a new event, which is the bug it exists to prevent; a test
+  polls one unchanged turn six times and asserts the token figure is not inflated
+  sixfold. A changed report **supersedes rather than overwrites**, so the record
+  keeps what was believed and when it changed while metrics read only the current
+  report. **Unknown stays unknown**: every count is nullable, there is no default
+  of zero anywhere, "unknown" is never written as if it were a model name, and
+  every total carries `{ total, reported, unknown }` so no figure can be read as
+  covering more than it does — when nothing was reported the total is `null`, not
+  `0`, because a zero there is indistinguishable from a real zero and gets summed
+  as a measurement. Provider time and Pods' own observation span are reported as
+  **separate quantities**, and an end-before-start duration counts as unknown
+  rather than being subtracted from a real total. The observer is read-only **by
+  type**: `UsageReader` has no write path, and both sides compute metrics through
+  one pure function so they cannot drift. Counts come from the routing service's
+  existing `observeUsage` rather than a second reading of the same fields. 13
+  tests. Migration 34. Evidence [B5-09](tests/B5-09.md).
+
+- **A command surface for all five rows, and an end-to-end exercise of them**
+  (IMPLEMENTED_UNVERIFIED, not reviewed). The five rows above were delivered as
+  tested mechanisms with **no production caller** — reachable from a unit test and
+  from nothing else, which makes a guarantee available rather than enforced.
+  `apps/cli/src/coordination.ts` adds 24 commands (`conductor.select`,
+  `handoff.*`, `merge.*`, `revision.*`, `usage.*`), and
+  `tests/coordination-e2e.test.ts` drives one Session through **fresh OS
+  processes** against one persisted store via the real CLI, importing nothing from
+  the runtime — if a command is not wired, the test cannot reach the behaviour.
+  It closes by reading the store directly, because absence is the claim: `runs`
+  and `external_actions` are **empty** while the four new tables hold exactly what
+  was recorded. **No provider is contacted and no agent does any work**: every
+  tree digest is synthetic. This is end-to-end over Pods' own control plane, not
+  evidence that Flock orchestrates real work — which is what B4-07 exists for.
+  Evidence [B5-E2E](tests/B5-E2E.md).
+
+- Suite: **400 declared / 398 pass → 469 declared, 467 pass, 0 fail, 2 pre-existing
+  Funes skips**. `pnpm lint` 0 warnings 0 errors over 156 files; `pnpm typecheck`
+  exit 0; schema version 30 → 34.
+
+### Fixed
+
+- Two defects in this session's own new code, caught before any commit and recorded
+  rather than quietly repaired. **No BUG id was assigned, because neither ever
+  reached a candidate.** (1) `answer` recorded a handoff's expiry _inside the
+  transaction it then aborted by throwing_, so the expiry was rolled back with the
+  refusal — found by a test asserting persisted state instead of the return value,
+  and the same trap was then avoided deliberately in B5-03's `complete`. (2) The
+  merge queue's partial unique index surfaced as a raw SQLite error where the
+  `MergeStore` interface promises `false`; fixed in the service (explicit serial
+  check, so a caller gets a reason) and the adapter (constraint translated, not
+  leaked).
+
+- **`ProviderError` was not a known error in the CLI's top level**, so a malformed
+  usage report would have surfaced as an opaque `internal_error` with exit 1 —
+  hiding a caller's own bad input behind what reads as a crash. Found while wiring
+  the command surface; it now returns `invalid_input` with exit 2, asserted end to
+  end.
+
 ## [Unreleased] — 2026-12-29 (memory foundation)
 
 ### Added
