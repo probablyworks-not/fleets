@@ -611,3 +611,217 @@ test("UI-2 real scoped proposal, cancel, creation and replay through the fixture
   assert.ok(untouched.ok);
   assert.equal(untouched.result.length, 0);
 });
+
+test("UI-2 explicit staffing persists role briefs and scoped context references without dispatch", async (t) => {
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "pods-ui-fixture-")));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const repos = join(state, "repositories");
+  mkdirSync(repos);
+  const captions = join(repos, "Captions"),
+    upstarts = join(repos, "Upstarts");
+  git(captions);
+  git(upstarts);
+  run(state, "init");
+  const host = createProjectsFixture(state, node, cli, cwd);
+  async function register(path: string) {
+    const s = await host.choose(async () => path);
+    assert.ok(s.ok && s.result);
+    const p = await host.register(s.result.token);
+    assert.ok(p.ok);
+    return p.result.id;
+  }
+  const project = await register(captions),
+    other = await register(upstarts);
+  const proposal = await host.propose(
+    project,
+    "Implement orchard telemetry",
+    randomUUID(),
+  );
+  assert.ok(proposal.ok);
+  const confirmed = await host.decideProposal(
+    project,
+    proposal.result.proposalId,
+    proposal.result.digest,
+    "confirm",
+    randomUUID(),
+  );
+  assert.ok(confirmed.ok && confirmed.result.session && confirmed.result.goal);
+  const session = confirmed.result.session.id,
+    goal = confirmed.result.goal;
+  const selection = [
+    { role: "backend", path: "src/telemetry", access: "write" },
+    { role: "qa", path: "tests", access: "read" },
+  ];
+  for (const bad of [
+    [],
+    [{ role: "qa", path: "src", access: "write" }],
+    [{ role: "random", path: "src", access: "read" }],
+    [{ role: "backend", path: "../secrets", access: "read" }],
+    [selection[0], selection[0]],
+  ]) {
+    assert.equal(
+      (await host.staffPlan(project, session, goal.goalId, goal.revision, bad))
+        .ok,
+      false,
+    );
+  }
+  assert.equal(
+    (
+      await host.staffPlan(
+        project,
+        session,
+        goal.goalId,
+        goal.revision + 1,
+        selection,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await host.staffPlan(
+        other,
+        session,
+        goal.goalId,
+        goal.revision,
+        selection,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal((await host.readPlan(project, session, 1)).ok, false);
+  const memoryScope = { kind: "sesh", projectId: project, seshId: session };
+  const secret = "SYNTHETIC_MEMORY_BODY_NOT_FOR_RENDERER";
+  const memory = run(state, "memory.propose", {
+    scope: memoryScope,
+    kind: "rule",
+    proposal: {
+      content: {
+        title: "Telemetry checks",
+        summary: "Check telemetry before approval",
+        body: secret,
+      },
+      subject: "telemetry",
+      author: "test",
+      confidence: "verified",
+    },
+  });
+  run(state, "memory.decide", {
+    scope: memoryScope,
+    memoryId: memory.entry.memoryId,
+    revision: 1,
+    decision: "approved",
+    digest: memory.revision.digest,
+  });
+  const staffed = await host.staffPlan(
+    project,
+    session,
+    goal.goalId,
+    goal.revision,
+    selection,
+  );
+  assert.ok(staffed.ok, JSON.stringify(staffed));
+  assert.equal(staffed.result.plan.tasks.length, 2);
+  assert.equal(staffed.result.briefs.length, 2);
+  assert.equal(
+    staffed.result.briefs.every((b) => b.assignmentId === null),
+    true,
+  );
+  assert.deepEqual(
+    staffed.result.briefs.find((b) => b.role === "backend")?.requiredCheckIds,
+    ["typecheck", "lint", "unit"],
+  );
+  const fresh = createProjectsFixture(state, node, cli, cwd);
+  assert.deepEqual(await fresh.readPlan(project, session, 1), {
+    ok: true,
+    result: staffed.result.plan,
+  });
+  const briefs = await fresh.listBriefs(project, session, 1);
+  assert.ok(briefs.ok);
+  assert.deepEqual(briefs.result, staffed.result.briefs);
+  for (const b of briefs.result) {
+    const context = await fresh.inspectBriefContext(
+      project,
+      session,
+      1,
+      b.briefId,
+    );
+    assert.ok(context.ok, JSON.stringify(context));
+    assert.equal(context.result.packId, b.contextId);
+    assert.equal(context.result.digest, b.contextDigest);
+    assert.ok(
+      context.result.items.some((i) => i.memoryId === memory.entry.memoryId),
+    );
+    assert.ok(!JSON.stringify(context.result).includes(secret));
+    assert.ok(
+      context.result.items.every(
+        (i) => !Object.hasOwn(i, "body") && !Object.hasOwn(i, "summary"),
+      ),
+    );
+
+    assert.equal(
+      (await fresh.inspectBriefContext(other, session, 1, b.briefId)).ok,
+      false,
+    );
+    assert.equal(
+      (await fresh.inspectBriefContext(project, randomUUID(), 1, b.briefId)).ok,
+      false,
+    );
+    assert.equal(
+      (await fresh.inspectBriefContext(project, session, 1, randomUUID())).ok,
+      false,
+    );
+  }
+  assert.equal(
+    (
+      await fresh.staffPlan(
+        project,
+        session,
+        goal.goalId,
+        goal.revision,
+        selection,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal((await fresh.readPlan(project, session, 2)).ok, false);
+  assert.deepEqual(await fresh.listBriefs(project, session, 1), briefs);
+  // Approve a human-authored acceptance criterion for a staffed QA task.
+  // This proves approval persistence, not execution or role-check success.
+  const qa = briefs.result.find((b) => b.role === "qa");
+  assert.ok(qa);
+  const definition = await fresh.writeDefinition(
+    project,
+    session,
+    randomUUID(),
+    "Read telemetry fixture evidence; no check run.",
+  );
+  assert.ok(definition.ok);
+  const contract = await fresh.draftAcceptance(
+    project,
+    session,
+    1,
+    qa.taskId,
+    "Review exact fixture evidence",
+    definition.result.artifactId,
+    definition.result.revision,
+    definition.result.digest,
+  );
+  assert.ok(contract.ok, JSON.stringify(contract));
+  const approved = await fresh.decideAcceptance(
+    project,
+    session,
+    1,
+    qa.taskId,
+    contract.result.revision,
+    contract.result.digest,
+    "approved",
+  );
+  assert.ok(approved.ok, JSON.stringify(approved));
+  assert.equal(approved.result.state, "Approved");
+  assert.deepEqual(
+    await host.readContract(project, session, 1, qa.taskId, 1),
+    approved,
+  );
+  assert.deepEqual(await host.listBriefs(project, session, 1), briefs);
+});

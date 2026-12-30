@@ -2,6 +2,12 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (deterministic staffing desktop integration)
+
+### Added
+
+- UI-2: explicit role selection and bounded relative scope, initial plan generation through the merged Conductor staffing command, persisted task briefs with role, dependencies, required check IDs and digest-bound scoped context reference inspection. No claim/dispatch, automatic advisor, memory bodies, or inferred check results. Existing manual plan and approval retained. Expanded native journey: 117/117 passed on exact candidate; combined independent and manual acceptance pending. See tests/UI-2.md.
+
 ## [Unreleased] — 2026-12-30 (Conductor v2 desktop compatibility)
 
 ### Changed

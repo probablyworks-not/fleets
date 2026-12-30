@@ -309,3 +309,14 @@ button.session-row:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.staffing-roles {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  min-width: 0;
+}
+.staffing-roles .check-label {
+  display: flex;
+  align-items: center;
+}

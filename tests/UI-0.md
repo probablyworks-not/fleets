@@ -207,3 +207,8 @@ User Mac combined run: catalogue 31/31, event baseline 14/14, diff baseline 16/1
 ### Repaired combined candidate evidence (2026-12-29)
 
 Latest user Mac run and independent evidence recheck: 31/31 catalogue, 14/14 event and 16/16 diff checks, all screenshot hashes match build `98e080b109918b76702d2c7e2de7465852e3a8e6a0aba7be226e8e504f88fb67` (53 files). Combined UI-1 24/24 makes 85/85. See [UI-1 receipt](UI-1.md). Manual/visual accessibility and D-1–D-10/library decisions remain open; no phase acceptance claimed.
+
+
+### Combined UI-0/1/2 native checkpoint — 2026-12-30
+
+Catalogue 31/31, event baseline 14/14, diff baseline 16/16; all report and PNG hashes match the 55-file desktop fingerprint. No library decision, independent visual/accessibility QA or phase acceptance inferred. Total combined suite 117/117 passed on `28c03e92f229d12b65e3aaca4b930cd9dee8be09bd51cc36aadd5a0a19fa099f` (55 files). See [UI-2 receipt](UI-2.md) for evidence directories and limitations. Phase gate unchanged.

@@ -9,9 +9,12 @@ import type {
   ContractView,
   DocumentView,
   PlanView,
+  StaffingSelection,
+  BriefView,
+  ContextInspection,
 } from "../../host/contract-fixture.mts";
 import { Button, IconButton } from "./primitives";
-import { InputField, TextareaField } from "./forms";
+import { CheckField, InputField, TextareaField } from "./forms";
 
 export type ContractConnection = {
   projectId: string;
@@ -24,6 +27,8 @@ export function useContractWorkspace(
   connection: ContractConnection | undefined,
 ) {
   const [plan, setPlan] = useState<PlanView>();
+  const [briefs, setBriefs] = useState<BriefView[]>();
+  const [inspection, setInspection] = useState<ContextInspection>();
   const [contract, setContract] = useState<ContractView>();
   const [taskId, setTaskId] = useState("");
   const [documents, setDocuments] = useState<ArtifactView[]>();
@@ -54,11 +59,42 @@ export function useContractWorkspace(
   }
   const applyPlan = (p: PlanView) => {
     setPlan(p);
+    setBriefs(undefined);
+    setInspection(undefined);
     setTaskId(p.tasks[0]?.id ?? "");
     setContract(undefined);
   };
   return {
     plan,
+    briefs,
+    inspection,
+    staffPlan: (g: GoalView, selection: StaffingSelection[]) =>
+      void perform(
+        (api, p, s) => api.staffPlan(p, s, g.goalId, g.revision, selection),
+        (v) => {
+          applyPlan(v.plan);
+          setBriefs(v.briefs);
+        },
+      ),
+    loadBriefs: () => {
+      if (plan && !guard.current) {
+        setBriefs(undefined);
+        setInspection(undefined);
+        void perform(
+          (api, p, s) => api.listBriefs(p, s, plan.revision),
+          setBriefs,
+        );
+      }
+    },
+    inspectBrief: (id: string) => {
+      if (plan && !guard.current) {
+        setInspection(undefined);
+        void perform(
+          (api, p, s) => api.inspectBriefContext(p, s, plan.revision, id),
+          setInspection,
+        );
+      }
+    },
     contract,
     taskId,
     documents,
@@ -74,6 +110,8 @@ export function useContractWorkspace(
     loadPlan: (r: number) => {
       if (!guard.current) {
         setPlan(undefined);
+        setBriefs(undefined);
+        setInspection(undefined);
         setContract(undefined);
         void perform((api, p, s) => api.readPlan(p, s, r), applyPlan);
       }
@@ -200,8 +238,9 @@ export function PlanControls({
       </div>
       <div className="goal-card-body contract-fields">
         <p className="muted">
-          Automatic plan generation is unavailable. Inspect an existing
-          revision, or author an initial read-only fixture task.
+          Inspect an existing revision, select roles to generate a deterministic
+          plan, or author an initial read-only fixture task. Model-driven
+          planning is unavailable.
         </p>
         <InputField
           label="Plan revision"
@@ -286,9 +325,229 @@ export function PlanControls({
             )}
           </>
         )}
+        <StaffingControls flow={flow} goals={goals} canWrite={canWrite} />
         <Notice flow={flow} />
       </div>
     </section>
+  );
+}
+const roleLabels: Record<StaffingSelection["role"], string> = {
+  pm: "Product manager",
+  "tech-lead": "Tech lead",
+  backend: "Backend engineer",
+  design: "Designer",
+  qa: "QA verifier",
+  reviewer: "Reviewer",
+  docs: "Documentation",
+};
+function StaffingControls({
+  flow,
+  goals,
+  canWrite,
+}: {
+  flow: Flow;
+  goals?: readonly GoalView[];
+  canWrite: boolean;
+}) {
+  const [open, setOpen] = useState(false),
+    [goalId, setGoalId] = useState(""),
+    [roles, setRoles] = useState<StaffingSelection[]>([]);
+  const selected = goals?.find((g) => g.goalId === goalId);
+  const update = (
+    role: StaffingSelection["role"],
+    delta: Partial<StaffingSelection>,
+  ) =>
+    setRoles((previous) =>
+      previous.map((r) => (r.role === role ? { ...r, ...delta } : r)),
+    );
+  return (
+    <>
+      {!flow.plan && canWrite && !!goals?.length && (
+        <>
+          <Button disabled={flow.pending} onClick={() => setOpen(!open)}>
+            {open ? "Close staffing" : "Staff fixture plan"}
+          </Button>
+          {open && (
+            <>
+              <p className="muted">
+                Select roles and optional relative scope explicitly. This saves
+                a plan and task briefs; no files are edited and no agent is
+                dispatched.
+              </p>
+              <label>
+                Staffing goal{" "}
+                <select
+                  className="contract-input"
+                  value={goalId}
+                  disabled={flow.pending}
+                  onChange={(e) => setGoalId(e.target.value)}
+                >
+                  <option value="">Choose a goal</option>
+                  {goals.map((g) => (
+                    <option key={g.goalId} value={g.goalId}>
+                      {g.intent} (r{g.revision})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <fieldset className="contract-fields staffing-roles">
+                <legend>Roles</legend>
+                {(Object.keys(roleLabels) as StaffingSelection["role"][]).map(
+                  (role) => {
+                    const entry = roles.find((r) => r.role === role);
+                    return (
+                      <div key={role} className="contract-fields">
+                        <CheckField
+                          label={roleLabels[role]}
+                          checked={!!entry}
+                          disabled={flow.pending}
+                          onChange={(checked) =>
+                            setRoles((previous) =>
+                              checked
+                                ? [
+                                    ...previous,
+                                    { role, path: "", access: "read" },
+                                  ]
+                                : previous.filter((r) => r.role !== role),
+                            )
+                          }
+                        />
+                        {entry && (
+                          <>
+                            <InputField
+                              label={
+                                roleLabels[role] +
+                                " scope (relative path, optional)"
+                              }
+                              value={entry.path}
+                              maxLength={256}
+                              disabled={flow.pending}
+                              onChange={(e) =>
+                                update(role, { path: e.target.value })
+                              }
+                            />
+                            <label>
+                              {roleLabels[role]} access{" "}
+                              <select
+                                className="contract-input"
+                                value={entry.access}
+                                disabled={flow.pending}
+                                onChange={(e) =>
+                                  update(role, {
+                                    access:
+                                      e.target.value === "write"
+                                        ? "write"
+                                        : "read",
+                                  })
+                                }
+                              >
+                                <option value="read">Read</option>
+                                {!["pm", "qa", "reviewer"].includes(role) && (
+                                  <option value="write">Write</option>
+                                )}
+                              </select>
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    );
+                  },
+                )}
+              </fieldset>
+              <Button
+                disabled={
+                  flow.pending ||
+                  !selected ||
+                  !roles.length ||
+                  roles.some((r) => r.access === "write" && !r.path.trim())
+                }
+                onClick={() => {
+                  if (selected) flow.staffPlan(selected, roles);
+                }}
+              >
+                Save staffed fixture plan
+              </Button>
+            </>
+          )}
+        </>
+      )}
+      {flow.plan && (
+        <>
+          <h3>Task briefs</h3>
+          <Button disabled={flow.pending} onClick={flow.loadBriefs}>
+            Load task briefs
+          </Button>
+          {flow.briefs?.length === 0 && (
+            <p className="muted">No stored task briefs for this revision.</p>
+          )}
+          {flow.briefs?.map((b) => (
+            <div key={b.briefId} className="contract-fields">
+              <strong>
+                {roleLabels[b.role as StaffingSelection["role"]] ?? b.role} ·{" "}
+                {b.taskId}
+              </strong>
+              <p className="muted">
+                Brief <code>{b.briefId}</code> ·{" "}
+                {b.assignmentId
+                  ? "Claim recorded (not execution evidence)"
+                  : "Unclaimed"}
+              </p>
+              <p>
+                Required check IDs:{" "}
+                {b.requiredCheckIds.join(", ") || "None recorded"}
+              </p>
+              <p>
+                Dependencies: {b.dependsOn.join(", ") || "None"} · Scope:{" "}
+                {b.scope.map((s) => s.access + " " + s.path).join(", ") ||
+                  "None declared"}
+              </p>
+              <p className="muted">
+                Brief digest <code>{b.digest}</code>
+              </p>
+              <p className="muted">
+                Context reference <code>{b.contextId}</code> ·{" "}
+                <code>{b.contextDigest}</code>
+              </p>
+              <Button
+                disabled={flow.pending}
+                onClick={() => flow.inspectBrief(b.briefId)}
+              >
+                Inspect context for {b.taskId}
+              </Button>
+              {flow.inspection?.briefId === b.briefId && (
+                <div
+                  className="contract-fields"
+                  aria-label={"Context for " + b.taskId}
+                >
+                  <p>
+                    Stored context: {flow.inspection.items.length} references,{" "}
+                    {flow.inspection.omissions.length} omissions ·{" "}
+                    {flow.inspection.usedBytes}/{flow.inspection.budgetBytes}{" "}
+                    bytes
+                  </p>
+                  {flow.inspection.items.map((i) => (
+                    <p key={i.memoryId + ":" + i.revision}>
+                      {i.kind} · <code>{i.memoryId}</code> r{i.revision} ·{" "}
+                      {i.reason} · <code>{i.bodyDigest}</code>
+                    </p>
+                  ))}
+                  {flow.inspection.omissions.map((o, index) => (
+                    <p key={index}>
+                      Omitted: {o.reason} {o.memoryId ?? ""}{" "}
+                      {o.revision === null ? "" : "r" + o.revision}
+                    </p>
+                  ))}
+                  <p className="muted">
+                    Reference metadata only. No memory body or verification
+                    result is shown.
+                  </p>
+                </div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+    </>
   );
 }
 export function AcceptanceControls({

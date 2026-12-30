@@ -171,6 +171,7 @@ if (projectsSmoke) {
       "projects-reopen.png",
       "ui2-conductor.png",
       "ui2-session.png",
+      "ui2-staffing.png",
     ]) {
       if (existsSync(join(fixture, name)))
         copyFileSync(join(fixture, name), join(evidence, name));

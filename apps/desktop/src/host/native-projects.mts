@@ -144,6 +144,30 @@ export async function runNativeProjects(
             )?.id ?? null)
           : null;
         checks.realSessionIdentity = !!sessionId;
+        if (sessionId) {
+          const { stdout, stderr } = await promisify(execFile)(
+            node,
+            [
+              "--disable-warning=ExperimentalWarning",
+              join(desktop, "../cli/src/main.ts"),
+              fixture,
+              "goal.add",
+              JSON.stringify({
+                projectId,
+                seshId: sessionId,
+                intent: "Review archival invoice naming",
+              }),
+            ],
+            {
+              cwd: join(desktop, "../.."),
+              env: { TZ: "UTC" },
+              encoding: "utf8",
+              timeout: 10000,
+              maxBuffer: 1024 * 1024,
+            },
+          );
+          checks.seedStaffingGoal = !stderr && JSON.parse(stdout).ok === true;
+        }
       }
     } else {
       const first = JSON.parse(
@@ -389,6 +413,49 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector('.session-rows')?.innerText.includes('Restart fixture Session') === true`,
         ));
+      checks.staffingSessionOpened =
+        (await script<boolean>(
+          `(()=>{const b=[...document.querySelectorAll(".session-row")].find(b=>b.innerText.includes("Restart fixture Session"));if(!b)return false;b.click();return true})()`,
+        )) &&
+        (await wait(
+          `document.querySelector(".goal-record")?.innerText.includes("Review archival invoice naming")===true`,
+        ));
+      checks.staffingSelection =
+        (await click("Staff fixture plan")) &&
+        (await script<boolean>(field("Staffing goal", "", true))) &&
+        (await script<boolean>(
+          `(()=>{const c=document.querySelector('[role=checkbox][aria-label="QA verifier"]');if(!c)return false;c.click();return true})()`,
+        )) &&
+        (await wait(visible("Save staffed fixture plan"))) &&
+        (await script<boolean>(
+          field("QA verifier scope (relative path, optional)", "tests"),
+        ));
+      checks.staffedPlanSaved =
+        (await click("Save staffed fixture plan")) &&
+        (await wait(
+          `document.body.innerText.includes("Stored plan revision 1")&&document.body.innerText.includes("QA verifier ·")&&document.body.innerText.includes("Unclaimed")`,
+        ));
+      checks.staffedBriefReadback =
+        (await click("Load task briefs")) &&
+        (await wait(
+          `document.body.innerText.includes("QA verifier ·")&&document.body.innerText.includes("Context reference")&&document.body.innerText.includes("read tests")`,
+        ));
+      checks.staffedContextReadback =
+        (await script<boolean>(
+          `(()=>{const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim().startsWith("Inspect context for ")&&!b.disabled);if(!b)return false;b.click();return true})()`,
+        )) &&
+        (await wait(
+          `document.body.innerText.includes("Stored context:")&&document.body.innerText.includes("Reference metadata only")`,
+        ));
+      await script(
+        `document.querySelector('[aria-label^="Context for "]')?.scrollIntoView({block:"center"})`,
+      );
+      checks.staffingScreenshot = await captureUI2("ui2-staffing.png");
+      checks.staffingNoAdditionalSession =
+        projectId !== null &&
+        (await script<boolean>(
+          `window.podsProjects.sessions(${JSON.stringify(projectId)}).then(r=>r.ok&&r.result.length===2)`,
+        ));
     }
     const image = await contents.capturePage();
     const bytes = image.toPNG();
@@ -416,7 +483,7 @@ export async function runNativeProjects(
     desktopBuild: initial,
     failure,
     limitations:
-      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 exercises real scoped Conductor proposal/read/confirm and actual Session identity in the disposable fixture. The user-authored read-only fixture plan, stored check definition, acceptance approval, scoped document list and persisted readback are exercised. Automatic plan generation, real check execution and live provider dispatch are not exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
+      "App-owned deterministic UI smoke with test-only fixed picker result and scripted DOM clicks and Chromium command-return. UI-2 exercises real scoped Conductor proposal/read/confirm and actual Session identity in the disposable fixture. The user-authored read-only fixture plan, stored check definition, acceptance approval, scoped document list and persisted readback are exercised. Explicit role staffing, task brief and context-reference readback are exercised. Model-driven planning, real check execution and live provider dispatch are not exercised. Actual macOS folder dialog, Finder drop, manual pointer/keyboard/VoiceOver, visual fidelity and independent QA are not established.",
   };
   writeFileSync(
     join(fixture, `projects-${stage}.json`),

@@ -77,4 +77,9 @@ After confirming a goal, use **Author fixture plan** to select the real goal and
 
 ### Conductor v2 compatibility
 
-The merged candidate displays stored proposal v2 advice, questions, context and refusal evidence without invoking a model. Original goal and explicit digest-bound confirmation remain authoritative. No staffing/claim or execution actions are exposed.
+The merged candidate displays stored proposal v2 advice, questions, context and refusal evidence without invoking a model. Original goal and explicit digest-bound confirmation remain authoritative. No claim or execution actions are exposed. The subsequent deterministic staffing section describes the new scoped path.
+
+
+### Deterministic staffing (UI-2)
+
+Use **Staff fixture plan** in a confirmed Session with a stored goal. Choose the goal, select explicit roles and optional relative paths (read by default; write only for permitted roles and an explicit path), then save the initial staffed fixture plan. The backend resolves the stored goal revision and creates the plan and briefs atomically. Inspect dependencies, referenced required check IDs, scope, brief digest, assignment reference and stored context pack metadata. Context inspection returns reference metadata only, not memory bodies. **Load task briefs** reads an existing explicit plan revision. Acceptance remains an explicit human-authored per-task contract, not automatic check execution or proof that staffing requirements passed. The pinned role list matches B5-17; no model invocation, task claim or provider dispatch. No automatic replan or latest-head query. Native test now expects 117 combined assertions; run the usual test:ui01 in ordinary Terminal before combined manual and independent review.

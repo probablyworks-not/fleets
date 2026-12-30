@@ -50,6 +50,17 @@ contextBridge.exposeInMainWorld(
         decision,
         key,
       ),
+    staffPlan: (
+      p: string,
+      s: string,
+      g: string,
+      r: number,
+      selection: unknown,
+    ) => ipcRenderer.invoke("pods:staff-plan", p, s, g, r, selection),
+    listBriefs: (p: string, s: string, r: number) =>
+      ipcRenderer.invoke("pods:list-briefs", p, s, r),
+    inspectBriefContext: (p: string, s: string, r: number, b: string) =>
+      ipcRenderer.invoke("pods:inspect-brief-context", p, s, r, b),
     readPlan: (project: string, session: string, revision: number) =>
       ipcRenderer.invoke("pods:read-plan", project, session, revision),
     draftPlan: (

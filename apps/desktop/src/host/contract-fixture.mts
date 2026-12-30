@@ -20,6 +20,53 @@ export type TaskView = {
   dependsOn: string[];
 };
 export type PlanView = { revision: number; digest: string; tasks: TaskView[] };
+// Pinned to the B5-17 catalogue; the backend remains authoritative.
+export const staffingRoles = [
+  "pm",
+  "tech-lead",
+  "backend",
+  "design",
+  "qa",
+  "reviewer",
+  "docs",
+] as const;
+export type StaffingSelection = {
+  role: (typeof staffingRoles)[number];
+  path: string;
+  access: "read" | "write";
+};
+export type BriefView = {
+  briefId: string;
+  taskId: string;
+  role: string;
+  digest: string;
+  contextId: string;
+  contextDigest: string;
+  requiredCheckIds: string[];
+  dependsOn: string[];
+  scope: TaskView["scope"];
+  assignmentId: string | null;
+};
+export type StaffedPlanView = { plan: PlanView; briefs: BriefView[] };
+export type ContextInspection = {
+  briefId: string;
+  packId: string;
+  digest: string;
+  usedBytes: number;
+  budgetBytes: number;
+  items: {
+    memoryId: string;
+    revision: number;
+    kind: string;
+    bodyDigest: string;
+    reason: string;
+  }[];
+  omissions: {
+    memoryId: string | null;
+    revision: number | null;
+    reason: string;
+  }[];
+};
 export type CriterionView = {
   id: string;
   expected: string;
@@ -38,6 +85,10 @@ export type ContractView = {
   state: "Draft" | "Approved" | "Declined" | "Stale";
 };
 export type ContractOperation =
+  | "goal.list"
+  | "conductor.staff"
+  | "conductor.briefs"
+  | "context.get"
   | "plan.get"
   | "plan.propose"
   | "plan.ready"
@@ -162,6 +213,142 @@ function plan(
     });
   }
   return { revision, digest: v.digest, tasks };
+}
+function briefList(
+  raw: unknown,
+  scope: Scope,
+  p: PlanView,
+): BriefView[] | undefined {
+  if (
+    !Array.isArray(raw) ||
+    (raw.length !== 0 && raw.length !== p.tasks.length)
+  )
+    return;
+  const rows: BriefView[] = [];
+  for (const value of raw) {
+    const b = obj(value),
+      t = p.tasks.find((t) => t.id === b?.taskId);
+    if (
+      !b ||
+      !t ||
+      b.projectId !== scope.projectId ||
+      b.seshId !== scope.seshId ||
+      b.planRevision !== p.revision ||
+      !uuid(b.briefId) ||
+      b.role !== t.role ||
+      b.risk !== t.risk ||
+      !digest(b.digest) ||
+      !uuid(b.contextId) ||
+      !digest(b.contextDigest) ||
+      !Array.isArray(b.requiredCheckIds) ||
+      b.requiredCheckIds.length > 64 ||
+      !b.requiredCheckIds.every(token) ||
+      JSON.stringify(b.dependsOn) !== JSON.stringify(t.dependsOn) ||
+      !Array.isArray(b.scope) ||
+      b.scope.length !== t.scope.length ||
+      b.scope.some(
+        (x, i) =>
+          obj(x)?.path !== t.scope[i]?.path ||
+          obj(x)?.access !== t.scope[i]?.access,
+      ) ||
+      (b.assignmentId !== null && !uuid(b.assignmentId)) ||
+      rows.some((r) => r.briefId === b.briefId || r.taskId === t.id)
+    )
+      return;
+    rows.push({
+      briefId: b.briefId,
+      taskId: t.id,
+      role: t.role,
+      digest: b.digest,
+      contextId: b.contextId,
+      contextDigest: b.contextDigest,
+      requiredCheckIds: b.requiredCheckIds,
+      dependsOn: t.dependsOn,
+      scope: t.scope,
+      assignmentId: b.assignmentId,
+    });
+  }
+  return rows;
+}
+function inspectContext(
+  raw: unknown,
+  scope: Scope,
+  b: BriefView,
+): ContextInspection | undefined {
+  const v = obj(raw),
+    p = obj(v?.pack),
+    s = obj(p?.scope),
+    c = obj(p?.consumer);
+  if (
+    !v ||
+    !p ||
+    p.packId !== b.contextId ||
+    p.digest !== b.contextDigest ||
+    s?.kind !== "sesh" ||
+    s.projectId !== scope.projectId ||
+    s.seshId !== scope.seshId ||
+    c?.kind !== "assignment" ||
+    c.id !== b.briefId ||
+    c.role !== b.role ||
+    !Array.isArray(v.items) ||
+    v.items.length > 50 ||
+    v.items.length !== p.itemCount ||
+    !Array.isArray(v.omissions) ||
+    v.omissions.length > 1000 ||
+    v.omissions.length !== p.omissionCount ||
+    typeof p.usedBytes !== "number" ||
+    !Number.isSafeInteger(p.usedBytes) ||
+    p.usedBytes < 0 ||
+    typeof p.budgetBytes !== "number" ||
+    !Number.isSafeInteger(p.budgetBytes) ||
+    p.budgetBytes < p.usedBytes
+  )
+    return;
+  const items: ContextInspection["items"] = [],
+    omissions: ContextInspection["omissions"] = [];
+  for (const rawItem of v.items) {
+    const i = obj(rawItem);
+    if (
+      !i ||
+      !token(i.memoryId) ||
+      !rev(i.revision) ||
+      !token(i.kind) ||
+      !digest(i.bodyDigest) ||
+      !str(i.reason, 4096)
+    )
+      return;
+    items.push({
+      memoryId: i.memoryId,
+      revision: i.revision,
+      kind: i.kind,
+      bodyDigest: i.bodyDigest,
+      reason: i.reason,
+    });
+  }
+  for (const rawOmission of v.omissions) {
+    const o = obj(rawOmission);
+    if (
+      !o ||
+      (o.memoryId !== null && !token(o.memoryId)) ||
+      (o.revision !== null && !rev(o.revision)) ||
+      !token(o.reason)
+    )
+      return;
+    omissions.push({
+      memoryId: o.memoryId,
+      revision: o.revision,
+      reason: o.reason,
+    });
+  }
+  return {
+    briefId: b.briefId,
+    packId: b.contextId,
+    digest: b.contextDigest,
+    usedBytes: p.usedBytes,
+    budgetBytes: p.budgetBytes,
+    items,
+    omissions,
+  };
 }
 function contract(
   value: unknown,
@@ -300,9 +487,125 @@ export function contractFixture(command: Command, scope: Scope) {
     }
     return ok(view);
   }
+  async function listBriefs(revision: unknown): Promise<Result<BriefView[]>> {
+    const p = await readPlan(revision);
+    if (!p.ok) return p;
+    const r = await command("conductor.briefs", {
+      ...scope,
+      planRevision: p.result.revision,
+    });
+    if (!r.ok) return r;
+    const rows = briefList(r.result, scope, p.result);
+    return rows ? ok(rows) : unavailable();
+  }
   return {
     readPlan,
     readContract,
+    listBriefs,
+    async staffPlan(
+      goalId: unknown,
+      goalRevision: unknown,
+      selection: unknown,
+    ): Promise<Result<StaffedPlanView>> {
+      if (
+        !uuid(goalId) ||
+        !rev(goalRevision) ||
+        !Array.isArray(selection) ||
+        !selection.length ||
+        selection.length > staffingRoles.length
+      )
+        return invalid();
+      const assignments: { role: string; scope: TaskView["scope"] }[] = [];
+      for (const raw of selection) {
+        const r = obj(raw);
+        if (
+          !r ||
+          Object.keys(r).length !== 3 ||
+          typeof r.role !== "string" ||
+          !staffingRoles.some((role) => role === r.role) ||
+          assignments.some((a) => a.role === r.role) ||
+          typeof r.path !== "string" ||
+          r.path.length > 256 ||
+          (r.path !== "" &&
+            (!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(r.path) ||
+              r.path
+                .split("/")
+                .some((p) => [".", "..", ".git"].includes(p)))) ||
+          (r.access !== "read" && r.access !== "write") ||
+          (r.access === "write" &&
+            (!r.path || ["pm", "qa", "reviewer"].includes(r.role)))
+        )
+          return invalid();
+        assignments.push({
+          role: r.role,
+          scope: r.path ? [{ path: r.path, access: r.access }] : [],
+        });
+      }
+      const goals = await command("goal.list", { ...scope, limit: 50 });
+      if (!goals.ok) return goals;
+      if (!Array.isArray(goals.result) || goals.result.length > 50)
+        return unavailable();
+      const goal = goals.result
+        .map(obj)
+        .find((g) => g?.goalId === goalId && g.seshId === scope.seshId);
+      if (!goal || goal.revision !== goalRevision || !str(goal.intent, 2000))
+        return {
+          ok: false,
+          error: {
+            code: "stale_revision",
+            message: "Goal revision not available. Refresh the Session.",
+          },
+        };
+      const result = await command("conductor.staff", {
+        ...scope,
+        expectedRevision: 0,
+        goalId,
+        goalRevision,
+        intent: goal.intent,
+        assignments,
+      });
+      if (!result.ok) return result;
+      const v = obj(result.result),
+        p = plan(v?.plan, scope, 1);
+      if (
+        !p ||
+        p.tasks.length !== assignments.length ||
+        p.tasks.some(
+          (t) =>
+            t.goalId !== goalId ||
+            t.goalRevision !== goalRevision ||
+            !assignments.some(
+              (a) =>
+                a.role === t.role &&
+                JSON.stringify(a.scope) === JSON.stringify(t.scope),
+            ),
+        )
+      )
+        return unavailable();
+      const briefs = briefList(v?.briefs, scope, p);
+      return briefs &&
+        briefs.length === p.tasks.length &&
+        briefs.every((b) => b.assignmentId === null)
+        ? ok({ plan: p, briefs })
+        : unavailable();
+    },
+    async inspectBriefContext(
+      revision: unknown,
+      briefId: unknown,
+    ): Promise<Result<ContextInspection>> {
+      if (!uuid(briefId)) return invalid();
+      const rows = await listBriefs(revision);
+      if (!rows.ok) return rows;
+      const b = rows.result.find((b) => b.briefId === briefId);
+      if (!b) return invalid();
+      const r = await command("context.get", {
+        scope: { kind: "sesh", ...scope },
+        packId: b.contextId,
+      });
+      if (!r.ok) return r;
+      const view = inspectContext(r.result, scope, b);
+      return view ? ok(view) : unavailable();
+    },
     async draftPlan(
       goalId: unknown,
       goalRevision: unknown,

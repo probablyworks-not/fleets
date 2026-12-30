@@ -18,6 +18,7 @@ export const projectStageChecks = {
     "invalidToken",
     "seedSession",
     "realSessionIdentity",
+    "seedStaffingGoal",
   ],
   reopen: [
     ...shared,
@@ -52,6 +53,13 @@ export const projectStageChecks = {
     "sessionScreenshot",
     "noAdditionalSessionCreated",
     "backToSessions",
+    "staffingSessionOpened",
+    "staffingSelection",
+    "staffedPlanSaved",
+    "staffedBriefReadback",
+    "staffedContextReadback",
+    "staffingScreenshot",
+    "staffingNoAdditionalSession",
   ],
 } as const;
 

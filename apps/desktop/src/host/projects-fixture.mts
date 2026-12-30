@@ -5,6 +5,10 @@ import {
   type ContractView,
   type ArtifactView,
   type DocumentView,
+  type StaffingSelection,
+  type StaffedPlanView,
+  type BriefView,
+  type ContextInspection,
 } from "./contract-fixture.mts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -91,6 +95,24 @@ export type ProjectsAPI = {
   discard: (token: string) => Promise<Result<null>>;
   drop: (file: File) => Promise<Result<Selection | null>>;
   onMenu: (callback: (action: ProjectMenuAction) => void) => () => void;
+  staffPlan: (
+    p: string,
+    s: string,
+    goal: string,
+    revision: number,
+    selection: StaffingSelection[],
+  ) => Promise<Result<StaffedPlanView>>;
+  listBriefs: (
+    p: string,
+    s: string,
+    revision: number,
+  ) => Promise<Result<BriefView[]>>;
+  inspectBriefContext: (
+    p: string,
+    s: string,
+    revision: number,
+    briefId: string,
+  ) => Promise<Result<ContextInspection>>;
   readPlan: (
     project: string,
     session: string,
@@ -540,6 +562,21 @@ export function createProjectsFixture(
   }
   return {
     pickerRoot: repositories,
+    staffPlan: (
+      p: unknown,
+      s: unknown,
+      goal: unknown,
+      revision: unknown,
+      selection: unknown,
+    ) => contractRequest(p, s, (a) => a.staffPlan(goal, revision, selection)),
+    listBriefs: (p: unknown, s: unknown, revision: unknown) =>
+      contractRequest(p, s, (a) => a.listBriefs(revision)),
+    inspectBriefContext: (
+      p: unknown,
+      s: unknown,
+      revision: unknown,
+      brief: unknown,
+    ) => contractRequest(p, s, (a) => a.inspectBriefContext(revision, brief)),
     readPlan: (p: unknown, s: unknown, revision: unknown) =>
       contractRequest(p, s, (a) => a.readPlan(revision)),
     draftPlan: (

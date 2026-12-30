@@ -39,3 +39,7 @@ GoalComposer and RoutingCard now consume the mapped B4-08 proposal and confirmat
 ### Plan and acceptance fixture controls
 
 `contract-workspace.tsx` composes existing fields, buttons, PlanStepper and ContractApproval with exact backend revisions and scoped document views. Explicit fixture authoring is one read-only task and one required criterion only; status never infers execution progress. Native select controls are limited to goal/task/definition inputs. The approved/stale distinction uses backend current-revision and goal checks; no optimistic approval and no raw HTML.
+
+### Staffed plan and brief inspection
+
+`PlanControls` retains the explicit manual fixture path and includes `StaffingControls` for a stored goal, controlled role selection (shared `CheckField`), relative scope fields and explicit save. Stored plan, task brief/check-reference/assignment metadata, and scoped context inspection share the existing serialized contract workspace. Blank scope declares none; read-only roles cannot select write. Context metadata uses existing safe React text rendering, never body access; check IDs and claim references are not execution outcomes.

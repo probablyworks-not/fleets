@@ -324,6 +324,21 @@ async function start() {
         ? projects.decideProposal(args[0], args[1], args[2], args[3], args[4])
         : denied,
     );
+    ipcMain.handle("pods:staff-plan", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 5
+        ? projects.staffPlan(args[0], args[1], args[2], args[3], args[4])
+        : denied,
+    );
+    ipcMain.handle("pods:list-briefs", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 3
+        ? projects.listBriefs(args[0], args[1], args[2])
+        : denied,
+    );
+    ipcMain.handle("pods:inspect-brief-context", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 4
+        ? projects.inspectBriefContext(args[0], args[1], args[2], args[3])
+        : denied,
+    );
     ipcMain.handle("pods:read-plan", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 3
         ? projects.readPlan(args[0], args[1], args[2])

@@ -148,7 +148,7 @@ test("native build fingerprint pins only declared desktop artifacts and rejects 
   );
 });
 
-test("project smoke validates all 13 first-stage and 35 reopen assertion identities", async () => {
+test("project smoke validates all 14 first-stage and 42 reopen assertion identities", async () => {
   const { projectStageChecks, projectsStagePassed } = await import(
     "../src/host/projects-smoke-contract.mts"
   );
@@ -156,7 +156,7 @@ test("project smoke validates all 13 first-stage and 35 reopen assertion identit
     const checks = Object.fromEntries(
       projectStageChecks[stage].map((key) => [key, true]),
     );
-    assert.equal(Object.keys(checks).length, stage === "first" ? 13 : 35);
+    assert.equal(Object.keys(checks).length, stage === "first" ? 14 : 42);
     assert.equal(projectsStagePassed(stage, checks), true);
     assert.equal(projectsStagePassed(stage, checks, "failure"), false);
     for (const key of projectStageChecks[stage]) {
