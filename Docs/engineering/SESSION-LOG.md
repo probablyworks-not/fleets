@@ -593,3 +593,9 @@ Live Claude write and stop runs on disposable fixtures found BUG-051 and BUG-052
 ## 2026-12-30 — permission round trip and live advice (implementer)
 
 User-approved: live write with one decline and one accept, then one live advice turn and its path to a staffed plan, both on disposable fixtures. Receipts in [B4-01](../../tests/B4-01.md) and [B5-19](../../tests/B5-19.md). Local commit of the branch approved.
+
+## 2026-12-30 — desktop app against the live backend (no model run)
+
+- Frontend committed on `frontend` as `10f1251` (with UI-BUG-054 fixed). Driven from its own window against backend `03c80ec`: Session, plan and approval worked; Prepare failed as not authenticated (BUG-054). Fixed in `f194fb2`; Prepare then succeeded. The user chose not to Start, so no agent has run from the app.
+- Open in the app: UI-BUG-055, UI-BUG-056. Handoff: `Docs/engineering/CODEX-FRONTEND-PROMPT.md` on `frontend`.
+- Checks at `f194fb2`: typecheck, lint pass; unit 1/1; integration 497, 495 pass, 2 skipped; format fails only on `tests/UI-0.md`. Self-review only; no gate advanced.
