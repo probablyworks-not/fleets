@@ -48,12 +48,11 @@ function provider(item: Fields): ProviderCapability | undefined {
       : item.driver;
   if (driver !== "claude" && driver !== "codex") return;
   const auth = record(item.auth);
+  // T3 0.1.18 labels a Claude subscription "Claude Pro" (BUG-048).
   const isSubscription =
     driver === "codex"
       ? auth.type === "chatgpt"
-      : ["pro", "max", "team", "enterprise"].includes(
-          String(auth.type).toLowerCase(),
-        );
+      : /^(?:claude )?(?:pro|max|team|enterprise)$/i.test(String(auth.type));
   return {
     instanceId: wireText(item.instanceId),
     driver,
@@ -76,16 +75,40 @@ function provider(item: Fields): ProviderCapability | undefined {
     models: rows(item.models)
       .map((model) => wireText(model.slug))
       .sort(),
-    supervised: Array.isArray(item.supportedRuntimeModes)
-      ? item.supportedRuntimeModes.includes(modes)
-      : null,
+    // Pinned T3 0.1.18 resolves an omitted or empty list to "every mode is
+    // honoured" (providerRuntimeMode), and omits it for Claude and Codex
+    // (BUG-049). inspect() still verifies the mode each attempt started in.
+    supervised: supervision(item.supportedRuntimeModes),
   };
+}
+
+function supervision(declared: unknown): boolean | null {
+  if (declared === undefined) return true;
+  if (!Array.isArray(declared)) return null;
+  return declared.length === 0 || declared.includes(modes);
 }
 
 function strongRef(value: unknown): string | null {
   if (value == null) return null;
   const native = record(value);
   return native.strength === "strong" ? wireText(native.nativeId) : null;
+}
+
+const detailLimit = 64_000;
+
+// Untrusted provider text, shown to the person deciding and never interpreted.
+function approvalDetail(items: unknown, requestId: unknown) {
+  if (items === undefined) return {};
+  const found = rows(items).find(
+    (item) => item.type === "approval_request" && item.requestId === requestId,
+  );
+  if (typeof found?.prompt !== "string" || !found.prompt) return {};
+  return {
+    detail: found.prompt.slice(0, detailLimit),
+    ...(found.prompt.length > detailLimit
+      ? { detailTruncated: true as const }
+      : {}),
+  };
 }
 
 function usage(turn: Fields | undefined): RunSnapshot["usage"] {
@@ -190,6 +213,7 @@ export function t3ProviderAdapter(
           "providerThreads",
           "providerTurns",
           "runtimeRequests",
+          "turnItems",
         ],
       }),
     );
@@ -250,15 +274,20 @@ export function t3ProviderAdapter(
         "Native attempt did not start in Supervised mode",
       );
     }
+    // T3 0.1.18 can leave the attempt's providerTurnId empty. The turn still
+    // names its attempt and provider thread, so take the latest one that does.
     const turn =
-      attempt?.providerTurnId == null
+      attempt === undefined
         ? undefined
-        : rows(response.providerTurns).find(
-            (item) =>
-              item.id === attempt.providerTurnId &&
-              item.runAttemptId === attempt.id &&
-              item.providerThreadId === attempt.providerThreadId,
-          );
+        : rows(response.providerTurns)
+            .filter(
+              (item) =>
+                item.runAttemptId === attempt.id &&
+                item.providerThreadId === attempt.providerThreadId &&
+                (attempt.providerTurnId == null ||
+                  item.id === attempt.providerTurnId),
+            )
+            .sort((a, b) => Number(b.ordinal) - Number(a.ordinal))[0];
     const providerThreadId = attempt?.providerThreadId ?? run.providerThreadId;
     const providerThread =
       providerThreadId == null
@@ -316,6 +345,7 @@ export function t3ProviderAdapter(
           id: wireText(item.id),
           nativeId: strongRef(item.nativeRequestRef),
           kind: wireText(item.kind),
+          ...approvalDetail(response.turnItems, item.id),
         }))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     };
@@ -432,6 +462,27 @@ export function t3ProviderAdapter(
           expectedNativeThreadId,
         };
       });
+    },
+    async threadRun(threadId) {
+      const response = record(
+        await wire.rpc("orchestration.getThreadProjection", {
+          threadId: inputText(threadId, 1024),
+          fields: ["runs"],
+        }),
+      );
+      const thread = record(response.thread);
+      if (thread.id !== threadId)
+        throw new ProviderError("identity_mismatch", "T3 thread changed");
+      const runs = rows(response.runs);
+      const latest = runs.at(-1);
+      if (!latest) return null;
+      return {
+        environmentId,
+        projectId: wireText(thread.projectId),
+        instanceId: wireText(thread.providerInstanceId),
+        threadId,
+        runId: wireText(latest.id),
+      };
     },
     async read(ref) {
       return (await inspect(ref)).snapshot;

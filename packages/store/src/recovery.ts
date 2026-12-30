@@ -16,6 +16,9 @@ export function sqliteRecovery(db: DatabaseSync): RecoveryStore {
     SELECT * FROM runs
     WHERE project_id = ?
       AND (dispatch_state <> 'confirmed' OR cancel_uncertain = 1)
+      -- An intent confirmed never to have dispatched is recorded as ended.
+      AND NOT (dispatch_state = 'intended'
+               AND stage IN ('completed', 'failed', 'cancelled'))
     ORDER BY created_at, run_id
   `);
   const actions = db.prepare(`

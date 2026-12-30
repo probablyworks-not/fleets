@@ -42,3 +42,11 @@ The user authorized starting frontend in stages using the Claude design handoff 
 | UI-6A | Browser/compare, captures, QA journeys | UI-3, B6-01/02/03 and transport |
 | UI-6B | Agents, skills, tools and configuration | registry/versioning contracts, UI-4 |
 | UI-7 | Usage and performance analytics | B5-09 and accepted measurement contract |
+
+## Real-agent execution priority — 2026-12-30
+
+The [end-to-end execution plan](END-TO-END-EXECUTION-PLAN.md) sequences the outstanding existing tasks and acceptance cases: stabilize pinned candidates → safe native dispatch composition (B4-01/B2) → independent backend vertical slice (B3/B4) → live Conductor and coordination (B5) → gated desktop execution (UI-3/4) → memory and measured pilots (B5/B6). UI-0–2 fixture-only QA can continue in its separately owned lane. Five upstream provider successes at main 8230e15 are diagnostic evidence, not Flock execution; run.start still refuses. Frontend 81b43b8 provides 117 scripted native fixture checks, not live dispatch or independent acceptance. See [handoff](CLAUDE-E2E-HANDOFF.md). No new ADR or dependency exception, no gate advancement.
+
+## Memory V2 proposal — 2026-12-30
+
+[Memory V2](../memoryv2/README.md) specifies a codebase atlas, reusable exploration routes, source freshness, layered context and observed agent delivery, with PRD/UI/coding handoffs and worked examples. This is an authorized planning deliverable only. Proposed phases map onto existing B5 memory/context and UI-5A gates; no reprioritization, implementation authorization or gate advancement is implied. TASKS.md remains the canonical queue.

@@ -146,3 +146,31 @@ Read-only runtime status returns counts of unresolved state, explicitly unknown 
 T3 v0.1.18 actual CLI contract: workflow start --key returns a nested run/steps object; show reads the nested projection; list returns an array with pagination, with skipped runs explicitly queried; cancel must return the same ID and cancelled state. Flock adapter identity is `t3.workflows@0.1.18/2`, not a new upstream T3 release. Project/workflow/run key hash prevents cross-project key collisions. Current reconciliation only supports trusted default-title workflow definitions in an isolated base. Unknown/custom titles or exhausted scan bounds cannot establish absence. The pinned scheduler reports updatedAt but not a monotonic revision; sequence maps persisted milliseconds and terminal bit, so same-ms nonterminal updates may be missed. Older adapter-owned runs cannot be silently adopted.
 
 `runtime.capabilities` is an explicit local read-only provider adapter operation; credentials supplied in process environment only. It reports observed auth, subscription, availability, supervision and models, with account and quota unverified and dispatchReady false. Actual discovery succeeded against isolated T3 but did not meet routing eligibility. Backend CLI run.start remains blocked.
+
+## Native execution planning checkpoint — 2026-12-30 (not a frozen contract)
+
+Main 8230e15 retains the unavailable run.start response despite five successful upstream diagnostics. The [E2E plan](END-TO-END-EXECUTION-PLAN.md) requires a reviewed versioned scoped execution composition under B4-01/B2, with exact current consent, task ownership, durable attempts, provider events, permission decisions, stop/resume and reconciliation. Current-plan/per-task acceptance lookup and bounded document/check/artifact surfaces remain frontend integration dependencies. No new command schema, native availability or B4-06 freeze is claimed in this documentation change.
+
+## Native execution v1 — 2026-12-30 (candidate, not frozen)
+
+B4-01/B2-08 implementation, unreviewed. Replaces the unconditional `run.start` refusal. All commands are local CLI; a Flock-owned loopback T3 server (`pnpm native:serve <state>`) must be configured or they fail `invalid_state`.
+
+| Command | Request | Effect |
+| --- | --- | --- |
+| `run.prepare` | `projectId`, `seshId`, `planRevision`, `taskId`, `runKey`, `instanceId`, `model`, `effort`, optional `timeoutMinutes` (1–60, default 30) | None. Returns `launch` and its `digest` |
+| `run.start` | the same, plus `approvedDigest` | Records consent, worktree lease, one-attempt assignment and journaled intent, then starts the `flock-task` T3 workflow. A repeated run key never redispatches |
+| `run.status` | `projectId`, `runKey` | Observes stage, native thread/turn/model, pending permission requests, usage, changed paths. Settles the attempt and releases the lease at a terminal stage. Stops a thread whose model, instance or mode differs from consent |
+| `run.respond` | `projectId`, `runKey`, `requestId`, `decision` `accept`/`decline` | One-time decision, recorded as a signal before delivery |
+| `run.stop` | `projectId`, `runKey`, `reason` | Cancels the T3 run; the worktree is preserved |
+| `run.reconcile` | `projectId`, `runKey` | Settles an unknown dispatch or cancel by observation. Never redispatches |
+| `run.events` | `projectId`, `runKey`, optional `afterSequence`, `limit` (≤200) | Append-only run event log |
+
+Refusals: `stale_revision` (plan, goal or launch changed), `needs_approval` (no consent or unapproved acceptance contract), `invalid_state` (dirty repository, dependent task, unfit provider, unresolved runtime state, changed workflow file). Results always carry `verified: false`. `runtime.status.nativeDispatch` is now `configured` or `unavailable`; `configured` does not mean healthy. Schema 35 adds `native_runs` and `native_run_events`. `run.get` is unchanged.
+
+### Additions — 2026-12-30
+
+- Launches carry `agentSettings: "isolated"`. `run.prepare` refuses `invalid_state` for a server without isolation and for any non-Claude provider.
+- `run.status` adds `deadlineAt` (null when terminal; waiting counts against it) and `worktreeUnreadable`. `run.respond` refuses `accept` for a request with no `detail` or `detailTruncated`.
+- A completed run succeeds only with an observed model, a readable worktree, writes in scope and an unchanged repository.
+- `plan.heads` `{projectId, seshId}` → `{plan | null, tasks: [{taskId, goalCurrent, acceptance: {revision, digest, decision} | null}]}`, read in one transaction.
+- `conductor.advise.prepare` `{projectId, adviceKey, intent, contextId, instanceId, model, effort, examples?, exclusions?, authorizedScope?}` → `{digest, launch}`, no effect. `.start` adds `approvedDigest`; one supervised turn in an empty folder. `.status` `{projectId, adviceKey}` → `running`, `refused` with `reason`, or `ready` with `suggestion`, `staffing` and a `propose` object for `conductor.propose` (add `idempotencyKey`). `.stop` adds `reason`. Settled results do not change.

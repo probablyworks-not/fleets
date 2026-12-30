@@ -565,3 +565,31 @@ User authorized the prior proposed frontend stack and phased implementation. Own
 - **No gate moved.** B2-08, B2-10, B3-10, B4-03 and B4-07 keep their TASKS.md statuses. Advancing any of them needs a reviewer who did not do this work, and I am not that reviewer.
 - Evidence: [LIVE-PROVIDER-RUNS-2026-12-30.md](LIVE-PROVIDER-RUNS-2026-12-30.md), with the blocker doc's environmental premise superseded in place by an appended section; the earlier entries are left unedited because they were accurate when written. Raw logs stay in the temporary session scratchpad — no provider transcript, credential or raw log was copied into the repository, and no global Claude or Codex configuration was read or changed.
 - Next: build native dispatch behind `run.start` so Flock itself drives a provider, then re-run the writer scenario **through Flock rather than beside it**, with an independent verifier. Until then the project's central claim stands unproven, even though the agents themselves demonstrably work from this machine.
+
+## 2026-12-30 — real-agent E2E plan handoff (planning only)
+
+Owner: Codex side session, planner/docs; branch main, baseline 8230e15 (local origin/main tracking ref same, clean initially). Frontend 81b43b8 and its dirty lock/QA changes inspected read-only. Confirmed run.start refuses; five upstream provider successes and 117 scripted frontend assertions are separate bounded evidence. Added END-TO-END-EXECUTION-PLAN.md (S0–S7 and E2E-01–16) and CLAUDE-E2E-HANDOFF.md; linked tracker, roadmap, changelog, bug and API records. No policy/ADR changes, implementation, provider launch, merge or push; no gates advanced. Next: backend owner confirms B4-01/B2 ownership, contract and isolated verification scope; frontend owner preserves own candidate.
+
+Documentation checkpoint checks on main 8230e15 with only the above docs changed: pnpm lint exit 0 (156 files, 0 warnings/errors); pnpm typecheck exit 0; pnpm test exit 0 (unit 1/1; integration 469 declared, 467 passed, 0 failed, 2 optional Funes skips); pnpm format:check exit 1 (only existing tests/UI-0.md formatting warning, not edited); git diff --check exit 0 and AGENTS.md/CLAUDE.md equality exit 0. Frozen install and desktop/native/manual QA were not rerun: planning-only main change, owned frontend worktree left intact. Existing dependency installation used; this is not an independent implementation gate receipt.
+
+## 2026-12-30 — S1 native composition (implementer)
+
+Claude backend session, `b4-01-native-dispatch` from `8230e15`, uncommitted. Reused scheduler, attempts, worktree leases, action journal, signals and provider adapter; added the pinned T3 workflow, launch digest, run event log and server launcher (ADR-018). Found and fixed BUG-048/049 with read-only discovery. Frontend: tested a disposable copy of the dirty worktree (81b43b8 plus its uncommitted lock): foundation 26/26, components 18/18, scale 1/1, typecheck and build exit 0, native smoke 31/31 and projects smoke 14/14 then 42/42, build `28c03e92…`; event and diff spikes, manual, keyboard, VoiceOver and visual QA not run; real worktree not written. A safety hook refused one cleanup command in scratch space; the step was dropped. No live agent turn, commit, push or merge. Next: user-approved E2E-01 per [NATIVE-TRIAL](NATIVE-TRIAL.md), then independent review.
+
+## 2026-12-30 — Memory V2 planning with worked examples
+
+Owner: Codex, planner/docs. Confirmed canonical root `/Users/yash/Claude/Flock`, observed branch `b4-01-native-dispatch`, HEAD `8230e15`; dirty native-dispatch implementation and existing shared-doc changes preserved. User explicitly authorized saving planning docs with examples. Added `Docs/memoryv2/{README,PRD,UI,CODING}.md`: phased plan, acceptance and pilot criteria, UI screens/states, coding contracts, and memory-delivery / cross-revision claim / provider-extension examples. Linked tracker, roadmap and changelog. No implementation, migration, dependency, provider execution, commit, push or gate/status promotion. Documentation validation is recorded in the final handoff; product checks are not run for this planning-only change. Next: review MV2-00 baseline/contract and phase ownership before implementation; retain B4/B5/UI-5A prerequisites.
+
+Memory V2 documentation validation: `prettier --check` on the four new Markdown files passed; relative-link and R01–R14 / AC01–AC12 presence checks passed; `cmp -s AGENTS.md CLAUDE.md` exit 0; `git diff --check` exit 0. Product format/lint/typecheck/unit/integration and native UI checks not run: no implementation changed and no runtime claim made.
+
+## 2026-12-30 — first live run (implementer)
+
+User-approved read-only Claude run completed through `run.start`; found and fixed BUG-050 (receipt in [B4-01](../../tests/B4-01.md)). User then directed: finish end to end, backend acceptance, then Conductor, with frontend completion in parallel. This lifts ADR-011's staging for frontend work by user instruction; it does not accept any backend gate.
+
+## 2026-12-30 — live write and stop, self-review, live advisor (implementer)
+
+Live Claude write and stop runs on disposable fixtures found BUG-051 and BUG-052. Self-review found BUG-053. Built B5-19 wiring and `plan.heads`; verified `conductor.advise.prepare` and folder registration against real T3 without a provider turn. Checks: lint, typecheck exit 0; unit 1/1; integration 496, 494 pass, 0 fail, 2 skips; format only `tests/UI-0.md`. Codex owns the frontend worktree and was not written to. Not committed.
+
+## 2026-12-30 — permission round trip and live advice (implementer)
+
+User-approved: live write with one decline and one accept, then one live advice turn and its path to a staffed plan, both on disposable fixtures. Receipts in [B4-01](../../tests/B4-01.md) and [B5-19](../../tests/B5-19.md). Local commit of the branch approved.

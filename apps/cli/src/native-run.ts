@@ -1,0 +1,891 @@
+/**
+ * Native execution (B4-01 / B2-08): the composition behind `run.start`.
+ *
+ * It adds no mechanism of its own. Consent is a signal, the external effect is
+ * journaled intent then receipt, ownership is a fenced worktree lease, the
+ * attempt is capped at one, and the only scheduler is T3 Workflows. A finished
+ * run is never reported as verified: that stays with `verification.*`.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { projectService, scopesConflict } from "@flock/domain";
+import {
+  captureCandidateIdentity,
+  changedPaths,
+  currentCommit,
+  inspectRepository,
+  isDirty,
+  workspaceService,
+} from "@flock/integrations";
+import {
+  attemptService,
+  briefPreimage,
+  effortOption,
+  externalActionJournal,
+  flockTaskWorkflowName,
+  isTerminal,
+  launchDigest,
+  schedulerService,
+  signalService,
+  t3WorkflowScheduler,
+  targetDigest,
+  taskPrompt,
+} from "@flock/runtime";
+import type { NativeLaunch, T3RunStep } from "@flock/runtime";
+import {
+  sqliteAcceptance,
+  sqliteAttempts,
+  sqliteBriefs,
+  sqliteExternalActions,
+  sqliteLeases,
+  sqliteNativeRuns,
+  sqliteProjects,
+  sqliteRecovery,
+  sqliteRuns,
+  sqliteSignals,
+} from "@flock/store";
+import type { NativeRun } from "@flock/store";
+import { choice, CliError, integer, string } from "./inputs.ts";
+import { agentThread, fitProvider } from "./native-agent.ts";
+import { nativeHost } from "./native-host.ts";
+import type { NativeHost, NativeHostFactory } from "./native-host.ts";
+
+export const nativeRunCommands = [
+  "run.prepare",
+  "run.start",
+  "run.status",
+  "run.respond",
+  "run.stop",
+  "run.reconcile",
+  "run.events",
+] as const;
+export type NativeRunCommand = (typeof nativeRunCommands)[number];
+
+const runKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export async function nativeRunDispatch(
+  db: DatabaseSync,
+  stateDirectory: string,
+  actor: string,
+  command: NativeRunCommand,
+  input: Record<string, unknown>,
+  hostFactory: NativeHostFactory = nativeHost,
+): Promise<unknown> {
+  const clock = () => new Date();
+  const now = () => clock().toISOString();
+  const projectId = string(input.projectId);
+  const projects = projectService(
+    sqliteProjects(db),
+    inspectRepository,
+    randomUUID,
+  );
+  const registered = projects.get(projectId);
+  if (!registered) throw new CliError("not_found", "Project not registered");
+  const root = registered.canonicalRoot;
+
+  const nativeRuns = sqliteNativeRuns(db);
+  const runs = sqliteRuns(db);
+  const attemptStore = sqliteAttempts(db);
+  const workspace = workspaceService(sqliteLeases(db), clock, randomUUID);
+  const signals = signalService(sqliteSignals(db), clock, randomUUID);
+  const actions = sqliteExternalActions(db);
+
+  function services(host: NativeHost) {
+    const scheduler = schedulerService(
+      runs,
+      t3WorkflowScheduler(host.t3, clock),
+      clock,
+      randomUUID,
+    );
+    return {
+      scheduler,
+      attempts: attemptService(
+        attemptStore,
+        scheduler,
+        workspace,
+        () => null,
+        clock,
+        randomUUID,
+      ),
+    };
+  }
+
+  function emit(runKey: string, type: string, payload: unknown): void {
+    nativeRuns.append(projectId, runKey, type, payload, now());
+  }
+  /** Append only when this observation differs from every earlier one. */
+  function observe(runKey: string, type: string, payload: unknown): void {
+    const encoded = JSON.stringify(payload);
+    const seen = nativeRuns
+      .events(projectId, runKey)
+      .some(
+        (event) =>
+          event.type === type && JSON.stringify(event.payload) === encoded,
+      );
+    if (!seen) emit(runKey, type, payload);
+  }
+
+  function runKeyOf(): string {
+    const runKey = string(input.runKey);
+    if (!runKeyPattern.test(runKey))
+      throw new CliError(
+        "invalid_input",
+        "Run key is 1 to 64 letters, digits, dot, dash or underscore",
+      );
+    return runKey;
+  }
+
+  if (command === "run.events") {
+    const runKey = runKeyOf();
+    if (!nativeRuns.get(projectId, runKey))
+      throw new CliError("not_found", "Run not found in project");
+    return nativeRuns.events(
+      projectId,
+      runKey,
+      input.afterSequence === undefined ? 0 : integer(input.afterSequence),
+      input.limit === undefined ? 200 : Math.min(integer(input.limit), 200),
+    );
+  }
+
+  // ------------------------------------------------------------- preflight --
+  /** Every gate that must hold now. Reads only; nothing is created. */
+  async function preflight() {
+    const seshId = string(input.seshId);
+    const planRevision = integer(input.planRevision);
+    const taskId = string(input.taskId);
+    const scope = { projectId, seshId, planRevision, taskId };
+    const records = sqliteAcceptance(db);
+    const sesh = records.sesh(scope);
+    const plan = records.latestPlan(seshId);
+    const task = plan?.contract.tasks.find((entry) => entry.id === taskId);
+    const goal = task && records.latestGoal(seshId, task.goalId);
+    if (
+      !sesh ||
+      sesh.projectId !== projectId ||
+      sesh.status !== "draft" ||
+      plan?.revision !== planRevision ||
+      !task ||
+      !goal ||
+      goal.revision !== task.goalRevision
+    )
+      throw new CliError(
+        "stale_revision",
+        "Current project, plan and goal revision required",
+      );
+    // Fails before any other check when no server was set up.
+    const host = await hostFactory(stateDirectory);
+    const runKey = runKeyOf();
+    if (task.dependsOn.length)
+      throw new CliError(
+        "invalid_state",
+        "Tasks with dependencies are not dispatchable yet",
+      );
+    const contract = records.latest(scope);
+    if (!contract || records.approval(scope, contract)?.decision !== "approved")
+      throw new CliError(
+        "needs_approval",
+        "Exact acceptance contract requires approval",
+      );
+    projects.inspect(projectId, root);
+    const candidate = captureCandidateIdentity(
+      projectId,
+      root,
+      inspectRepository,
+    );
+    if (candidate.dirty)
+      throw new CliError(
+        "invalid_state",
+        "Commit or set aside repository changes before dispatch",
+      );
+
+    const instanceId = string(input.instanceId);
+    const model = string(input.model);
+    const effort = choice(input.effort, ["low", "medium", "high"] as const);
+    const timeoutMinutes =
+      // The step clock keeps running while a permission request waits.
+      input.timeoutMinutes === undefined ? 30 : integer(input.timeoutMinutes);
+    if (timeoutMinutes < 1 || timeoutMinutes > 60)
+      throw new CliError("invalid_input", "Timeout is 1 to 60 minutes");
+    const driver = await fitProvider(host, instanceId, model, now());
+
+    const brief = sqliteBriefs(db, () => {
+      throw new Error("Dispatch never appends a plan");
+    })
+      .listBriefs(projectId, seshId, planRevision)
+      .find((entry) => entry.taskId === taskId);
+    // Referenced, not claimed: a claim has no release, so it would forbid retry.
+    if (brief && sha(briefPreimage(brief)) !== brief.digest)
+      throw new CliError("invalid_state", "Task brief failed its digest check");
+    if (brief && brief.assignmentId !== null)
+      throw new CliError("invalid_state", "Task brief is already claimed");
+    const paths = (access: "read" | "write") =>
+      task.scope.filter((s) => s.access === access).map((s) => s.path);
+    const key = sha(JSON.stringify([projectId, runKey])).slice(0, 20);
+    const launch: NativeLaunch = {
+      version: 1,
+      projectId,
+      seshId,
+      planRevision,
+      taskId,
+      runKey,
+      goal: { goalId: goal.goalId, revision: goal.revision },
+      contract: { revision: contract.revision, digest: contract.digest },
+      brief: brief ? { briefId: brief.briefId, digest: brief.digest } : null,
+      repositoryRoot: root,
+      baseCommit: candidate.head,
+      worktreePath: join(realpathSync(stateDirectory), "worktrees", key),
+      branch: `flock/run-${key}`,
+      writeScope: paths("write"),
+      environmentId: host.environmentId,
+      instanceId,
+      driver,
+      model,
+      effort,
+      runtimeMode: "approval-required",
+      agentSettings: "isolated",
+      timeoutMinutes,
+      maxProviderTurns: 2,
+      workflowDigest: host.workflowDigest,
+      prompt: taskPrompt({
+        goal: goal.intent,
+        exclusions: goal.exclusions,
+        taskId,
+        role: task.role,
+        expectedResult: task.expectedResult,
+        criteria: contract.criteria,
+        readScope: [...paths("read"), ...paths("write")],
+        writeScope: paths("write"),
+      }),
+    };
+    return { launch, digest: launchDigest(launch), host, task, brief };
+  }
+
+  if (command === "run.prepare") {
+    const { launch, digest } = await preflight();
+    return {
+      digest,
+      launch,
+      next: "Read the launch, then call run.start with approvedDigest",
+    };
+  }
+
+  // ----------------------------------------------------------------- start --
+  if (command === "run.start") {
+    const approved =
+      input.approvedDigest === undefined ? null : string(input.approvedDigest);
+    if (input.runKey !== undefined) {
+      const existing = nativeRuns.get(projectId, runKeyOf());
+      if (existing) {
+        // A replay never dispatches twice.
+        if (existing.launchDigest !== approved)
+          throw new CliError(
+            "invalid_state",
+            "That run key already belongs to another launch",
+          );
+        return {
+          runKey: existing.runKey,
+          digest: approved,
+          dispatched: false,
+          next: "run.status",
+        };
+      }
+    }
+    const { launch, digest, host, task } = await preflight();
+    if (approved === null)
+      throw new CliError(
+        "needs_approval",
+        "Call run.prepare and pass its digest as approvedDigest",
+      );
+    if (approved !== digest)
+      throw new CliError(
+        "stale_revision",
+        "The launch changed since consent; prepare and approve it again",
+      );
+    const recovery = sqliteRecovery(db);
+    if (
+      recovery.unsettledRuns(projectId).length ||
+      recovery.unsettledActions(projectId).length ||
+      recovery.liveAttempts(projectId).length ||
+      recovery.expiredLeases(projectId, now()).length
+    )
+      throw new CliError(
+        "invalid_state",
+        "Unresolved runtime state blocks dispatch; finish or reconcile it first",
+      );
+
+    const scope = {
+      projectId,
+      seshId: launch.seshId,
+      planRevision: launch.planRevision,
+      taskId: launch.taskId,
+    };
+    const target = {
+      kind: "endpoint",
+      url: `t3-workflow://${launch.environmentId}/${flockTaskWorkflowName}`,
+      summary: digest,
+    } as const;
+    const operation = "provider.start";
+    const requestKey = `native-start/${sha(projectId + launch.runKey)}`;
+    signals.raise({
+      projectId,
+      requestKey,
+      seshId: launch.seshId,
+      planRevision: launch.planRevision,
+      taskId: launch.taskId,
+      operation,
+      targetDigest: targetDigest(operation, target),
+      contractVersion: launch.contract.revision,
+      summary: `Start ${launch.driver} ${launch.model} for task ${launch.taskId}`,
+      requestedBy: actor,
+      deadlineSeconds: 600,
+      validForSeconds: 600,
+    });
+    const consent = signals.deliver({
+      projectId,
+      signalKey: `${requestKey}/consent`,
+      requestKey,
+      kind: "approve",
+      actor,
+      contractVersion: launch.contract.revision,
+      note: digest,
+    }).request;
+    if (consent?.state !== "approved" || !consent.validUntil)
+      throw new CliError("needs_approval", "Launch consent is not in effect");
+
+    mkdirSync(join(realpathSync(stateDirectory), "worktrees"), {
+      recursive: true,
+      mode: 0o700,
+    });
+    const processIdentity = `t3:${launch.environmentId}`;
+    const lease = workspace.acquire({
+      projectId,
+      seshId: launch.seshId,
+      taskId: launch.taskId,
+      owner: `native:${launch.runKey}`,
+      scope: task.scope,
+      repoRoot: root,
+      worktreePath: launch.worktreePath,
+      branch: launch.branch,
+      baseCommit: launch.baseCommit,
+      processIdentity,
+      ttlSeconds: Math.min(launch.timeoutMinutes * 120 + 1800, 86_400),
+    });
+    const { attempts } = services(host);
+    let assignmentId: string | undefined;
+    try {
+      const added = await host.t3([
+        "project",
+        "add",
+        "--title",
+        `flock ${launch.runKey}`,
+        launch.worktreePath,
+      ]);
+      if (added.exitCode !== 0)
+        throw new CliError(
+          "invalid_state",
+          "T3 refused to register the worktree; nothing was dispatched",
+        );
+      assignmentId = attempts.assign({
+        ...scope,
+        owner: actor,
+        role: task.role,
+        workflow: flockTaskWorkflowName,
+        leaseId: lease.leaseId,
+        fencingToken: lease.fencingToken,
+        processIdentity,
+        maxAttempts: 1,
+      }).assignmentId;
+      nativeRuns.insert({
+        projectId,
+        runKey: launch.runKey,
+        seshId: launch.seshId,
+        planRevision: launch.planRevision,
+        taskId: launch.taskId,
+        launchDigest: digest,
+        launch,
+        leaseId: lease.leaseId,
+        assignmentId,
+        createdAt: now(),
+      });
+    } catch (error) {
+      // Nothing was dispatched: leave neither the task nor the scope claimed.
+      if (assignmentId)
+        await attempts.cancel(projectId, assignmentId, "launch refused");
+      workspace.abandon(
+        projectId,
+        lease.leaseId,
+        lease.fencingToken,
+        "launch refused before dispatch",
+      );
+      throw error;
+    }
+    emit(launch.runKey, "launch.intended", {
+      digest,
+      instanceId: launch.instanceId,
+      model: launch.model,
+      effort: launch.effort,
+      baseCommit: launch.baseCommit,
+    });
+
+    const journal = externalActionJournal(
+      actions,
+      {
+        scope,
+        contract: launch.contract,
+        writeRoots: [launch.worktreePath],
+        protectedPaths: [],
+        allowedCommands: [],
+        allowedEnv: [],
+      },
+      () => ({
+        scope,
+        contract: launch.contract,
+        operation,
+        targetDigest: targetDigest(operation, target),
+        decision: "approved",
+        actor,
+        decidedAt: consent.decidedAt ?? now(),
+        expiresAt: consent.validUntil,
+      }),
+      realpathSync,
+      clock,
+      randomUUID,
+    );
+    try {
+      await journal.perform(
+        {
+          scope,
+          contract: launch.contract,
+          idempotencyKey: requestKey,
+          operation,
+          actor,
+          target,
+        },
+        async () => {
+          const attempt = await attempts.start(projectId, assignmentId, {
+            project: launch.worktreePath,
+            brief: launch.prompt,
+            instanceId: launch.instanceId,
+            model: launch.model,
+            effortOption: effortOption(launch.driver),
+            effort: launch.effort,
+            timeoutMinutes: launch.timeoutMinutes,
+          });
+          return `scheduler run ${attempt.runId}`;
+        },
+      );
+    } catch (error) {
+      emit(launch.runKey, "launch.uncertain", {
+        reason: (error as Error).message.slice(0, 500),
+      });
+      throw new CliError(
+        "invalid_state",
+        "Dispatch outcome is unknown; use run.reconcile. Nothing is retried",
+      );
+    }
+    const attempt = attemptStore.attempts(projectId, assignmentId).at(-1);
+    const record = attempt?.runId ? runs.get(projectId, attempt.runId) : null;
+    emit(launch.runKey, "launch.confirmed", {
+      runId: record?.runId ?? null,
+      schedulerRunId: record?.externalRunId ?? null,
+    });
+    return {
+      runKey: launch.runKey,
+      digest,
+      dispatched: true,
+      runId: record?.runId ?? null,
+      schedulerRunId: record?.externalRunId ?? null,
+      worktreePath: launch.worktreePath,
+      next: "run.status",
+    };
+  }
+
+  // ------------------------------------------------- an already-bound run --
+  const runKey = runKeyOf();
+  const bound = nativeRuns.get(projectId, runKey);
+  if (!bound) {
+    if (command === "run.reconcile") {
+      const orphan = workspace
+        .active(projectId)
+        .find((lease) => lease.owner === `native:${runKey}`);
+      if (orphan) {
+        workspace.abandon(
+          projectId,
+          orphan.leaseId,
+          orphan.fencingToken,
+          "orphaned before dispatch",
+        );
+        return { runKey, state: "never_dispatched" };
+      }
+    }
+    throw new CliError("not_found", "Run not found in project");
+  }
+  const native: NativeRun = bound;
+  const launch = native.launch as NativeLaunch;
+  const host = await hostFactory(stateDirectory);
+  if (host.environmentId !== launch.environmentId)
+    throw new CliError(
+      "invalid_state",
+      "This run belongs to another T3 environment",
+    );
+  const { scheduler, attempts } = services(host);
+  const latest = () =>
+    attemptStore.attempts(projectId, native.assignmentId).at(-1);
+  const requestKey = `native-start/${sha(projectId + runKey)}`;
+
+  function settleAction(ok: boolean, detail: string): void {
+    const action = actions.find(projectId, requestKey);
+    if (!action || action.state === "completed" || action.state === "denied")
+      return;
+    actions.settle(
+      projectId,
+      action.actionId,
+      "completed",
+      { ok, detail, observedAt: now() },
+      now(),
+    );
+  }
+
+  function releaseLease(reason: string): void {
+    const lease = workspace
+      .active(projectId)
+      .find((entry) => entry.leaseId === native.leaseId);
+    // Abandon, never remove: the agent's work stays on disk for verification.
+    if (lease) {
+      workspace.abandon(projectId, lease.leaseId, lease.fencingToken, reason);
+      emit(runKey, "lease.released", { reason });
+    }
+  }
+
+  function changes() {
+    let changed: string[] = [];
+    let unreadable = false;
+    try {
+      changed = changedPaths(launch.worktreePath, launch.baseCommit);
+    } catch {
+      // A removed or damaged worktree must not leave the run unsettleable.
+      unreadable = true;
+    }
+    const allowed = launch.writeScope.map((path) => ({
+      path,
+      access: "write" as const,
+    }));
+    const within = (path: string) => {
+      try {
+        return scopesConflict([{ path, access: "write" }], allowed);
+      } catch {
+        return false;
+      }
+    };
+    return {
+      changed,
+      worktreeUnreadable: unreadable,
+      outOfScope: allowed.length
+        ? changed.filter((path) => !within(path))
+        : changed,
+      repositoryUnchanged:
+        currentCommit(launch.repositoryRoot) === launch.baseCommit &&
+        !isDirty(launch.repositoryRoot),
+    };
+  }
+
+  const thread = (externalRunId: string) =>
+    agentThread(host, externalRunId, launch);
+
+  /** The agent's last message: untrusted text, shown and never acted on. */
+  function replyOf(step: T3RunStep | undefined): string | null {
+    const value = typeof step?.result === "string" ? step.result : step?.said;
+    return typeof value === "string" ? value.slice(0, 20_000) : null;
+  }
+
+  const neverDispatched = () =>
+    nativeRuns
+      .events(projectId, runKey)
+      .some(
+        (event) =>
+          event.type === "run.reconciled" &&
+          (event.payload as { outcome?: unknown }).outcome ===
+            "never_dispatched",
+      );
+
+  async function status() {
+    if (neverDispatched()) return { runKey, state: "never_dispatched" };
+    const attempt = latest();
+    if (!attempt?.runId)
+      return {
+        runKey,
+        state: "dispatch_unresolved",
+        attempt: attempt?.state ?? null,
+        next: "run.reconcile",
+      };
+    let record = await scheduler.refresh(projectId, attempt.runId);
+    observe(runKey, "run.stage", {
+      stage: record.checkpoint.stage,
+      step: record.checkpoint.step,
+    });
+    const seen = record.externalRunId
+      ? await thread(record.externalRunId)
+      : { step: undefined, ref: null, snapshot: null, wrong: null };
+    const snapshot = seen.snapshot;
+    if (snapshot) {
+      observe(runKey, "thread.observed", {
+        threadId: snapshot.ref.threadId,
+        nativeRunId: snapshot.ref.runId,
+        nativeThreadId: snapshot.nativeThreadId,
+        nativeTurnId: snapshot.nativeTurnId,
+        model: snapshot.model,
+        status: snapshot.status,
+      });
+      for (const approval of snapshot.approvals)
+        observe(runKey, "approval.requested", approval);
+      if (snapshot.usage) observe(runKey, "usage.observed", snapshot.usage);
+    }
+    const wrong = seen.wrong;
+    if (wrong) observe(runKey, "run.refused", { mismatch: wrong });
+    if (wrong && !isTerminal(record.checkpoint.stage)) {
+      // The agent is not the one consented to. Stop it rather than report it.
+      await attempts.cancel(
+        projectId,
+        native.assignmentId,
+        `unexpected ${wrong}`,
+      );
+      record = scheduler.read(projectId, attempt.runId);
+    }
+    const work = changes();
+    const stage = record.checkpoint.stage;
+    if (isTerminal(stage)) {
+      const current = latest();
+      // A cancel closes the assignment too; settle() would leave it open.
+      if (stage === "cancelled")
+        await attempts.cancel(
+          projectId,
+          native.assignmentId,
+          "scheduler reported cancelled",
+        );
+      else if (
+        current &&
+        ["starting", "running", "uncertain"].includes(current.state)
+      )
+        attempts.settle(
+          projectId,
+          native.assignmentId,
+          current.attemptNo,
+          // Success needs a thread that was read, a model that was seen and
+          // matched the consent, a readable worktree with no write outside
+          // the scope, and a repository still at the consented base.
+          stage === "completed" &&
+            snapshot &&
+            snapshot.model !== null &&
+            !wrong &&
+            !work.worktreeUnreadable &&
+            !work.outOfScope.length &&
+            work.repositoryUnchanged
+            ? "succeeded"
+            : "failed",
+          work.worktreeUnreadable
+            ? "the worktree could not be inspected"
+            : work.outOfScope.length
+              ? "changed files outside the approved scope"
+              : wrong
+                ? `unexpected ${wrong}`
+                : !snapshot
+                  ? "the native thread could not be checked"
+                  : snapshot.model === null
+                    ? "the model that ran could not be confirmed"
+                    : !work.repositoryUnchanged
+                      ? "the repository changed during the run"
+                      : `scheduler reported ${stage}`,
+        );
+      const reply = replyOf(seen.step);
+      observe(runKey, "run.finished", {
+        stage,
+        replyDigest: reply === null ? null : sha(reply),
+        ...work,
+      });
+      releaseLease(`run ${stage}`);
+    }
+    return {
+      runKey,
+      stage,
+      // Approximate: waiting for a permission decision counts against it.
+      deadlineAt: isTerminal(stage)
+        ? null
+        : new Date(
+            Date.parse(native.createdAt) + launch.timeoutMinutes * 60_000,
+          ).toISOString(),
+      attempt: latest()?.state ?? null,
+      runId: record.runId,
+      schedulerRunId: record.externalRunId,
+      detail: seen.step?.detail ?? null,
+      reply: replyOf(seen.step),
+      thread: snapshot && {
+        threadId: snapshot.ref.threadId,
+        nativeThreadId: snapshot.nativeThreadId,
+        nativeTurnId: snapshot.nativeTurnId,
+        model: snapshot.model,
+        status: snapshot.status,
+      },
+      approvals: isTerminal(stage) ? [] : (snapshot?.approvals ?? []),
+      usage: snapshot?.usage ?? null,
+      quota: snapshot?.quota ?? null,
+      worktreePath: launch.worktreePath,
+      ...work,
+      verified: false,
+      note: "A finished run is not a verified result; run the frozen checks",
+    };
+  }
+
+  if (command === "run.status") return status();
+
+  if (command === "run.respond") {
+    const requestId = string(input.requestId);
+    const decision = choice(input.decision, ["accept", "decline"] as const);
+    const attempt = latest();
+    if (!attempt?.runId)
+      throw new CliError("invalid_state", "Dispatch is unresolved");
+    const record = scheduler.read(projectId, attempt.runId);
+    if (!record.externalRunId || isTerminal(record.checkpoint.stage))
+      throw new CliError("invalid_state", "Run is not active");
+    const seen = await thread(record.externalRunId);
+    const approval = seen.snapshot?.approvals.find((a) => a.id === requestId);
+    if (!seen.ref || !approval || seen.wrong)
+      throw new CliError(
+        "invalid_state",
+        "No live permission request with that ID",
+      );
+    if (decision === "accept" && (!approval.detail || approval.detailTruncated))
+      throw new CliError(
+        "invalid_state",
+        "The request cannot be shown in full, so it can only be declined",
+      );
+    const key = `native-tool/${sha(JSON.stringify([projectId, runKey, requestId]))}`;
+    const kind = decision === "accept" ? "approve" : "decline";
+    signals.raise({
+      projectId,
+      requestKey: key,
+      seshId: native.seshId,
+      planRevision: native.planRevision,
+      taskId: native.taskId,
+      assignmentId: native.assignmentId,
+      operation: "provider.permission",
+      targetDigest: sha(JSON.stringify(approval)),
+      contractVersion: launch.contract.revision,
+      summary: `Agent permission request (${approval.kind})`,
+      requestedBy: actor,
+      deadlineSeconds: 600,
+      validForSeconds: 600,
+    });
+    const delivered = signals.deliver({
+      projectId,
+      signalKey: `${key}/${kind}`,
+      requestKey: key,
+      kind,
+      actor,
+      contractVersion: launch.contract.revision,
+    });
+    if (delivered.signal.disposition !== "applied")
+      throw new CliError(
+        "invalid_state",
+        "That request was already decided; inspect run.status",
+      );
+    emit(runKey, "approval.decided", { requestId, decision, actor });
+    await host.provider.respond(
+      seen.ref,
+      requestId,
+      decision,
+      `flock-${sha(key + kind)}`,
+    );
+    emit(runKey, "approval.delivered", { requestId, decision });
+    return { runKey, requestId, decision };
+  }
+
+  if (command === "run.stop") {
+    const reason = string(input.reason).slice(0, 200);
+    const attempt = latest();
+    if (!attempt?.runId)
+      throw new CliError(
+        "invalid_state",
+        "Dispatch is unresolved; reconcile first",
+      );
+    const record = await scheduler.refresh(projectId, attempt.runId);
+    if (!isTerminal(record.checkpoint.stage)) {
+      emit(runKey, "run.stop_requested", { reason, actor });
+      await attempts.cancel(projectId, native.assignmentId, reason);
+    }
+    return status();
+  }
+
+  // run.reconcile: settle what is unknown. It observes; it never redispatches.
+  if (neverDispatched()) return { runKey, state: "never_dispatched" };
+  const attempt = latest();
+  const scheduled = attempt ? runs.find(projectId, attempt.runKey) : undefined;
+  if (!attempt || !scheduled) {
+    if (attempt && ["starting", "running", "uncertain"].includes(attempt.state))
+      attempts.settle(
+        projectId,
+        native.assignmentId,
+        attempt.attemptNo,
+        "failed",
+        "no scheduler run was recorded",
+      );
+    else if (!attempt)
+      await attempts.cancel(projectId, native.assignmentId, "never dispatched");
+    settleAction(false, "confirmed never dispatched");
+    releaseLease("never dispatched");
+    observe(runKey, "run.reconciled", { outcome: "never_dispatched" });
+    return { runKey, state: "never_dispatched" };
+  }
+  let record = scheduled;
+  if (record.dispatchState !== "confirmed") {
+    record = await scheduler.reconcile(projectId, attempt.runKey);
+    if (record.dispatchState !== "confirmed") {
+      attempts.settle(
+        projectId,
+        native.assignmentId,
+        attempt.attemptNo,
+        "failed",
+        "scheduler confirms no run exists",
+      );
+      // Certain absence is an ending: record it so nothing waits on this run.
+      runs.advance(
+        projectId,
+        record.runId,
+        {
+          stage: "failed",
+          step: null,
+          sequence: record.checkpoint.sequence + 1,
+          observedAt: now(),
+        },
+        now(),
+      );
+      settleAction(false, "scheduler confirms no run exists");
+      releaseLease("never dispatched");
+      observe(runKey, "run.reconciled", { outcome: "never_dispatched" });
+      return { runKey, state: "never_dispatched" };
+    }
+  }
+  if (record.cancelUncertain)
+    record = await scheduler.reconcileCancel(projectId, record.runId);
+  if (!attempt.runId)
+    attemptStore.bindAttemptRun(
+      projectId,
+      native.assignmentId,
+      attempt.attemptNo,
+      record.runId,
+    );
+  if (["starting", "uncertain"].includes(attempt.state))
+    attemptStore.setAttemptState(
+      projectId,
+      native.assignmentId,
+      attempt.attemptNo,
+      "running",
+      null,
+      null,
+    );
+  settleAction(true, `scheduler run ${record.runId}`);
+  observe(runKey, "run.reconciled", { outcome: "confirmed" });
+  return status();
+}

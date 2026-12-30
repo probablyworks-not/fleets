@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import {
   acceptanceService,
   planService,
@@ -14,6 +15,7 @@ import type {
 } from "@flock/domain";
 import { inspectRepository } from "@flock/integrations";
 import {
+  immediateTransaction,
   sqliteAcceptance,
   sqliteArtifacts,
   sqliteCommandJournal,
@@ -22,7 +24,15 @@ import {
   sqliteSeshes,
 } from "@flock/store";
 import type { DatabaseSync } from "node:sqlite";
-import { array, boolean, choice, integer, object, string } from "./inputs.ts";
+import {
+  array,
+  boolean,
+  choice,
+  integer,
+  object,
+  string,
+  CliError,
+} from "./inputs.ts";
 
 import { verificationCommands, verificationDispatch } from "./verification.ts";
 
@@ -33,6 +43,10 @@ import { contextCommands, contextDispatch } from "./context.ts";
 import { specCommands, specDispatch } from "./specs.ts";
 
 import { nativeCapabilities } from "./native-capabilities.ts";
+
+import { nativeRunCommands, nativeRunDispatch } from "./native-run.ts";
+
+import { adviseCommands, adviseDispatch } from "./advise.ts";
 
 import { conductorCommands, conductorDispatch } from "./conductor.ts";
 
@@ -46,6 +60,8 @@ export const commands = [
   ...specCommands,
   ...conductorCommands,
   ...coordinationCommands,
+  ...nativeRunCommands,
+  ...adviseCommands,
   "init",
   "project.register",
   "project.get",
@@ -62,6 +78,7 @@ export const commands = [
   "goal.history",
   "plan.propose",
   "plan.get",
+  "plan.heads",
   "plan.ready",
   "artifact.put",
   "artifact.put-file",
@@ -153,6 +170,22 @@ export function dispatch(
   input: Record<string, unknown>,
 ): unknown {
   if (command === "runtime.capabilities") return nativeCapabilities(db, input);
+  if ((nativeRunCommands as readonly string[]).includes(command))
+    return nativeRunDispatch(
+      db,
+      dirname(objects),
+      actor,
+      command as (typeof nativeRunCommands)[number],
+      input,
+    );
+  if ((adviseCommands as readonly string[]).includes(command))
+    return adviseDispatch(
+      db,
+      dirname(objects),
+      actor,
+      command as (typeof adviseCommands)[number],
+      input,
+    );
   if ((verificationCommands as readonly string[]).includes(command))
     return verificationDispatch(
       db,
@@ -292,6 +325,41 @@ export function dispatch(
           limit(),
         );
     }
+  }
+
+  if (command === "plan.heads") {
+    const scope = { projectId: project(), seshId: sesh() };
+    const records = sqliteAcceptance(db);
+    // One transaction, so the plan and every task head are from one moment.
+    return immediateTransaction(db, () => {
+      if (records.sesh({ ...scope } as never)?.projectId !== scope.projectId)
+        throw new CliError("not_found", "Session not found in project");
+      const plan = records.latestPlan(scope.seshId);
+      return {
+        plan: plan ?? null,
+        tasks: (plan?.contract.tasks ?? []).map((task) => {
+          const at = {
+            ...scope,
+            planRevision: plan!.revision,
+            taskId: task.id,
+          };
+          const goal = records.latestGoal(scope.seshId, task.goalId);
+          const contract = records.latest(at);
+          return {
+            taskId: task.id,
+            // False once the goal moved on: the plan needs revising.
+            goalCurrent: goal?.revision === task.goalRevision,
+            acceptance: contract
+              ? {
+                  revision: contract.revision,
+                  digest: contract.digest,
+                  decision: records.approval(at, contract)?.decision ?? null,
+                }
+              : null,
+          };
+        }),
+      };
+    });
   }
 
   if (command.startsWith("plan.")) {

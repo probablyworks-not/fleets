@@ -146,3 +146,8 @@ export { sqliteHandoffs } from "./handoffs.ts";
 export { sqliteMerge } from "./merge.ts";
 export { sqliteRevisions } from "./revisions.ts";
 export { sqliteUsage } from "./usage.ts";
+export { sqliteNativeRuns } from "./native-runs.ts";
+export type { NativeRun, NativeRunEvent } from "./native-runs.ts";
+export { sqliteAdvisoryRuns } from "./advisory-runs.ts";
+export type { AdvisoryRun, AdvisoryEvent } from "./advisory-runs.ts";
+export { immediateTransaction } from "./transaction.ts";

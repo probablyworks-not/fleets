@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
   AcceptanceError,
@@ -61,7 +62,6 @@ export const verificationCommands = [
   "docs.propose",
   "runtime.status",
   "run.get",
-  "run.start",
 ] as const;
 type Command = (typeof verificationCommands)[number];
 
@@ -172,13 +172,16 @@ export function verificationDispatch(
       schemaVersion,
       projectId,
       unresolved: recoveryStatus(),
-      nativeDispatch: "unavailable",
+      // Configured means a server descriptor exists, not that it is healthy.
+      nativeDispatch: existsSync(join(dirname(objects), "t3", "server.json"))
+        ? "configured"
+        : "unavailable",
       providerAccount: "unverified",
       quota: "unknown",
       executionMode: "trusted_fixture",
       recoveryPerformed: false,
       ready: false,
-      reason: "Native execution and recovery are not activated by this CLI",
+      reason: "Dispatch is per task through run.prepare and run.start",
     };
   }
   if (command === "run.get") {
@@ -243,11 +246,6 @@ export function verificationDispatch(
       "Current project, plan and goal revision required",
     );
 
-  if (command === "run.start")
-    throw new CliError(
-      "invalid_state",
-      "Native scheduler/provider dispatch is unavailable in this CLI candidate",
-    );
   const artifacts = sqliteArtifacts(db, objects, clock, inspectRepository);
   const acceptance = acceptanceService(
     records,

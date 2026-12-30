@@ -70,6 +70,9 @@ export type RunSnapshot = Readonly<{
     id: string;
     nativeId: string | null;
     kind: string;
+    detail?: string;
+    /** The request is longer than `detail`, so it was not shown in full. */
+    detailTruncated?: true;
   }>[];
 }>;
 
@@ -86,6 +89,8 @@ export interface ProviderAdapter {
   capabilities(): Promise<ProviderCapability[]>;
   start(input: StartInput): Promise<RunRef>;
   resume(previous: RunRef, requestId: string, prompt: string): Promise<RunRef>;
+  /** The latest run of a thread someone else launched, such as a workflow. */
+  threadRun(threadId: string): Promise<RunRef | null>;
   read(ref: RunRef): Promise<RunSnapshot>;
   observe(
     ref: RunRef,

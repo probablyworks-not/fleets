@@ -283,3 +283,49 @@ The earlier exit-1 provider startup failure did not reproduce from plain Termina
 - Fix: extracted the predicate into a named `readsAdvice` function so the scanner and its self-test cannot drift, and added destructuring detection. Applied.
 - Regression: the self-test now asserts the destructured form is caught and that a type declaration and a comment are not. Falsified by restoring the old predicate: **6 pass / 1 fail**.
 - Limitation stated rather than hidden: this is still a **regex over source text, not a type-aware analysis**, and no claim is made that every possible syntax is caught. Two concrete misses were reported and closed; others may exist.
+
+## E2E planning checkpoint — 2026-12-30 (no new BUG ID)
+
+The five successful upstream provider runs at main 8230e15 did not exercise Flock dispatch; its explicit unavailable path is missing composition under B4-01/B2-10, not a newly reproduced product regression. Prior environment failures remain historically recorded. BUG-042 has owner-reported uncommitted lock reconciliation in the frontend worktree, not independent evidence or a merged fix. BUG-043–047 repaired on 2ff5bf7 still require current candidate independent recheck. See [E2E plan](Docs/engineering/END-TO-END-EXECUTION-PLAN.md); no bug closure or status promotion here.
+
+## BUG-048 — a Claude subscription was classified as unsupported (2026-12-30)
+
+- Scope: `packages/runtime/src/provider/t3.ts`; B2-01/B2-08. Severity high: every Claude launch would be refused.
+- Reproduction: read-only `server.getConfig` on isolated T3 0.1.18 reports `claudeAgent` with `auth.type` `"Claude Pro"`. Expected `subscription: confirmed`; actual `unsupported`.
+- Root cause: the adapter matched only the bare words `pro|max|team|enterprise`; its fake fixture never used the real label.
+- Fix: accept an optional `Claude ` prefix. Other values stay unsupported.
+- Regression: `tests/native-run.test.ts` uses the observed label; with the fix reverted alone, 8 of 9 tests failed; restored, 9 pass. Implementer evidence only.
+
+## BUG-049 — Claude and Codex could never be routable (2026-12-30)
+
+- Scope: `packages/runtime/src/provider/t3.ts`; B2-08. Severity high: both providers reported health `unknown`, matching the earlier discovery that "did not meet routing eligibility".
+- Reproduction: same read-only call; `supportedRuntimeModes` is absent for `claudeAgent` and `codex`. Expected supervised support; actual `supervised: null`, health `unknown`.
+- Root cause: absence was read as unestablished. Pinned T3's `providerRuntimeMode` honours the requested mode when the list is absent or empty, falls back to `approval-required` otherwise, and its client shows all modes.
+- Fix: absent or empty means supported; a present list must include `approval-required`; any other shape stays unknown. Each attempt's started mode is still verified on read. Applies only to the pinned 0.1.18.
+- Regression: with the fix reverted alone, 8 of 9 tests failed; restored, 9 pass. Implementer evidence only.
+
+## BUG-050 — a completed native run had no observed model, usage or permission requests (2026-12-30)
+
+- Scope: `packages/runtime/src/provider/t3.ts`, `apps/cli/src/native-run.ts`; B2-01/B4-01. Severity high.
+- Reproduction: live read-only run on T3 0.1.18. The completed attempt has `providerTurnId: null`; the provider turn names it through `runAttemptId` and `providerThreadId`. Expected model, usage and pending requests; actual `model: null`, `usage: null`, and requests filtered to none. The run was still recorded `succeeded`.
+- Root cause: the adapter followed only the attempt-to-turn link, which its fake fixture always filled in; success did not require an observed model.
+- Fix: find the turn from its own attempt and thread ids (latest ordinal); a completed run with no observed model now fails.
+- Regression: two cases in `tests/native-run.test.ts`, both failing before the fix and passing after. The same live run re-read shows `claude-sonnet-5-6` and usage. A live permission request has not yet been observed. Implementer evidence only.
+
+## BUG-051 — launched agents inherited the owner's permission rules (2026-12-30)
+
+- Scope: `apps/cli/src/native-server.ts`; B2-03/B4-01. Severity critical: Supervised mode did not supervise.
+- Reproduction: live write run on T3 0.1.18 edited the file with no permission request. The owner's Claude settings use `acceptEdits` and allow `Edit`, `Write`, `Bash(rm:*)`, `curl`, `python3`, `git commit` and more. Expected every change and command to be asked; actual the allowed ones run unasked.
+- Root cause: T3 starts Claude with user, project and local settings; ADR-018 assumed the runtime mode alone was the boundary.
+- Fix: the Flock-owned server sets `launchArgs` `--setting-sources= --strict-mcp-config`; dispatch is refused without it, and for Codex, whose isolation is unverified. Claude's settings are not edited.
+- Recheck: live, the same edit asked permission and the file stayed unchanged while waiting; input tokens 65.7k to 47.3k. Deterministic refusal cases in `tests/native-run.test.ts`. Likely also stops a repository's `CLAUDE.md` loading; not confirmed. Self-review only.
+
+## BUG-052 — waiting for a person used up the step limit (2026-12-30)
+
+- Scope: run bounds. Severity medium. A live write run asked permission at once, the answer came after 12 minutes, T3 had stopped the turn at its 5 minute limit.
+- Cause: the step timeout includes approval waiting; nothing showed a deadline.
+- Fix: default 30 minutes (was 10), `run.status.deadlineAt`. The limit still counts waiting. A late answer is refused `Run is not active` (observed).
+
+## BUG-053 — six dispatch defects found by self-review (2026-12-30)
+
+Each had a failing test in `tests/native-run.test.ts` before the fix. (1) A request cut at 4000 characters, or with no text, could be accepted: now shown to 64,000, and such requests can only be declined. (2) A run whose repository moved succeeded: now fails. (3) A change hidden by `assume-unchanged` or `skip-worktree` was not reported: now is. (4) A removed worktree made the run unsettleable and blocked the project: now fails and releases. (5) A second `run.reconcile` after a never-started run threw: now repeats its answer. (6) A launch failing after assignment left the task assigned for good: now cancelled. A suspected seventh (undeliverable decision wedging a request) did not reproduce and was not changed.

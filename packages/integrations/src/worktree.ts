@@ -264,3 +264,36 @@ export function currentCommit(repoRoot: string): string {
   const root = canonicalDirectory(repoRoot, "repository root");
   return git(root, ["rev-parse", "HEAD"]).trim();
 }
+
+/**
+ * Every path that differs from the base commit, whether committed, staged,
+ * unstaged or untracked. A rename reports both names.
+ */
+export function changedPaths(worktree: string, baseCommit: string): string[] {
+  const root = canonicalDirectory(worktree, "worktree path");
+  if (!commitPattern.test(baseCommit)) {
+    throw new WorktreeError("invalid_input", "Expected a full base commit");
+  }
+  const split = (out: string) => out.split("\0").filter(Boolean);
+  return [
+    ...new Set([
+      ...split(
+        git(root, [
+          "diff",
+          "--no-renames",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--name-only",
+          "-z",
+          baseCommit,
+          "--",
+        ]),
+      ),
+      ...split(git(root, ["ls-files", "--others", "-z"])),
+      // A hidden index flag makes diff skip the file, so report it (BUG-004).
+      ...split(git(root, ["ls-files", "-v", "-z"]))
+        .filter((entry) => /^[a-zS] /.test(entry))
+        .map((entry) => entry.slice(2)),
+    ]),
+  ].sort();
+}

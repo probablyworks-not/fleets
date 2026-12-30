@@ -2,6 +2,24 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (native dispatch behind run.start, B4-01/B2-08)
+
+### Added
+
+- Live Conductor advice (B5-19): `conductor.advise.prepare/start/status/stop`, schema 36, ADR-019. One live advice turn completed.
+- `plan.heads`: the current plan with each task's acceptance head in one read.
+- `run.prepare`, `run.start`, `run.status`, `run.respond`, `run.stop`, `run.reconcile`, `run.events`; a Flock-owned T3 server (`pnpm native:serve`) and a disposable hand trial (`pnpm native:trial`, [guide](Docs/engineering/NATIVE-TRIAL.md)). Schema 35. Contract: API-CONTRACT "Native execution v1", ADR-018. Unreviewed; one live read-only Claude run has completed through Flock.
+
+### Fixed
+
+- BUG-048 and BUG-049: the provider adapter could not route to either Claude or Codex.
+- BUG-050: model, usage and permission requests were invisible on real T3; an unobserved model no longer counts as success.
+- BUG-051 (critical): launched agents inherited the owner's Claude permission rules. BUG-052 and BUG-053: step limit visibility and six dispatch defects.
+
+### Changed
+
+- **Breaking:** `run.start` no longer always refuses; it requires a configured server and an exact consent digest. `runtime.status.nativeDispatch` may be `configured`. A run confirmed never dispatched no longer counts as unresolved.
+
 ## [Unreleased] — 2026-12-30 (B5 coordination: the five unblocked rows)
 
 ### Added
@@ -500,3 +518,13 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 ### Investigation — Claude native completion and temporary Codex harness correction (2026-12-29)
 
 - One T3 Claude supervised read task completed, actual Read tool and result verified in isolated evidence. Prior timeout not reproduced. Second T3 Codex task paused for approval and diagnostic harness rejected valid -c wrapper; BUG-041 offline fix in scratch only, no further live execution or Flock source change. No gate advancement.
+
+## [Unreleased] — 2026-12-30 (E2E execution planning)
+
+### Changed
+
+- Added [real-agent end-to-end execution plan](Docs/engineering/END-TO-END-EXECUTION-PLAN.md) and [backend Claude handoff](Docs/engineering/CLAUDE-E2E-HANDOFF.md), aligned with existing B2–B6 and UI phase gates. Updated tracker/roadmap to distinguish published upstream-provider evidence, branch-scoped frontend fixture evidence and missing Flock dispatch composition. Documentation only; no implementation, policy, dependency or gate change.
+
+## [Unreleased] — 2026-12-30 (Memory V2 planning)
+
+- Added [Memory V2 planning package](Docs/memoryv2/README.md), including product requirements, UI-agent handoff and coding-agent handoff with worked examples, phase exits and verification expectations. Documentation only; existing memory/backend/frontend gates remain unchanged.

@@ -259,6 +259,47 @@ export function conductorIntake(
 
   return {
     /**
+     * The question an advisor must answer: the same floor and candidates
+     * `propose` will check the advice against. Records nothing.
+     */
+    advisorRequest(
+      input: Readonly<{
+        projectId: string;
+        intent: string;
+        examples?: readonly string[];
+        exclusions?: readonly string[];
+        contextId: string;
+        contextDigest: string;
+        authorizedScope?: readonly Scope[];
+      }>,
+    ): AdvisorRequest {
+      const intent = text(input?.intent, "Intent");
+      if (intent.length > 2000) {
+        throw new ConductorError(
+          "invalid_input",
+          "Intent must be at most 2000 characters",
+        );
+      }
+      const examples = lines(input.examples, "Examples");
+      const exclusions = lines(input.exclusions, "Exclusions");
+      return store.transaction(() => {
+        const id = project(input.projectId);
+        const seshes = store.openSeshes(id);
+        const floor = classifyGoal(intent, seshes);
+        return {
+          projectId: id,
+          contextId: identifier(input.contextId, "Context ID"),
+          contextDigest: text(input.contextDigest, "Context digest"),
+          goal: { intent, examples, exclusions },
+          floor,
+          candidates: describe(floor, seshes),
+          authorizedScope: input.authorizedScope ?? Object.freeze([]),
+          maxTasks: defaultMaxTasks,
+        };
+      });
+    },
+
+    /**
      * Analyze a goal and record a routing proposal. Read-only with respect to
      * Sessions, goals, plans and execution.
      */

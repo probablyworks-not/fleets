@@ -112,3 +112,5 @@ export type {
   InvalidationStore,
   RevisedTask,
 } from "./revision.ts";
+export { adviceFromReply, advisorPrompt } from "./live-advisor.ts";
+export type { LiveAdvice } from "./live-advisor.ts";

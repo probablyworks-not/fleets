@@ -5,5 +5,6 @@ export {
   t3WorkflowScheduler,
   t3WorkflowIdentity,
   t3WorkflowKey,
+  t3RunSteps,
 } from "./t3-workflow.ts";
-export type { T3WorkflowCommand } from "./t3-workflow.ts";
+export type { T3WorkflowCommand, T3RunStep } from "./t3-workflow.ts";

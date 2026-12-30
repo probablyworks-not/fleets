@@ -10,6 +10,8 @@ pnpm --silent cli --help
 pnpm --silent demo
 ```
 
+Native agent runs (`run.prepare`, `run.start` and the rest) are described in [NATIVE-TRIAL](../../Docs/engineering/NATIVE-TRIAL.md).
+
 The CLI exits after each command. On success it emits `{"ok":true,"result":...}` on stdout. Known command errors emit `{"ok":false,"error":{"code":...,"message":...}}` on stderr and exit 2. Unexpected errors exit 1. The supported launcher excludes Node's experimental warning from the JSON interface. SQLite remains experimental on the pinned Node baseline.
 
 | Operation                                       | Request fields                                                                                                                                                                                                                                       |

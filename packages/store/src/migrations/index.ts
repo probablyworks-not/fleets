@@ -1429,6 +1429,73 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'A usage event is superseded once'); END;
   CREATE TRIGGER provider_usage_no_delete BEFORE DELETE ON provider_usage_events
   BEGIN SELECT RAISE(ABORT, 'Usage history is retained'); END;`,
+  // Native dispatch (B4-01/B2-08). One immutable launch binding per run key,
+  // written before any external effect, plus the append-only run event log.
+  `CREATE TABLE native_runs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    run_key TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    launch_digest TEXT NOT NULL CHECK (length(launch_digest) = 64),
+    launch TEXT NOT NULL CHECK (json_valid(launch)),
+    lease_id TEXT NOT NULL,
+    assignment_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, run_key)
+  ) STRICT;
+  CREATE TRIGGER native_runs_immutable BEFORE UPDATE ON native_runs
+  BEGIN SELECT RAISE(ABORT, 'A native launch binding is immutable'); END;
+  CREATE TRIGGER native_runs_no_delete BEFORE DELETE ON native_runs
+  BEGIN SELECT RAISE(ABORT, 'Native launch history is retained'); END;
+  CREATE TABLE native_run_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    run_key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    observed_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, run_key)
+      REFERENCES native_runs(project_id, run_key)
+  ) STRICT;
+  CREATE INDEX native_run_events_run
+    ON native_run_events(project_id, run_key, seq);
+  CREATE TRIGGER native_run_events_immutable BEFORE UPDATE ON native_run_events
+  BEGIN SELECT RAISE(ABORT, 'A run event is immutable'); END;
+  CREATE TRIGGER native_run_events_no_delete BEFORE DELETE ON native_run_events
+  BEGIN SELECT RAISE(ABORT, 'Run history is retained'); END;`,
+  // B5-19: a Conductor advice run happens before any Session exists, so it
+  // cannot live in the run tables, which require one.
+  `CREATE TABLE advisory_runs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    advice_key TEXT NOT NULL,
+    launch_digest TEXT NOT NULL CHECK (length(launch_digest) = 64),
+    launch TEXT NOT NULL CHECK (json_valid(launch)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, advice_key)
+  ) STRICT;
+  CREATE TRIGGER advisory_runs_immutable BEFORE UPDATE ON advisory_runs
+  BEGIN SELECT RAISE(ABORT, 'An advice launch is immutable'); END;
+  CREATE TRIGGER advisory_runs_no_delete BEFORE DELETE ON advisory_runs
+  BEGIN SELECT RAISE(ABORT, 'Advice history is retained'); END;
+  CREATE TABLE advisory_run_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    advice_key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    observed_at TEXT NOT NULL,
+    FOREIGN KEY (project_id, advice_key)
+      REFERENCES advisory_runs(project_id, advice_key)
+  ) STRICT;
+  CREATE INDEX advisory_run_events_run
+    ON advisory_run_events(project_id, advice_key, seq);
+  CREATE TRIGGER advisory_run_events_immutable
+  BEFORE UPDATE ON advisory_run_events
+  BEGIN SELECT RAISE(ABORT, 'An advice event is immutable'); END;
+  CREATE TRIGGER advisory_run_events_no_delete
+  BEFORE DELETE ON advisory_run_events
+  BEGIN SELECT RAISE(ABORT, 'Advice history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

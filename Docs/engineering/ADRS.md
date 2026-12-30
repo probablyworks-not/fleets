@@ -202,3 +202,15 @@ Everything an advisor returns passes through a reducer that enforces this by con
 - Generalizing the context subject touches `context_packs`, which is immutable by trigger, so it is an additive migration with existing task packs preserved, not a rewrite.
 - Measuring whether the advisor is actually better than the floor needs a held-out set of real routing decisions judged by a human. Until that exists, **no quality claim may be made** — "smarter" is a design intent in this ADR, not a measured result.
 - Accepted debt stated up front: no semantic conflict detection beyond same-subject-equal-authority (inherited from ADR-014); no learning loop (that is B7-01 and stays behind its own approval and holdout evaluation); no multi-process concurrency guarantees for context reads.
+
+### ADR-018 — native dispatch is a pinned T3 workflow, consented by launch digest (2026-12-30, proposed)
+
+Implements the B0-09 selection (T3 Workflows alone schedules) rather than launching threads directly over MCP as ADR-002's B2-01 refinement does: a direct thread launch would have no scheduler checkpoint. Flock installs one digest-pinned `flock-task` workflow whose only step is one supervised `T3.agent`. The provider adapter is used to check eligibility, read the thread and answer permission requests. Consent is the digest of the whole launch, prompt included.
+
+Costs: T3 0.1.18 retries a failed agent turn once inside that step, so the bound is two provider turns, not one. Scope violations are detected after the run, not prevented; Supervised mode is the preventive boundary and there is no OS sandbox. Not accepted until an independent reviewer and the user decide.
+
+**ADR-018 correction (2026-12-30).** Supervised mode is a boundary only when the agent does not load personal or repository permission rules (BUG-051). The Flock server now excludes all setting sources and outside MCP servers. There is still no OS sandbox.
+
+### ADR-019 — live advice is one tool-less supervised turn outside the run tables (2026-12-30, proposed)
+
+Implements B5-19 on the user's instruction to complete the Conductor; ADR-017's law is unchanged. Advice precedes any Session, and run records require one, so it has two append-only tables and reuses the scheduler adapter, provider gates and thread checks. Flock fills every envelope field but the suggestion. A permission request, a written file, an unexpected thread or a reply outside the schema discards the advice; nothing is repaired or retried. A suggested template and roles are returned for `conductor.staff`; no model-written task graph is accepted. Not evidence that advice helps: that is B5-20, which needs a human-judged held-out set.

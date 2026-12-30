@@ -75,6 +75,50 @@ function owns(ref: WorkflowRef) {
     );
 }
 
+export type T3RunStep = Readonly<{
+  name: string;
+  kind: string;
+  status: string;
+  detail: string | null;
+  threadId: string | null;
+  result: unknown;
+  said: unknown;
+}>;
+
+/** The steps of one run, including the native thread an agent step launched. */
+export async function t3RunSteps(
+  run: T3WorkflowCommand,
+  externalRunId: string,
+): Promise<T3RunStep[]> {
+  const outcome = await run(["workflow", "show", externalRunId, "--json"]);
+  if (outcome.exitCode !== 0 || outcome.stdout.length > 8 * 1024 * 1024)
+    throw new SchedulerError("unavailable", "T3 workflow show failed");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(outcome.stdout);
+  } catch {
+    throw new SchedulerError("protocol", "T3 returned invalid JSON");
+  }
+  const { reply, id } = runRecord(parsed);
+  if (id !== externalRunId || !Array.isArray(reply.steps))
+    throw new SchedulerError("protocol", "T3 returned another run");
+  return reply.steps.map((value) => {
+    const step = record(value);
+    return {
+      name: text(step.name, "step name"),
+      kind: text(step.kind, "step kind"),
+      status: text(step.status, "step status"),
+      detail: typeof step.detail === "string" ? step.detail : null,
+      threadId:
+        typeof step.threadId === "string" && step.threadId
+          ? step.threadId
+          : null,
+      result: step.result ?? null,
+      said: step.said ?? null,
+    };
+  });
+}
+
 export function t3WorkflowScheduler(
   run: T3WorkflowCommand,
   _clock: () => Date,
