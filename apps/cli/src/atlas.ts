@@ -245,6 +245,7 @@ export function atlasDispatch(
     const { body, ...rest } = snapshot;
     return {
       ...rest,
+      root,
       moduleCount: body.modules.length,
       edgeCount: body.edges.length,
       skipped: body.skipped,
@@ -477,9 +478,33 @@ export function atlasDispatch(
     case "atlas.propose": {
       const wanted = object(input.entry);
       const entry = entryOf(root, wanted);
+      // A retried proposal returns the first one rather than adding another.
+      const reference = `atlas.propose:${string(input.idempotencyKey)}`;
+      const proposal = proposalFor(entry, wanted, actor, actor);
+      const earlier = memory()
+        .records()
+        .find((record) =>
+          record.sources.some((source) => source.reference === reference),
+        );
+      if (earlier) {
+        if (
+          memory().body(earlier.revision.bodyDigest) !== proposal.content.body
+        )
+          throw new CliError(
+            "idempotency_conflict",
+            "This key already proposed something else",
+          );
+        return viewOf(earlier);
+      }
       const record = memory().propose(
         entry.type === "finding" ? "agent_observation" : "learning",
-        proposalFor(entry, wanted, actor, actor),
+        {
+          ...proposal,
+          sources: [
+            ...proposal.sources,
+            { kind: "event", reference, revision: null, digest: null },
+          ],
+        },
       );
       return viewOf(record);
     }

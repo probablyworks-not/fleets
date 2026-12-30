@@ -1,6 +1,7 @@
 export class CliError extends Error {
   readonly code:
     | "invalid_input"
+    | "idempotency_conflict"
     | "invalid_state_path"
     | "not_found"
     | "stale_revision"

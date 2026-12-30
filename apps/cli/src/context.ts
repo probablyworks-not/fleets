@@ -162,6 +162,21 @@ export type AgentKnowledgeRequest = Readonly<{
 const knowledgeBudgetBytes = 32 * 1024;
 
 /**
+ * The goal's own words as a full-text query, so that within one level of
+ * authority the knowledge about this task is taken first when the budget is
+ * short. It ranks and never excludes.
+ */
+function goalQuery(goal: string): string | null {
+  const words = new Set(goal.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  return words.size
+    ? [...words]
+        .slice(0, 12)
+        .map((word) => `"${word}"`)
+        .join(" OR ")
+    : null;
+}
+
+/**
  * The knowledge an assigned agent is sent, narrowest scope first: the Session,
  * the agent's own, its role's, the project's, then global. It is composed from
  * what is approved and in effect now, so a revoked or forgotten memory is
@@ -197,7 +212,7 @@ export function agentKnowledge(
         title: `Task ${wanted.taskId}`,
         goal: wanted.expectedResult.slice(0, 4096),
       },
-      query: null,
+      query: goalQuery(wanted.expectedResult),
       budgetBytes: knowledgeBudgetBytes,
       maxItems: 40,
     };

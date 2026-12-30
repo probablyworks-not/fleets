@@ -79,8 +79,15 @@ function setup(t: TestContext) {
     const project = await call("project.register", { root: repo });
     const projectId = project.id as string;
     const scope = { kind: "project", projectId };
+    let proposals = 0;
     const atlas = (command: string, input: Json = {}) =>
-      call(command, { projectId, ...input });
+      call(command, {
+        projectId,
+        ...(command === "atlas.propose"
+          ? { idempotencyKey: `p${(proposals += 1)}` }
+          : {}),
+        ...input,
+      });
     const approve = async (view: Json) =>
       call("memory.decide", {
         scope,
@@ -214,6 +221,18 @@ test("a route survives restart, reaches an agent once approved and marks changed
   await atlas("atlas.build");
   const proposed = await atlas("atlas.propose", { entry: route });
   assert.equal(proposed.status, "candidate");
+  const retry = await atlas("atlas.propose", {
+    entry: route,
+    idempotencyKey: "p1",
+  });
+  assert.equal(retry.memoryId, proposed.memoryId);
+  await assert.rejects(
+    atlas("atlas.propose", {
+      entry: { ...route, title: "Something else" },
+      idempotencyKey: "p1",
+    }),
+    { code: "idempotency_conflict" },
+  );
   assert.doesNotMatch(knowledge().section, /Changing memory selection/);
   assert.deepEqual(
     (await atlas("atlas.search", { lens: "routes" })).results,

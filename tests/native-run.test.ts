@@ -802,6 +802,19 @@ test("what one run learned reaches the next only after a person approves it", as
   assert.notEqual(after.digest, before.digest);
 });
 
+test("knowledge about the task's goal is taken before newer unrelated knowledge", async (t) => {
+  const s = await withAgent(t);
+  const project = { kind: "project", projectId: s.projectId };
+  const relevant = await s.remember(project, "a", "The marker lives in notes");
+  const unrelated = await s.remember(project, "b", "Deploys happen on Fridays");
+  await s.assign();
+  const prepared = await s.native("run.prepare", s.agentLaunch);
+  assert.deepEqual(
+    prepared.launch.knowledge.items.map((item: Json) => item.memoryId),
+    [relevant, unrelated],
+  );
+});
+
 test("revoked or forgotten knowledge is not sent, even after consent", async (t) => {
   const s = await withAgent(t);
   const project = { kind: "project", projectId: s.projectId };
