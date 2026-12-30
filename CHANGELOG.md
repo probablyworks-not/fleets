@@ -2,6 +2,18 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (core workspace: host, agents, Codex isolation)
+
+### Added
+
+- `host.status`, `host.shutdown`, `run.list`; `run.status` reports the deadline, requested settings and why a permission request cannot be accepted.
+- Named project agents: `agent.capabilities/create/update/disable/get/list`, `session.member.add/remove/list`, `task.assign/assignments`. None of them starts a worker.
+- A Flock-owned Codex home, so Codex can be launched without the person's configuration or rules (ADR-020). Fixture-tested only; no live Codex run.
+
+### Security
+
+- A permission request whose reason is blank, truncated or past its deadline cannot be accepted. A second host on the same state is refused. Codex is refused over a repository `.codex` folder.
+
 ## [Unreleased] — 2026-12-30 (desktop-started native host)
 
 ### Fixed

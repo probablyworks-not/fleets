@@ -147,6 +147,9 @@ function packOf(row: Row): ContextPack {
     itemCount: count(row.item_count, "item_count"),
     omissionCount: count(row.omission_count, "omission_count"),
     digest: text(row.digest, "digest"),
+    ...(row.layers === null || row.layers === undefined
+      ? {}
+      : { layers: JSON.parse(text(row.layers, "layers")) as MemoryScope[] }),
   });
 }
 
@@ -185,8 +188,8 @@ export function sqliteContext(db: DatabaseSync): ContextRepository {
       id, schema_version, scope_kind, project_id, sesh_id, role,
       task_id, task_title, task_goal, task_digest, query, at,
       assembled_at, assembled_by, budget_bytes, used_bytes,
-      item_count, omission_count, digest, consumer_kind, consumer_role
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      item_count, omission_count, digest, consumer_kind, consumer_role, layers
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `);
   const insertItem = db.prepare(`
     INSERT INTO context_pack_items (
@@ -266,6 +269,7 @@ export function sqliteContext(db: DatabaseSync): ContextRepository {
         pack.digest,
         pack.consumer.kind,
         pack.consumer.role,
+        pack.layers ? JSON.stringify(pack.layers) : null,
       );
       for (const item of items) {
         insertItem.run(

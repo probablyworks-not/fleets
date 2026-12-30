@@ -14,6 +14,7 @@ import { projectService, scopesConflict } from "@flock/domain";
 import {
   captureCandidateIdentity,
   changedPaths,
+  commitHasPath,
   currentCommit,
   inspectRepository,
   isDirty,
@@ -230,6 +231,12 @@ export async function nativeRunDispatch(
     if (timeoutMinutes < 1 || timeoutMinutes > 60)
       throw new CliError("invalid_input", "Timeout is 1 to 60 minutes");
     const driver = await fitProvider(host, instanceId, model, now());
+    // Codex reads a repository's own .codex folder, which could widen the run.
+    if (driver === "codex" && commitHasPath(root, candidate.head, ".codex"))
+      throw new CliError(
+        "invalid_state",
+        "This repository has a .codex folder, which Flock cannot isolate Codex from",
+      );
 
     const brief = sqliteBriefs(db, () => {
       throw new Error("Dispatch never appends a plan");

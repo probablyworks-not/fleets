@@ -260,6 +260,19 @@ export function removeWorktree(repoRoot: string, path: string): void {
   git(root, ["worktree", "remove", "--", target]);
 }
 
+/** Whether a commit holds that path, so a worktree made from it would too. */
+export function commitHasPath(
+  repoRoot: string,
+  commit: string,
+  path: string,
+): boolean {
+  const root = canonicalDirectory(repoRoot, "repository root");
+  if (!commitPattern.test(commit)) {
+    throw new WorktreeError("invalid_input", "Expected a full base commit");
+  }
+  return git(root, ["ls-tree", "-z", "--name-only", commit, "--", path]) !== "";
+}
+
 export function currentCommit(repoRoot: string): string {
   const root = canonicalDirectory(repoRoot, "repository root");
   return git(root, ["rev-parse", "HEAD"]).trim();

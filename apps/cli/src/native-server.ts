@@ -11,6 +11,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  codexConfigToml,
   flockTaskWorkflowName,
   flockTaskWorkflowSource,
   nativeServerSettings,
@@ -22,7 +23,12 @@ import {
   shutdownRequested,
   writeHeartbeat,
 } from "./host-control.ts";
-import { serverDirectory, t3Command, t3Environment } from "./native-host.ts";
+import {
+  codexHomeDirectory,
+  serverDirectory,
+  t3Command,
+  t3Environment,
+} from "./native-host.ts";
 import { statePaths } from "./state.ts";
 
 const [state] = process.argv.slice(2);
@@ -42,9 +48,12 @@ if (running === "ready" || running === "starting") {
 }
 mkdirSync(join(baseDir, "userdata"), { recursive: true, mode: 0o700 });
 mkdirSync(join(baseDir, "workflows"), { recursive: true, mode: 0o700 });
+const codexHome = codexHomeDirectory(baseDir);
+mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+writeFileSync(join(codexHome, "config.toml"), codexConfigToml, { mode: 0o600 });
 writeFileSync(
   join(baseDir, "userdata", "settings.json"),
-  JSON.stringify(nativeServerSettings()),
+  JSON.stringify(nativeServerSettings(codexHome)),
   { mode: 0o600 },
 );
 writeFileSync(

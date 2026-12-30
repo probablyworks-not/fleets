@@ -1,11 +1,18 @@
 /** The Flock-owned local T3 server: where it is and how to talk to it. */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   claudeLaunchArgs,
+  codexConfigToml,
   t3LoopbackWire,
   t3ProviderAdapter,
 } from "@flock/runtime";
@@ -19,6 +26,10 @@ export type NativeHost = Readonly<{
   workflowDigest: string;
   /** Whether Claude is started without the person's own settings. */
   isolated: boolean;
+  /** Whether Codex runs from Flock's own home; absent means it does not. */
+  codexIsolated?: boolean;
+  /** Where the person signs Codex in for Flock. */
+  codexHome?: string;
   t3: T3WorkflowCommand;
   provider: ProviderAdapter;
 }>;
@@ -76,6 +87,51 @@ export function isolationConfigured(baseDir: string): boolean {
   }
 }
 
+export const codexHomeDirectory = (baseDir: string) =>
+  join(baseDir, "codex-home");
+
+/**
+ * True only when the server points Codex at Flock's own home, that home holds
+ * exactly Flock's configuration, and nothing in it could answer a permission
+ * request or add instructions. Anything unclear is false.
+ */
+export function codexIsolationConfigured(
+  baseDir: string,
+  systemDirectory = "/etc/codex",
+): boolean {
+  try {
+    const home = codexHomeDirectory(baseDir);
+    const settings = object(
+      JSON.parse(
+        readFileSync(join(baseDir, "userdata", "settings.json"), "utf8"),
+      ),
+    );
+    const config = object(
+      object(object(settings.providerInstances).codex).config,
+    );
+    if (Object.keys(config).join() !== "homePath" || config.homePath !== home)
+      return false;
+    if (readFileSync(join(home, "config.toml"), "utf8") !== codexConfigToml)
+      return false;
+    const forbidden = ["AGENTS.md", "AGENTS.override.md", "hooks.json"];
+    if (
+      forbidden.some((name) =>
+        lstatSync(join(home, name), { throwIfNoEntry: false }),
+      )
+    )
+      return false;
+    if (
+      lstatSync(join(home, "rules"), { throwIfNoEntry: false }) &&
+      readdirSync(join(home, "rules")).length
+    )
+      return false;
+    // System-wide configuration would apply underneath Flock's.
+    return !lstatSync(systemDirectory, { throwIfNoEntry: false });
+  } catch {
+    return false;
+  }
+}
+
 export const nativeHost: NativeHostFactory = async (stateDirectory) => {
   const baseDir = serverDirectory(stateDirectory);
   const file = join(baseDir, "server.json");
@@ -94,6 +150,13 @@ export const nativeHost: NativeHostFactory = async (stateDirectory) => {
         : "The native host is not running; its old descriptor is ignored. Start it again",
     );
   const server = object(JSON.parse(readFileSync(file, "utf8")));
+  // Flock owns this file and restores it, so a trust entry or server that a
+  // past turn added cannot carry into the next one.
+  const codexHome = codexHomeDirectory(baseDir);
+  if (lstatSync(codexHome, { throwIfNoEntry: false })?.isDirectory())
+    writeFileSync(join(codexHome, "config.toml"), codexConfigToml, {
+      mode: 0o600,
+    });
   const origin = string(server.origin);
   const environmentId = string(server.environmentId);
   const t3 = t3Command(baseDir);
@@ -119,6 +182,8 @@ export const nativeHost: NativeHostFactory = async (stateDirectory) => {
       .update(readFileSync(join(baseDir, "workflows", "flock-task.ts")))
       .digest("hex"),
     isolated: isolationConfigured(baseDir),
+    codexIsolated: codexIsolationConfigured(baseDir),
+    codexHome,
     t3,
     provider: t3ProviderAdapter(
       t3LoopbackWire(origin, { mcpBearer: bearer, rpcBearer: bearer }),

@@ -95,6 +95,13 @@ export type ContextRequest = Readonly<{
   budgetBytes: number;
   /** Maximum number of items, independent of the byte budget. */
   maxItems: number;
+  /**
+   * Further scopes whose approved knowledge composes with `scope`, narrowest
+   * first: an agent's own, its role's, the project's, then global. Scope
+   * inheritance is opt-in, so a request without it selects exactly as before.
+   * A layer must be global or in the same project.
+   */
+  layers?: readonly MemoryScope[];
 }>;
 
 export type ContextPack = Readonly<{
@@ -113,6 +120,8 @@ export type ContextPack = Readonly<{
   itemCount: number;
   omissionCount: number;
   digest: string;
+  /** Present only when other scopes were composed in. */
+  layers?: readonly MemoryScope[];
 }>;
 
 export type ContextPackItem = Readonly<{
@@ -165,6 +174,19 @@ export type ContextPackContent = Readonly<{
   item: ContextPackItem;
   /** Null when the body object is gone — a forgotten memory, say. */
   body: string | null;
+}>;
+
+/** What a request would select, computed and not recorded. */
+export type ContextSelection = Readonly<{
+  scope: MemoryScope;
+  layers: readonly MemoryScope[];
+  consumer: ContextConsumer;
+  at: string;
+  usedBytes: number;
+  items: readonly ContextPackItem[];
+  omissions: readonly ContextPackOmission[];
+  /** The scope each selected memory came from, by memory id. */
+  origins: Readonly<Record<string, MemoryScope>>;
 }>;
 
 export type ContextRepository = {
@@ -320,6 +342,8 @@ export function contextPackPreimage(
       omission.reason,
       omission.detail,
     ]),
+    // Appended only when present, so every earlier pack still verifies.
+    ...(pack.layers ? [pack.layers] : []),
   ]);
 }
 
@@ -447,168 +471,226 @@ export function contextService(
     return all;
   }
 
+  /** Validate a request and choose its knowledge. Reads only. */
+  function selection(actor: string, request: ContextRequest) {
+    if (!request || typeof request !== "object") {
+      throw new MemoryError("invalid_input", "Expected a context request");
+    }
+    const scope = requireScope(request.scope);
+    if ((request.consumer === undefined) === (request.task === undefined)) {
+      throw new MemoryError(
+        "invalid_input",
+        "Expected exactly one of consumer or task",
+      );
+    }
+    const consumer =
+      request.consumer === undefined
+        ? taskAsConsumer(request.task as ContextTask)
+        : validateContextConsumer(request.consumer);
+    permitConsumer(actor, scope, consumer);
+    const layers = (request.layers ?? []).map((layer) => {
+      const validated = requireScope(layer);
+      const projectId = scopeProject(validated);
+      if (projectId !== null && projectId !== scopeProject(scope)) {
+        throw new MemoryError(
+          "unauthorized",
+          "A context layer cannot come from another project",
+        );
+      }
+      permit(actor, validated);
+      return validated;
+    });
+    const budgetBytes = positiveInteger(
+      request.budgetBytes,
+      "context budget",
+      maxContextBudgetBytes,
+    );
+    const maxItems = positiveInteger(
+      request.maxItems,
+      "context item limit",
+      500,
+    );
+    const query = request.query ?? null;
+    if (query !== null && (typeof query !== "string" || query.trim() === "")) {
+      throw new MemoryError("invalid_input", "Invalid context query");
+    }
+    const at = now();
+
+    return records.transaction(() => {
+      const relevance = new Map<string, number>();
+      const origins = new Map<string, MemoryScope>();
+      const found: MemoryRecord[] = [];
+      for (const layer of [scope, ...layers]) {
+        if (query !== null) {
+          // A failed query must not quietly become "no relevance signal": the
+          // caller asked for a ranked pack and is told the query was bad.
+          for (const hit of memories.search(layer, query, at, 100)) {
+            relevance.set(hit.memoryId, hit.relevance);
+          }
+        }
+        for (const record of candidates(layer, at)) {
+          if (origins.has(record.entry.memoryId)) continue;
+          origins.set(record.entry.memoryId, layer);
+          found.push(record);
+        }
+      }
+
+      const ranked: Candidate[] = found
+        .map((record) => ({
+          record,
+          authority: memoryAuthority(record.entry.kind),
+          relevance: relevance.get(record.entry.memoryId) ?? 0,
+          taskMatch:
+            record.revision.applicability.includes(consumer.id) ||
+            record.revision.tags.includes(consumer.id),
+          effectiveFrom: record.revision.effectiveFrom,
+        }))
+        .sort(compareCandidates);
+
+      // Entries making competing claims about the same subject at equal
+      // authority are surfaced, never silently resolved: none of them enters
+      // the pack, and each is recorded as an omission a reader can act on.
+      const groups = new Map<string, Candidate[]>();
+      for (const candidate of ranked) {
+        const key = `${candidate.record.revision.subject}\u0000${candidate.authority}`;
+        const group = groups.get(key);
+        if (group) group.push(candidate);
+        else groups.set(key, [candidate]);
+      }
+      const conflicted = new Set<string>();
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        for (const candidate of group) {
+          conflicted.add(candidate.record.entry.memoryId);
+        }
+      }
+
+      const items: ContextPackItem[] = [];
+      const omissions: ContextPackOmission[] = [];
+      let usedBytes = 0;
+      for (const candidate of ranked) {
+        const { entry, revision } = candidate.record;
+        const omit = (reason: ContextOmissionReason, detail: string) => {
+          omissions.push(
+            Object.freeze({
+              ordinal: omissions.length,
+              memoryId: entry.memoryId,
+              revision: revision.revision,
+              reason,
+              detail,
+            }),
+          );
+        };
+        if (conflicted.has(entry.memoryId)) {
+          omit(
+            "unresolved_conflict",
+            `Competing claim about "${revision.subject}" at authority ${candidate.authority}; resolve it before this knowledge is used`,
+          );
+          continue;
+        }
+        if (items.length >= maxItems) {
+          omit("limit_reached", `Pack already holds ${maxItems} items`);
+          continue;
+        }
+        let bytes: number;
+        try {
+          bytes = Buffer.byteLength(
+            memories.readBody(revision.bodyDigest),
+            "utf8",
+          );
+        } catch {
+          omit(
+            "body_unreadable",
+            `Body object ${revision.bodyDigest} cannot be read`,
+          );
+          continue;
+        }
+        if (usedBytes + bytes > budgetBytes) {
+          omit(
+            "budget_exhausted",
+            `Needs ${bytes} bytes; ${budgetBytes - usedBytes} of ${budgetBytes} remain`,
+          );
+          continue;
+        }
+        usedBytes += bytes;
+        items.push(
+          Object.freeze({
+            ordinal: items.length,
+            memoryId: entry.memoryId,
+            revision: revision.revision,
+            kind: entry.kind,
+            authority: candidate.authority,
+            title: revision.title,
+            summary: revision.summary,
+            subject: revision.subject,
+            bodyDigest: revision.bodyDigest,
+            revisionDigest: revision.digest,
+            bytes,
+            relevance: candidate.relevance,
+            taskMatch: candidate.taskMatch,
+            reason: selectionReason(candidate),
+          }),
+        );
+      }
+      return {
+        scope,
+        layers,
+        consumer,
+        query,
+        at,
+        budgetBytes,
+        usedBytes,
+        items,
+        omissions,
+        origins: Object.fromEntries(
+          items.map((item) => [item.memoryId, origins.get(item.memoryId)!]),
+        ),
+      };
+    });
+  }
+
   return {
+    /**
+     * What `assemble` would choose now, without recording a pack. A preflight
+     * that must create nothing uses this; delivery uses `assemble`.
+     */
+    select(actor: string, request: ContextRequest): ContextSelection {
+      const chosen = selection(actor, request);
+      return Object.freeze({
+        scope: chosen.scope,
+        layers: chosen.layers,
+        consumer: chosen.consumer,
+        at: chosen.at,
+        usedBytes: chosen.usedBytes,
+        items: chosen.items,
+        omissions: chosen.omissions,
+        origins: chosen.origins,
+      });
+    },
+
     /**
      * Assemble and persist a pack. The returned view is read back from the
      * stored rows, so what a caller sees is what was recorded.
      */
     assemble(actor: string, request: ContextRequest): ContextPackView {
-      if (!request || typeof request !== "object") {
-        throw new MemoryError("invalid_input", "Expected a context request");
-      }
-      const scope = requireScope(request.scope);
-      if ((request.consumer === undefined) === (request.task === undefined)) {
-        throw new MemoryError(
-          "invalid_input",
-          "Expected exactly one of consumer or task",
-        );
-      }
-      const consumer =
-        request.consumer === undefined
-          ? taskAsConsumer(request.task as ContextTask)
-          : validateContextConsumer(request.consumer);
-      permitConsumer(actor, scope, consumer);
-      const budgetBytes = positiveInteger(
-        request.budgetBytes,
-        "context budget",
-        maxContextBudgetBytes,
-      );
-      const maxItems = positiveInteger(
-        request.maxItems,
-        "context item limit",
-        500,
-      );
-      const query = request.query ?? null;
-      if (
-        query !== null &&
-        (typeof query !== "string" || query.trim() === "")
-      ) {
-        throw new MemoryError("invalid_input", "Invalid context query");
-      }
-      const at = now();
-
       return records.transaction(() => {
-        const relevance = new Map<string, number>();
-        if (query !== null) {
-          // A failed query must not quietly become "no relevance signal": the
-          // caller asked for a ranked pack and is told the query was bad.
-          for (const hit of memories.search(scope, query, at, 100)) {
-            relevance.set(hit.memoryId, hit.relevance);
-          }
-        }
-
-        const ranked: Candidate[] = candidates(scope, at)
-          .map((record) => ({
-            record,
-            authority: memoryAuthority(record.entry.kind),
-            relevance: relevance.get(record.entry.memoryId) ?? 0,
-            taskMatch:
-              record.revision.applicability.includes(consumer.id) ||
-              record.revision.tags.includes(consumer.id),
-            effectiveFrom: record.revision.effectiveFrom,
-          }))
-          .sort(compareCandidates);
-
-        // Entries making competing claims about the same subject at equal
-        // authority are surfaced, never silently resolved: none of them enters
-        // the pack, and each is recorded as an omission a reader can act on.
-        const groups = new Map<string, Candidate[]>();
-        for (const candidate of ranked) {
-          const key = `${candidate.record.revision.subject}\u0000${candidate.authority}`;
-          const group = groups.get(key);
-          if (group) group.push(candidate);
-          else groups.set(key, [candidate]);
-        }
-        const conflicted = new Set<string>();
-        for (const group of groups.values()) {
-          if (group.length < 2) continue;
-          for (const candidate of group) {
-            conflicted.add(candidate.record.entry.memoryId);
-          }
-        }
-
-        const items: ContextPackItem[] = [];
-        const omissions: ContextPackOmission[] = [];
-        let usedBytes = 0;
-        for (const candidate of ranked) {
-          const { entry, revision } = candidate.record;
-          const omit = (reason: ContextOmissionReason, detail: string) => {
-            omissions.push(
-              Object.freeze({
-                ordinal: omissions.length,
-                memoryId: entry.memoryId,
-                revision: revision.revision,
-                reason,
-                detail,
-              }),
-            );
-          };
-          if (conflicted.has(entry.memoryId)) {
-            omit(
-              "unresolved_conflict",
-              `Competing claim about "${revision.subject}" at authority ${candidate.authority}; resolve it before this knowledge is used`,
-            );
-            continue;
-          }
-          if (items.length >= maxItems) {
-            omit("limit_reached", `Pack already holds ${maxItems} items`);
-            continue;
-          }
-          let bytes: number;
-          try {
-            bytes = Buffer.byteLength(
-              memories.readBody(revision.bodyDigest),
-              "utf8",
-            );
-          } catch {
-            omit(
-              "body_unreadable",
-              `Body object ${revision.bodyDigest} cannot be read`,
-            );
-            continue;
-          }
-          if (usedBytes + bytes > budgetBytes) {
-            omit(
-              "budget_exhausted",
-              `Needs ${bytes} bytes; ${budgetBytes - usedBytes} of ${budgetBytes} remain`,
-            );
-            continue;
-          }
-          usedBytes += bytes;
-          items.push(
-            Object.freeze({
-              ordinal: items.length,
-              memoryId: entry.memoryId,
-              revision: revision.revision,
-              kind: entry.kind,
-              authority: candidate.authority,
-              title: revision.title,
-              summary: revision.summary,
-              subject: revision.subject,
-              bodyDigest: revision.bodyDigest,
-              revisionDigest: revision.digest,
-              bytes,
-              relevance: candidate.relevance,
-              taskMatch: candidate.taskMatch,
-              reason: selectionReason(candidate),
-            }),
-          );
-        }
-
+        const chosen = selection(actor, request);
+        const { items, omissions, consumer, at } = chosen;
         const header = {
           packId: createId(),
           schemaVersion: 1,
-          scope,
+          scope: chosen.scope,
           consumer,
           consumerDigest: memories.digest(contextConsumerPreimage(consumer)),
-          query,
+          query: chosen.query,
           at,
           assembledAt: at,
           assembledBy: actor,
-          budgetBytes,
-          usedBytes,
+          budgetBytes: chosen.budgetBytes,
+          usedBytes: chosen.usedBytes,
           itemCount: items.length,
           omissionCount: omissions.length,
+          ...(chosen.layers.length ? { layers: chosen.layers } : {}),
         } as const;
         const pack: ContextPack = Object.freeze({
           ...header,

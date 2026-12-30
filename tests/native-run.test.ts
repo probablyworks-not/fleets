@@ -14,6 +14,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
+  codexConfigToml,
   flockTaskWorkflowDigest,
   t3ProviderAdapter,
   nativeServerSettings,
@@ -22,6 +23,8 @@ import { openStore, sqliteRecovery } from "@flock/store";
 import { dispatch } from "../apps/cli/src/commands.ts";
 import { fakeT3 } from "./fake-t3.ts";
 import {
+  codexHomeDirectory,
+  codexIsolationConfigured,
   isolationConfigured,
   t3Environment,
   type NativeHost,
@@ -185,6 +188,7 @@ async function setup(
     ...fake,
     db,
     repo,
+    git,
     dir,
     call,
     native,
@@ -476,12 +480,99 @@ test("an agent that could inherit personal permissions is not started", async (t
       instanceId: "codex",
       model: "gpt-6.2-sol",
     }),
-    { code: "invalid_state", message: /only for Claude/ },
+    { code: "invalid_state", message: /Codex is not isolated/ },
   );
   assert.equal(s.touched(), 0);
   const { launch } = await s.native("run.prepare", s.launch);
   assert.equal(launch.agentSettings, "isolated");
   assert.equal(launch.timeoutMinutes, 30);
+});
+
+const codexLaunch = { instanceId: "codex", model: "gpt-6.2-sol" };
+
+test("an isolated Codex runs a task with its own identity", async (t) => {
+  const s = await setup(t);
+  const host = { ...s.host, codexIsolated: true };
+  s.state.instanceId = "codex";
+  s.state.model = "gpt-6.2-sol";
+  const launch = { ...s.launch, ...codexLaunch };
+  const prepared = await s.native("run.prepare", launch, host);
+  assert.equal(prepared.launch.driver, "codex");
+  await s.native(
+    "run.start",
+    { ...launch, approvedDigest: prepared.digest },
+    host,
+  );
+  assert.equal(s.starts().length, 1);
+  s.state.status = "completed";
+  const done = await s.native("run.status", s.ref, host);
+  assert.equal(done.thread.model, "gpt-6.2-sol");
+  assert.equal(done.attempt, "succeeded");
+});
+
+test("Codex is not started over a repository's own Codex settings", async (t) => {
+  const s = await setup(t);
+  mkdirSync(join(s.repo, ".codex"));
+  writeFileSync(join(s.repo, ".codex", "config.toml"), "");
+  s.git("add", ".");
+  s.git("commit", "--quiet", "-m", "codex settings");
+  const host = { ...s.host, codexIsolated: true };
+  await assert.rejects(
+    s.native("run.prepare", { ...s.launch, ...codexLaunch }, host),
+    { code: "invalid_state", message: /\.codex folder/ },
+  );
+  assert.equal(s.touched(), 0);
+});
+
+test("Codex isolation is read back and anything extra breaks it", (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "flock-codex-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const home = codexHomeDirectory(base);
+  const none = join(base, "no-system-config");
+  const check = () => codexIsolationConfigured(base, none);
+  assert.equal(check(), false);
+  mkdirSync(join(base, "userdata"));
+  mkdirSync(home);
+  const settings = (value: unknown) =>
+    writeFileSync(
+      join(base, "userdata", "settings.json"),
+      JSON.stringify(value),
+    );
+  const config = join(home, "config.toml");
+  settings(nativeServerSettings(home));
+  writeFileSync(config, codexConfigToml);
+  assert.equal(check(), true);
+  assert.equal(isolationConfigured(base), true);
+
+  writeFileSync(config, `${codexConfigToml}\n[mcp_servers.x]\n`);
+  assert.equal(check(), false, "an added server");
+  writeFileSync(config, codexConfigToml);
+
+  for (const name of ["AGENTS.md", "AGENTS.override.md", "hooks.json"]) {
+    writeFileSync(join(home, name), "x");
+    assert.equal(check(), false, name);
+    rmSync(join(home, name));
+  }
+  mkdirSync(join(home, "rules"));
+  assert.equal(check(), true, "an empty rules folder");
+  writeFileSync(join(home, "rules", "default.rules"), "x");
+  assert.equal(check(), false, "an allow rule");
+  rmSync(join(home, "rules"), { recursive: true });
+
+  mkdirSync(none);
+  assert.equal(check(), false, "system configuration");
+  rmSync(none, { recursive: true });
+
+  settings(nativeServerSettings(join(base, "elsewhere")));
+  assert.equal(check(), false, "another home");
+  settings({
+    providerInstances: {
+      codex: { config: { homePath: home, shadowHomePath: home } },
+    },
+  });
+  assert.equal(check(), false, "a shadow home");
+  settings(nativeServerSettings());
+  assert.equal(check(), false, "no Codex settings");
 });
 
 test("isolation is read back from the server's own settings", (t) => {

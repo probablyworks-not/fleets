@@ -119,6 +119,7 @@ export async function restoreStore(
 }
 
 export { sqliteProjects } from "./projects.ts";
+export { sqliteAgents } from "./agents.ts";
 export { sqliteSeshes } from "./seshes.ts";
 export { sqlitePlans } from "./plans.ts";
 export { sqliteCommandJournal } from "./events.ts";

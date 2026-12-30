@@ -9,8 +9,45 @@ import type { EffortLevel } from "../routing/contract.ts";
  */
 export const claudeLaunchArgs = "--setting-sources= --strict-mcp-config";
 
+/**
+ * Codex keeps its settings, rules, instructions and sign-in under CODEX_HOME.
+ * Flock gives it a home of its own, so none of the person's configuration,
+ * MCP servers or execpolicy rules can answer a permission request. The person
+ * signs in there once themselves; Flock never reads or copies a credential.
+ */
+export const codexConfigToml = `# Installed by Flock. Flock rewrites this file; do not edit it.
+# approval_policy is not set here: the server passes it on every turn.
+sandbox_mode = "read-only"
+web_search = "disabled"
+project_doc_max_bytes = 0
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false
+
+[features]
+apps = false
+browser_use = false
+browser_use_external = false
+browser_use_full_cdp_access = false
+computer_use = false
+external_agent_memory_import = false
+guardian_approval = false
+hooks = false
+image_generation = false
+in_app_browser = false
+in_app_local_automation = false
+memories = false
+multi_agent = false
+plugin_sharing = false
+plugins = false
+remote_plugin = false
+skill_mcp_dependency_install = false
+tool_suggest = false
+`;
+
 /** The settings of a Flock-owned T3 server. */
-export function nativeServerSettings() {
+export function nativeServerSettings(codexHome?: string) {
   return {
     workflowsEnabled: true,
     defaultRuntimeMode: "approval-required",
@@ -20,6 +57,9 @@ export function nativeServerSettings() {
         driver: "claudeAgent",
         config: { launchArgs: claudeLaunchArgs },
       },
+      ...(codexHome === undefined
+        ? {}
+        : { codex: { driver: "codex", config: { homePath: codexHome } } }),
     },
   };
 }

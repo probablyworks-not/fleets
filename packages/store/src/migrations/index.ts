@@ -1496,6 +1496,182 @@ const migrations = [
   CREATE TRIGGER advisory_run_events_no_delete
   BEFORE DELETE ON advisory_run_events
   BEGIN SELECT RAISE(ABORT, 'Advice history is retained'); END;`,
+  // Core workspace: named project agents, Session membership and task
+  // assignment, context delivery records, bounded team grants and messages.
+  `ALTER TABLE context_packs ADD COLUMN layers TEXT
+    CHECK (layers IS NULL OR json_valid(layers));
+  CREATE TABLE agents (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    agent_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    provider TEXT NOT NULL CHECK (provider IN ('claude', 'codex')),
+    instance_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL CHECK (effort IN ('low', 'medium', 'high')),
+    permission TEXT NOT NULL CHECK (permission IN ('read', 'write')),
+    status TEXT NOT NULL CHECK (status IN ('active', 'disabled')),
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, agent_id, revision)
+  ) STRICT;
+  CREATE TRIGGER agents_immutable BEFORE UPDATE ON agents
+  BEGIN SELECT RAISE(ABORT, 'An agent revision is immutable'); END;
+  CREATE TRIGGER agents_no_delete BEFORE DELETE ON agents
+  BEGIN SELECT RAISE(ABORT, 'An agent revision history is retained'); END;
+  CREATE TABLE client_receipts (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    command_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    response TEXT NOT NULL CHECK (json_valid(response)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, command_key)
+  ) STRICT;
+  CREATE TRIGGER client_receipts_immutable BEFORE UPDATE ON client_receipts
+  BEGIN SELECT RAISE(ABORT, 'A command receipt is immutable'); END;
+  CREATE TRIGGER client_receipts_no_delete BEFORE DELETE ON client_receipts
+  BEGIN SELECT RAISE(ABORT, 'A command receipt history is retained'); END;
+  CREATE TABLE session_members (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    agent_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('added', 'removed')),
+    actor TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE TRIGGER session_members_immutable BEFORE UPDATE ON session_members
+  BEGIN SELECT RAISE(ABORT, 'Membership is immutable'); END;
+  CREATE TRIGGER session_members_no_delete BEFORE DELETE ON session_members
+  BEGIN SELECT RAISE(ABORT, 'Membership history is retained'); END;
+  CREATE TABLE task_agents (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE TRIGGER task_agents_immutable BEFORE UPDATE ON task_agents
+  BEGIN SELECT RAISE(ABORT, 'A task assignment is immutable'); END;
+  CREATE TRIGGER task_agents_no_delete BEFORE DELETE ON task_agents
+  BEGIN SELECT RAISE(ABORT, 'A task assignment history is retained'); END;
+  CREATE TABLE context_deliveries (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    delivery_id TEXT NOT NULL,
+    consumer_kind TEXT NOT NULL CHECK (consumer_kind IN ('run', 'advice')),
+    consumer_key TEXT NOT NULL,
+    sesh_id TEXT,
+    agent_id TEXT,
+    pack_id TEXT NOT NULL REFERENCES context_packs(id),
+    pack_digest TEXT NOT NULL,
+    section_digest TEXT NOT NULL,
+    payload_digest TEXT NOT NULL,
+    items TEXT NOT NULL CHECK (json_valid(items)),
+    omissions TEXT NOT NULL CHECK (json_valid(omissions)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, delivery_id),
+    UNIQUE (project_id, consumer_kind, consumer_key)
+  ) STRICT;
+  CREATE TRIGGER context_deliveries_immutable BEFORE UPDATE ON context_deliveries
+  BEGIN SELECT RAISE(ABORT, 'A delivery is immutable'); END;
+  CREATE TRIGGER context_deliveries_no_delete BEFORE DELETE ON context_deliveries
+  BEGIN SELECT RAISE(ABORT, 'A delivery history is retained'); END;
+  CREATE TABLE context_delivery_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('sent', 'uncertain', 'acknowledged')),
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    at TEXT NOT NULL,
+    FOREIGN KEY (project_id, delivery_id)
+      REFERENCES context_deliveries(project_id, delivery_id)
+  ) STRICT;
+  CREATE TRIGGER context_delivery_events_immutable BEFORE UPDATE ON context_delivery_events
+  BEGIN SELECT RAISE(ABORT, 'A delivery event is immutable'); END;
+  CREATE TRIGGER context_delivery_events_no_delete BEFORE DELETE ON context_delivery_events
+  BEGIN SELECT RAISE(ABORT, 'A delivery event history is retained'); END;
+  CREATE TABLE team_grants (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    grant_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    digest TEXT NOT NULL CHECK (length(digest) = 64),
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    approved_by TEXT NOT NULL,
+    approved_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, grant_id)
+  ) STRICT;
+  CREATE TRIGGER team_grants_immutable BEFORE UPDATE ON team_grants
+  BEGIN SELECT RAISE(ABORT, 'A team grant is immutable'); END;
+  CREATE TRIGGER team_grants_no_delete BEFORE DELETE ON team_grants
+  BEGIN SELECT RAISE(ABORT, 'A team grant history is retained'); END;
+  CREATE TABLE team_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    grant_id TEXT,
+    task_id TEXT,
+    run_key TEXT,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX team_events_sesh ON team_events(project_id, sesh_id, seq);
+  CREATE TRIGGER team_events_immutable BEFORE UPDATE ON team_events
+  BEGIN SELECT RAISE(ABORT, 'A team event is immutable'); END;
+  CREATE TRIGGER team_events_no_delete BEFORE DELETE ON team_events
+  BEGIN SELECT RAISE(ABORT, 'A team event history is retained'); END;
+  CREATE TABLE team_locks (
+    project_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, sesh_id)
+  ) STRICT;
+  CREATE TABLE team_messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    message_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    thread_id TEXT NOT NULL,
+    reply_to TEXT,
+    depth INTEGER NOT NULL CHECK (depth BETWEEN 0 AND 3),
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'answer', 'handoff', 'review', 'note')),
+    sender_kind TEXT NOT NULL CHECK (sender_kind IN ('user', 'conductor', 'agent')),
+    sender_id TEXT NOT NULL,
+    recipient_kind TEXT NOT NULL CHECK (recipient_kind IN ('user', 'conductor', 'agent')),
+    recipient_id TEXT NOT NULL,
+    task_id TEXT,
+    source_run_key TEXT,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 8000),
+    dedupe_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    UNIQUE (project_id, message_id),
+    UNIQUE (project_id, dedupe_key)
+  ) STRICT;
+  CREATE INDEX team_messages_sesh ON team_messages(project_id, sesh_id, seq);
+  CREATE TRIGGER team_messages_immutable BEFORE UPDATE ON team_messages
+  BEGIN SELECT RAISE(ABORT, 'A message is immutable'); END;
+  CREATE TRIGGER team_messages_no_delete BEFORE DELETE ON team_messages
+  BEGIN SELECT RAISE(ABORT, 'A message history is retained'); END;
+  CREATE TABLE team_message_deliveries (
+    project_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    run_key TEXT NOT NULL,
+    delivered_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, message_id, run_key),
+    FOREIGN KEY (project_id, message_id)
+      REFERENCES team_messages(project_id, message_id)
+  ) STRICT;
+  CREATE TRIGGER team_message_deliveries_immutable BEFORE UPDATE ON team_message_deliveries
+  BEGIN SELECT RAISE(ABORT, 'A message delivery is immutable'); END;
+  CREATE TRIGGER team_message_deliveries_no_delete BEFORE DELETE ON team_message_deliveries
+  BEGIN SELECT RAISE(ABORT, 'A message delivery history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

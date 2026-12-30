@@ -9,3 +9,4 @@ export * from "./verification.ts";
 export * from "./memory.ts";
 export * from "./context.ts";
 export * from "./specs.ts";
+export * from "./agent.ts";

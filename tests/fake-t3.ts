@@ -13,6 +13,7 @@ export function fakeT3() {
     calls: [] as string[][],
     dispatched: [] as Json[],
     approvals: [] as Json[],
+    instanceId: "claudeAgent",
     model: "claude-sonnet-5-6",
     mode: "approval-required",
     auth: { status: "authenticated", type: "Claude Pro" } as Json,
@@ -123,7 +124,7 @@ export function fakeT3() {
         thread: {
           id: "thread-1",
           projectId: "t3-project",
-          providerInstanceId: "claudeAgent",
+          providerInstanceId: state.instanceId,
           runtimeMode: state.mode,
           modelSelection: { model: state.model },
         },
@@ -131,7 +132,7 @@ export function fakeT3() {
           {
             id: "native-run-1",
             threadId: "thread-1",
-            providerInstanceId: "claudeAgent",
+            providerInstanceId: state.instanceId,
             status: waiting
               ? "waiting"
               : state.status === "completed"
@@ -145,7 +146,7 @@ export function fakeT3() {
           {
             id: "a1",
             runId: "native-run-1",
-            providerInstanceId: "claudeAgent",
+            providerInstanceId: state.instanceId,
             attemptOrdinal: 1,
             providerTurnId: state.link === "both" ? "turn-1" : null,
             providerThreadId: "pt-1",
@@ -155,7 +156,7 @@ export function fakeT3() {
         providerThreads: [
           {
             id: "pt-1",
-            providerInstanceId: "claudeAgent",
+            providerInstanceId: state.instanceId,
             appThreadId: "thread-1",
             nativeThreadRef: { strength: "strong", nativeId: "native-t" },
           },

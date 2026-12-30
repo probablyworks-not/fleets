@@ -8,9 +8,42 @@ import {
   providerState,
   t3RunSteps,
 } from "@flock/runtime";
-import type { ProviderDriver, RunRef, RunSnapshot } from "@flock/runtime";
+import type {
+  ProviderCapability,
+  ProviderDriver,
+  RunRef,
+  RunSnapshot,
+} from "@flock/runtime";
 import { CliError } from "./inputs.ts";
 import type { NativeHost } from "./native-host.ts";
+
+/** Fail closed: a driver launches only when its isolation is in place. */
+export function isolationRefusal(
+  host: NativeHost,
+  driver: ProviderDriver,
+): string | null {
+  if (driver === "claude")
+    return host.isolated
+      ? null
+      : "Native server does not isolate agent settings; restart it";
+  return host.codexIsolated === true
+    ? null
+    : "Codex is not isolated from personal settings; restart the native host and keep its Codex home free of rules and instruction files";
+}
+
+/** Why this instance could not be launched now, or null when it could. */
+export function providerRefusal(
+  host: NativeHost,
+  capability: ProviderCapability,
+  now: string,
+): string | null {
+  const health = providerState(capability, null, now);
+  if (health.health !== "ready")
+    return `Provider is ${health.health}: ${health.reason}`;
+  if (capability.subscription !== "confirmed")
+    return "A confirmed native subscription login is required";
+  return isolationRefusal(host, capability.driver);
+}
 
 /** Every provider gate that must hold before a launch. Reads only. */
 export async function fitProvider(
@@ -29,30 +62,10 @@ export async function fitProvider(
   );
   if (!capability)
     throw new CliError("invalid_state", "Provider instance is not reported");
-  const health = providerState(capability, null, now);
-  if (health.health !== "ready")
-    throw new CliError(
-      "invalid_state",
-      `Provider is ${health.health}: ${health.reason}`,
-    );
-  if (capability.subscription !== "confirmed")
-    throw new CliError(
-      "invalid_state",
-      "A confirmed native subscription login is required",
-    );
+  const refused = providerRefusal(host, capability, now);
+  if (refused) throw new CliError("invalid_state", refused);
   if (!capability.models.includes(model))
     throw new CliError("invalid_state", "Provider does not offer that model");
-  // Fail closed: only Claude's isolation from personal settings is known.
-  if (capability.driver !== "claude")
-    throw new CliError(
-      "invalid_state",
-      "Permission isolation is verified only for Claude",
-    );
-  if (!host.isolated)
-    throw new CliError(
-      "invalid_state",
-      "Native server does not isolate agent settings; restart it",
-    );
   return capability.driver;
 }
 

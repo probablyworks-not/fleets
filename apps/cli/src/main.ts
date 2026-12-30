@@ -1,5 +1,6 @@
 import {
   AcceptanceError,
+  AgentError,
   ArtifactError,
   JournalError,
   MemoryError,
@@ -71,6 +72,7 @@ try {
 } catch (error) {
   const known =
     error instanceof CliError ||
+    error instanceof AgentError ||
     error instanceof ProjectError ||
     error instanceof SeshError ||
     error instanceof PlanError ||

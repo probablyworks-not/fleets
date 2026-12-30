@@ -439,11 +439,13 @@ BUG-042 preserved root lock repair remains unchanged through this implementation
 
 - Severity S3; scope UI-3 host. Backend `f194fb2`, app `10f1251`.
 - Reproduction: start the local native host, then close the window. Expected the host to stop or the user to be asked; actual `native-server.ts` and its `t3 serve` child keep running and `t3/server.json` remains. No fix yet.
+- 2026-12-30 backend part (`b810cce`): the host writes a heartbeat, refuses a second instance and stops on `host.shutdown` for its own instance id; a stale descriptor is ignored. Regression `tests/host.test.ts`. Still open until the app calls it on close.
 
 ## UI-BUG-056 — backend error messages are replaced by generic text (2026-12-30, open)
 
 - Severity S3; scope UI-3 host (`projects-fixture.mts`).
 - Reproduction: Prepare launch with a host that cannot read the provider login. Backend: `invalid_state`, "Provider is auth_required: the native login is not authenticated". App: "The Session or contract is no longer current. (invalid_state)". No fix yet.
+- 2026-12-30 backend part (`b810cce`): CLI error messages are plain text of at most 500 characters, safe to show as they are. Still open until the app shows them.
 
 ## Integration launcher gap — 2026-12-30 (no original bug closure)
 
