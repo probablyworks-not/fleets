@@ -2,6 +2,12 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-30 (desktop-started native host)
+
+### Fixed
+
+- BUG-054: the native server gets the user name from the operating system, so a host started by the desktop app can read the provider's login. Self-review only.
+
 ## [Unreleased] — 2026-12-30 (native dispatch behind run.start, B4-01/B2-08)
 
 ### Added

@@ -329,3 +329,11 @@ The five successful upstream provider runs at main 8230e15 did not exercise Floc
 ## BUG-053 — six dispatch defects found by self-review (2026-12-30)
 
 Each had a failing test in `tests/native-run.test.ts` before the fix. (1) A request cut at 4000 characters, or with no text, could be accepted: now shown to 64,000, and such requests can only be declined. (2) A run whose repository moved succeeded: now fails. (3) A change hidden by `assume-unchanged` or `skip-worktree` was not reported: now is. (4) A removed worktree made the run unsettleable and blocked the project: now fails and releases. (5) A second `run.reconcile` after a never-started run threw: now repeats its answer. (6) A launch failing after assignment left the task assigned for good: now cancelled. A suspected seventh (undeliverable decision wedging a request) did not reproduce and was not changed.
+
+## BUG-054 — a host started with a minimal environment reports the login as missing (2026-12-30)
+
+- Scope: `apps/cli/src/native-host.ts`; B2-01/B4-01. Severity high: no launch possible from the desktop app.
+- Reproduction: the desktop test workspace starts `native-server.ts` with `HOME`, `PATH`, `TMPDIR`, `TZ` only. `run.prepare` fails `Provider is auth_required: the native login is not authenticated`. With the same environment `claude auth status` reports not logged in; with `USER` added it reports logged in.
+- Root cause: `t3Environment` forwarded the caller's `USER`, absent here; Claude needs it to read its stored login on macOS.
+- Fix: take the user name from the operating system.
+- Regression: one case in `tests/native-run.test.ts`, failing before the fix and passing after. Self-review only.

@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   claudeLaunchArgs,
@@ -31,7 +31,8 @@ export function t3Environment(baseDir: string): NodeJS.ProcessEnv {
   return {
     HOME: process.env.HOME,
     PATH: process.env.PATH,
-    USER: process.env.USER,
+    // The provider finds its native login by user name (BUG-054).
+    USER: userInfo().username,
     TMPDIR: tmpdir(),
     T3CODE_HOME: baseDir,
     DO_NOT_TRACK: "1",

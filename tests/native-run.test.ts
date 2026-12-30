@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
@@ -23,6 +23,7 @@ import { dispatch } from "../apps/cli/src/commands.ts";
 import { fakeT3 } from "./fake-t3.ts";
 import {
   isolationConfigured,
+  t3Environment,
   type NativeHost,
 } from "../apps/cli/src/native-host.ts";
 import {
@@ -591,4 +592,18 @@ test("a launch that fails after assigning leaves the task free", async (t) => {
   s.db.exec("DROP TRIGGER refuse");
   const next = await s.start({ ...s.launch, runKey: "run-2" });
   assert.equal(next.dispatched, true);
+});
+
+// BUG-054: without USER the provider cannot read its native login, and a
+// desktop host may start the server with a minimal environment.
+test("the server environment names the user even when the caller did not", (t) => {
+  const saved = process.env.USER;
+  t.after(() => {
+    if (saved === undefined) delete process.env.USER;
+    else process.env.USER = saved;
+  });
+  delete process.env.USER;
+  assert.equal(t3Environment("/tmp/unused").USER, userInfo().username);
+  process.env.USER = "somebody-else";
+  assert.equal(t3Environment("/tmp/unused").USER, userInfo().username);
 });
