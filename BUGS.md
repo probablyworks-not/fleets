@@ -380,3 +380,13 @@ BUG-042 preserved root lock repair remains unchanged through this implementation
 - Fix: require `agentSettings: "isolated"` as part of the launch; raise the approval detail cap to 64,000.
 - Regression: two cases in `apps/desktop/tests/execution.test.ts`. With them added and the fixture updated, 6 of 12 failed before the fix and 12 of 12 pass after.
 - Not covered: the app does not yet show `deadlineAt`, `detailTruncated`, `repositoryUnchanged` or `worktreeUnreadable`. Independent review pending.
+
+## UI-BUG-055 — the native host outlives the app (2026-12-30, open)
+
+- Severity S3; scope UI-3 host. Backend `f194fb2`, app `10f1251`.
+- Reproduction: start the local native host, then close the window. Expected the host to stop or the user to be asked; actual `native-server.ts` and its `t3 serve` child keep running and `t3/server.json` remains. No fix yet.
+
+## UI-BUG-056 — backend error messages are replaced by generic text (2026-12-30, open)
+
+- Severity S3; scope UI-3 host (`projects-fixture.mts`).
+- Reproduction: Prepare launch with a host that cannot read the provider login. Backend: `invalid_state`, "Provider is auth_required: the native login is not authenticated". App: "The Session or contract is no longer current. (invalid_state)". No fix yet.
