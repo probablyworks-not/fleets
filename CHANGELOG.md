@@ -8,6 +8,7 @@ All meaningful changes here, with task IDs and links. Categories Added, Changed,
 
 - `host.status`, `host.shutdown`, `run.list`; `run.status` reports the deadline, requested settings and why a permission request cannot be accepted.
 - Named project agents: `agent.capabilities/create/update/disable/get/list`, `session.member.add/remove/list`, `task.assign/assignments`. None of them starts a worker.
+- A task assigned to a named agent launches as launch version 2 (`run.prepare` with `agentId`): the approved knowledge for that Session, agent, role, project and machine follows the prompt, consent covers its digest, and `context.delivery.list` shows what was sent and what the agent said it used. Version 1 launches are unchanged.
 - A Flock-owned Codex home, so Codex can be launched without the person's configuration or rules (ADR-020). Fixture-tested only; no live Codex run.
 
 ### Security

@@ -227,6 +227,10 @@ Codex reads configuration, execpolicy rules, instructions and its sign-in from `
 
 Named agents are configuration only: versioned rows, revision-checked and replayed by idempotency key. The role must be in the Conductor's role catalogue and the provider instance and model must be reported by the running host; assignment needs a current plan task, Session membership, the same role and enough permission.
 
+### ADR-021 — knowledge is composed into the payload at send time and recorded by reference (2026-12-30, proposed)
+
+A named agent's launch is version 2. Its knowledge is chosen from approved, in-effect records, narrowest scope first (Session, the agent's own `agent` scope keyed by agent id, the role's, project, global), capped at 32 KiB. The launch and delivery records hold ids, revisions and digests, never bodies; the bodies are rendered when the payload is built, so a revocation or forgetting between consent and start changes the digest and refuses the start. The scheduler table keeps only a fingerprint of the input. Delivery state (recorded, sent, uncertain), the agent's own statement of use and independent verification stay separate. Limits: forgetting cannot erase what a provider already received or what T3 holds in its own database; a delivery shows what was sent, not that it was read or helped.
+
 ### ADR-011 frontend testing timing addendum — 2026-12-30, user approved
 
 The user explicitly deferred independent review for this iteration, requested self-review and authorized UI-3/4 frontend implementation until backend can be tested. This overrides the prior frontend start timing gates for this local test slice, without declaring UI-0..4 accepted or any backend gate passed. Keep production state/provider calls behind separate explicit scope and exact consent; do not merge the backend owner's dirty candidate. Committed backend exports may be pinned and capability-checked for test integration. Manual/native observations remain outstanding if not executed. UI-5+ phases retain their original approval/dependency requirements. Detailed slice contract and evidence: tests/UI-3-4.md.

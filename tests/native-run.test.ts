@@ -20,6 +20,7 @@ import {
   nativeServerSettings,
 } from "@flock/runtime";
 import { openStore, sqliteRecovery } from "@flock/store";
+import { agentDispatch } from "../apps/cli/src/agents.ts";
 import { dispatch } from "../apps/cli/src/commands.ts";
 import { fakeT3 } from "./fake-t3.ts";
 import {
@@ -46,6 +47,7 @@ async function setup(
   const dir = join(root, "state");
   mkdirSync(repo);
   mkdirSync(join(dir, "objects"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(dir, "memory-objects"), { mode: 0o700 });
   const git = (...args: string[]) =>
     assert.equal(
       spawnSync("/usr/bin/git", args, {
@@ -73,7 +75,7 @@ async function setup(
     dispatch(
       db,
       join(dir, "objects"),
-      join(dir, "objects"),
+      join(dir, "memory-objects"),
       "local:test",
       command as never,
       input,
@@ -589,6 +591,203 @@ test("isolation is read back from the server's own settings", (t) => {
   assert.equal(isolationConfigured(base), true);
   write({ providerInstances: { claudeAgent: { config: { launchArgs: "" } } } });
   assert.equal(isolationConfigured(base), false);
+});
+
+// ---- a named agent and the knowledge it is sent -------------------------
+
+async function withAgent(t: TestContext) {
+  const s = await setup(t);
+  const projectId = s.project.id as string;
+  const agents = (command: string, input: Json): Promise<any> =>
+    agentDispatch(
+      s.db,
+      s.dir,
+      "local:test",
+      command as never,
+      input,
+      async () => s.host,
+    );
+  const agent = await agents("agent.create", {
+    projectId,
+    idempotencyKey: "ada",
+    name: "Ada",
+    role: "backend",
+    provider: "claude",
+    instanceId: "claudeAgent",
+    model: "claude-sonnet-5-6",
+    effort: "low",
+    permission: "read",
+  });
+  const member = { ...s.sesh, agentId: agent.agentId };
+  await agents("session.member.add", { ...member, idempotencyKey: "join" });
+  const assign = () =>
+    agents("task.assign", {
+      ...member,
+      planRevision: s.launch.planRevision,
+      taskId: "T",
+      idempotencyKey: "assign",
+    });
+  const remember = async (scope: Json, subject: string, body: string) => {
+    const record = await s.call("memory.propose", {
+      scope,
+      kind: "rule",
+      proposal: {
+        content: { title: subject, summary: subject, body },
+        subject,
+        author: "user",
+        confidence: "verified",
+      },
+    });
+    const id = record.entry.memoryId as string;
+    await s.call("memory.decide", {
+      scope,
+      memoryId: id,
+      revision: 1,
+      decision: "approved",
+      digest: record.revision.digest,
+    });
+    return id;
+  };
+  const launch = {
+    ...s.sesh,
+    planRevision: s.launch.planRevision,
+    taskId: "T",
+    runKey: "run-1",
+    agentId: agent.agentId,
+  };
+  const deliveries = (): Promise<any> =>
+    s.call("context.delivery.list", { projectId, runKey: "run-1" });
+  return {
+    ...s,
+    agent,
+    agents,
+    assign,
+    remember,
+    agentLaunch: launch,
+    deliveries,
+    projectId,
+  };
+}
+
+test("an agent is sent its authorized knowledge and only that", async (t) => {
+  const s = await withAgent(t);
+  const project = { kind: "project", projectId: s.projectId };
+  const rule = await s.remember(project, "markers", "Quote the marker line.");
+  const own = await s.remember(
+    { kind: "agent", projectId: s.projectId, role: s.agent.agentId },
+    "habit",
+    "Ada reads the file twice.",
+  );
+  await s.remember(
+    { kind: "agent", projectId: s.projectId, role: "someone-else" },
+    "private",
+    "PRIVATE-TO-ANOTHER-AGENT",
+  );
+  await assert.rejects(s.native("run.prepare", s.agentLaunch), {
+    message: /Assign this Session member/,
+  });
+  await s.assign();
+  await assert.rejects(
+    s.native("run.prepare", { ...s.agentLaunch, model: "claude-other" }),
+    { message: /differs from the agent/ },
+  );
+
+  const prepared = await s.native("run.prepare", s.agentLaunch);
+  assert.equal(prepared.launch.version, 2);
+  assert.equal(prepared.launch.agent.name, "Ada");
+  assert.equal(prepared.launch.model, "claude-sonnet-5-6");
+  assert.deepEqual(
+    prepared.launch.knowledge.items.map((item: Json) => item.memoryId).sort(),
+    [rule, own].sort(),
+  );
+  // The consent record names the knowledge; it does not copy it.
+  assert.ok(!JSON.stringify(prepared.launch).includes("Quote the marker"));
+  assert.match(prepared.knowledge.section, /Quote the marker line/);
+  assert.equal((await s.deliveries()).deliveries.length, 0);
+
+  await s.native("run.start", {
+    ...s.agentLaunch,
+    approvedDigest: prepared.digest,
+  });
+  const brief = s.state.input.brief as string;
+  assert.equal(
+    brief,
+    `${prepared.launch.prompt}\n\n${prepared.knowledge.section}`,
+  );
+  assert.ok(!brief.includes("PRIVATE-TO-ANOTHER-AGENT"));
+  let [delivery] = (await s.deliveries()).deliveries;
+  assert.equal(delivery.state, "sent");
+  assert.equal(delivery.acknowledged, null);
+  assert.equal(delivery.payloadDigest, prepared.launch.knowledge.payloadDigest);
+
+  s.state.status = "completed";
+  s.state.reply = `done\nKNOWLEDGE-USED: ${rule}, not-delivered`;
+  const done = await s.native("run.status", s.ref);
+  await s.native("run.status", s.ref);
+  assert.equal(done.agent.name, "Ada");
+  [delivery] = (await s.deliveries()).deliveries;
+  assert.deepEqual(delivery.acknowledged, {
+    used: [rule],
+    basis: "agent_statement",
+  });
+  assert.equal(
+    delivery.events.filter((e: Json) => e.type === "acknowledged").length,
+    1,
+  );
+});
+
+test("revoked or forgotten knowledge is not sent, even after consent", async (t) => {
+  const s = await withAgent(t);
+  const project = { kind: "project", projectId: s.projectId };
+  const revoked = await s.remember(project, "old", "OLD-ADVICE");
+  const forgotten = await s.remember(project, "gone", "FORGOTTEN-BODY");
+  await s.assign();
+  const prepared = await s.native("run.prepare", s.agentLaunch);
+  assert.equal(prepared.launch.knowledge.items.length, 2);
+
+  await s.call("memory.revoke", {
+    scope: project,
+    memoryId: revoked,
+    expectedRevision: 1,
+    reason: "wrong",
+  });
+  await assert.rejects(
+    s.native("run.start", {
+      ...s.agentLaunch,
+      approvedDigest: prepared.digest,
+    }),
+    { code: "stale_revision" },
+  );
+  assert.equal(s.starts().length, 0);
+
+  await s.call("memory.forget", {
+    scope: project,
+    memoryId: forgotten,
+    reason: "asked",
+  });
+  const again = await s.native("run.prepare", s.agentLaunch);
+  assert.doesNotMatch(again.knowledge.section, /OLD-ADVICE|FORGOTTEN-BODY/);
+  assert.deepEqual(again.launch.knowledge.items, []);
+});
+
+test("a changed or disabled agent invalidates the launch", async (t) => {
+  const s = await withAgent(t);
+  await s.assign();
+  const prepared = await s.native("run.prepare", s.agentLaunch);
+  await s.agents("agent.disable", {
+    projectId: s.projectId,
+    agentId: s.agent.agentId,
+    expectedRevision: 1,
+    idempotencyKey: "off",
+  });
+  await assert.rejects(
+    s.native("run.start", {
+      ...s.agentLaunch,
+      approvedDigest: prepared.digest,
+    }),
+    { code: "invalid_state" },
+  );
+  assert.equal(s.starts().length, 0);
 });
 
 // ---- self-review: each case was written against a suspected defect --------

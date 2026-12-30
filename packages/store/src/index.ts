@@ -152,3 +152,4 @@ export type { NativeRun, NativeRunEvent } from "./native-runs.ts";
 export { sqliteAdvisoryRuns } from "./advisory-runs.ts";
 export type { AdvisoryRun, AdvisoryEvent } from "./advisory-runs.ts";
 export { immediateTransaction } from "./transaction.ts";
+export * from "./deliveries.ts";

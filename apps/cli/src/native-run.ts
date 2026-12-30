@@ -39,6 +39,7 @@ import {
   sqliteAcceptance,
   sqliteAttempts,
   sqliteBriefs,
+  sqliteDeliveries,
   sqliteExternalActions,
   sqliteLeases,
   sqliteNativeRuns,
@@ -48,6 +49,9 @@ import {
   sqliteSignals,
 } from "@flock/store";
 import type { NativeRun } from "@flock/store";
+import { agentsOf } from "./agents.ts";
+import { agentKnowledge } from "./context.ts";
+import type { AgentKnowledgeRequest } from "./context.ts";
 import { choice, CliError, integer, string } from "./inputs.ts";
 import { agentThread, fitProvider } from "./native-agent.ts";
 import { nativeHost } from "./native-host.ts";
@@ -93,6 +97,12 @@ export async function nativeRunDispatch(
   const attemptStore = sqliteAttempts(db);
   const workspace = workspaceService(sqliteLeases(db), clock, randomUUID);
   const signals = signalService(sqliteSignals(db), clock, randomUUID);
+  const deliveries = sqliteDeliveries(db);
+  const knowledge = agentKnowledge(
+    db,
+    join(stateDirectory, "memory-objects"),
+    actor,
+  );
   const actions = sqliteExternalActions(db);
 
   function services(host: NativeHost) {
@@ -155,6 +165,7 @@ export async function nativeRunDispatch(
         driver: launched.driver,
         model: launched.model,
         effort: launched.effort,
+        agent: launched.agent ?? null,
         attempt: attempt?.state ?? null,
       };
     });
@@ -222,15 +233,38 @@ export async function nativeRunDispatch(
         "Commit or set aside repository changes before dispatch",
       );
 
-    const instanceId = string(input.instanceId);
-    const model = string(input.model);
-    const effort = choice(input.effort, ["low", "medium", "high"] as const);
+    // A named agent brings its own configuration; a different one is refused.
+    const agent =
+      input.agentId === undefined
+        ? null
+        : assignedAgent(string(input.agentId), scope, task);
+    const configured = (field: "instanceId" | "model" | "effort") => {
+      if (!agent) return string(input[field]);
+      if (input[field] !== undefined && input[field] !== agent[field])
+        throw new CliError(
+          "invalid_state",
+          `The ${field} differs from the agent's configuration`,
+        );
+      return agent[field];
+    };
+    const instanceId = configured("instanceId");
+    const model = configured("model");
+    const effort = choice(configured("effort"), [
+      "low",
+      "medium",
+      "high",
+    ] as const);
     const timeoutMinutes =
       // The step clock keeps running while a permission request waits.
       input.timeoutMinutes === undefined ? 30 : integer(input.timeoutMinutes);
     if (timeoutMinutes < 1 || timeoutMinutes > 60)
       throw new CliError("invalid_input", "Timeout is 1 to 60 minutes");
     const driver = await fitProvider(host, instanceId, model, now());
+    if (agent && agent.provider !== driver)
+      throw new CliError(
+        "invalid_state",
+        "The provider instance no longer matches the agent's provider",
+      );
     // Codex reads a repository's own .codex folder, which could widen the run.
     if (driver === "codex" && commitHasPath(root, candidate.head, ".codex"))
       throw new CliError(
@@ -251,7 +285,7 @@ export async function nativeRunDispatch(
     const paths = (access: "read" | "write") =>
       task.scope.filter((s) => s.access === access).map((s) => s.path);
     const key = sha(JSON.stringify([projectId, runKey])).slice(0, 20);
-    const launch: NativeLaunch = {
+    const base: NativeLaunch = {
       version: 1,
       projectId,
       seshId,
@@ -287,14 +321,113 @@ export async function nativeRunDispatch(
         writeScope: paths("write"),
       }),
     };
-    return { launch, digest: launchDigest(launch), host, task, brief };
+    if (!agent)
+      return {
+        launch: base,
+        digest: launchDigest(base),
+        payload: base.prompt,
+        host,
+        task,
+        brief,
+        delivery: null,
+      };
+    const wanted: AgentKnowledgeRequest = {
+      projectId,
+      seshId,
+      agentId: agent.agentId,
+      agentName: agent.name,
+      role: agent.role,
+      taskId,
+      expectedResult: task.expectedResult,
+    };
+    const composed = knowledge.compose(wanted);
+    const payload = `${base.prompt}\n\n${composed.section}`;
+    const launch: NativeLaunch = {
+      ...base,
+      version: 2,
+      agent: {
+        agentId: agent.agentId,
+        revision: agent.revision,
+        name: agent.name,
+        role: agent.role,
+      },
+      knowledge: {
+        items: composed.items.map((item) => ({
+          memoryId: item.memoryId,
+          revision: item.revision,
+          revisionDigest: item.revisionDigest,
+          bodyDigest: item.bodyDigest,
+        })),
+        omitted: composed.omissions.length,
+        sectionDigest: sha(composed.section),
+        payloadDigest: sha(payload),
+      },
+    };
+    return {
+      launch,
+      digest: launchDigest(launch),
+      payload,
+      host,
+      task,
+      brief,
+      delivery: { wanted, composed },
+    };
+  }
+
+  function assignedAgent(
+    agentId: string,
+    scope: Readonly<{
+      projectId: string;
+      seshId: string;
+      planRevision: number;
+      taskId: string;
+    }>,
+    task: Readonly<{ role: string; scope: readonly { access: string }[] }>,
+  ) {
+    const agents = agentsOf(db, clock);
+    const agent = agents.get(projectId, agentId);
+    const member = agents
+      .members(projectId, scope.seshId)
+      .some((entry) => entry.agentId === agentId);
+    const assigned = agents
+      .assignees(projectId, scope.seshId, scope.planRevision)
+      .some(
+        (entry) => entry.taskId === scope.taskId && entry.agentId === agentId,
+      );
+    if (!member || !assigned)
+      throw new CliError(
+        "invalid_state",
+        "Assign this Session member to the task before launching it",
+      );
+    // The configuration may have changed since it was assigned.
+    if (
+      agent.status !== "active" ||
+      agent.role !== task.role ||
+      (agent.permission !== "write" &&
+        task.scope.some((entry) => entry.access === "write"))
+    )
+      throw new CliError(
+        "invalid_state",
+        "The agent can no longer do this task; change it or assign another",
+      );
+    return agent;
   }
 
   if (command === "run.prepare") {
-    const { launch, digest } = await preflight();
+    const { launch, digest, delivery } = await preflight();
     return {
       digest,
       launch,
+      // Exactly what follows the prompt, shown to the person who consents.
+      ...(delivery
+        ? {
+            knowledge: {
+              section: delivery.composed.section,
+              items: delivery.composed.summary,
+              omissions: delivery.composed.omissions,
+            },
+          }
+        : {}),
       next: "Read the launch, then call run.start with approvedDigest",
     };
   }
@@ -320,7 +453,7 @@ export async function nativeRunDispatch(
         };
       }
     }
-    const { launch, digest, host, task } = await preflight();
+    const { launch, digest, payload, host, task, delivery } = await preflight();
     if (approved === null)
       throw new CliError(
         "needs_approval",
@@ -449,6 +582,30 @@ export async function nativeRunDispatch(
       );
       throw error;
     }
+    // Recorded before anything is sent, so a lost dispatch still shows what
+    // may have reached the provider.
+    let deliveryId: string | null = null;
+    if (delivery && launch.knowledge) {
+      const pack = knowledge.record(delivery.wanted);
+      deliveryId = randomUUID();
+      deliveries.insert({
+        projectId,
+        deliveryId,
+        consumerKind: "run",
+        consumerKey: launch.runKey,
+        seshId: launch.seshId,
+        agentId: delivery.wanted.agentId,
+        ...pack,
+        sectionDigest: launch.knowledge.sectionDigest,
+        payloadDigest: launch.knowledge.payloadDigest,
+        items: delivery.composed.items,
+        omissions: delivery.composed.omissions,
+        createdAt: now(),
+      });
+    }
+    const delivered = (type: "sent" | "uncertain") => {
+      if (deliveryId) deliveries.append(projectId, deliveryId, type, {}, now());
+    };
     emit(launch.runKey, "launch.intended", {
       digest,
       instanceId: launch.instanceId,
@@ -494,7 +651,7 @@ export async function nativeRunDispatch(
         async () => {
           const attempt = await attempts.start(projectId, assignmentId, {
             project: launch.worktreePath,
-            brief: launch.prompt,
+            brief: payload,
             instanceId: launch.instanceId,
             model: launch.model,
             effortOption: effortOption(launch.driver),
@@ -505,6 +662,7 @@ export async function nativeRunDispatch(
         },
       );
     } catch (error) {
+      delivered("uncertain");
       emit(launch.runKey, "launch.uncertain", {
         reason: (error as Error).message.slice(0, 500),
       });
@@ -513,6 +671,7 @@ export async function nativeRunDispatch(
         "Dispatch outcome is unknown; use run.reconcile. Nothing is retried",
       );
     }
+    delivered("sent");
     const attempt = attemptStore.attempts(projectId, assignmentId).at(-1);
     const record = attempt?.runId ? runs.get(projectId, attempt.runId) : null;
     emit(launch.runKey, "launch.confirmed", {
@@ -654,6 +813,29 @@ export async function nativeRunDispatch(
     return clock().toISOString() >= deadline() ? "expired" : null;
   }
 
+  /** The ids the agent says it used. Its claim only, recorded once. */
+  function acknowledge(reply: string): void {
+    const delivery = deliveries.find(projectId, "run", runKey);
+    if (!delivery) return;
+    const seen = deliveries.events(projectId, delivery.deliveryId);
+    if (seen.some((event) => event.type === "acknowledged")) return;
+    const line = [...reply.matchAll(/^KNOWLEDGE-USED:(.*)$/gm)].at(-1)?.[1];
+    if (line === undefined) return;
+    const named = new Set(line.split(",").map((id) => id.trim()));
+    deliveries.append(
+      projectId,
+      delivery.deliveryId,
+      "acknowledged",
+      {
+        used: delivery.items
+          .map((item) => item.memoryId)
+          .filter((id) => named.has(id)),
+        basis: "agent_statement",
+      },
+      now(),
+    );
+  }
+
   async function status() {
     if (neverDispatched()) return { runKey, state: "never_dispatched" };
     const attempt = latest();
@@ -743,6 +925,8 @@ export async function nativeRunDispatch(
                       : `scheduler reported ${stage}`,
         );
       const reply = replyOf(seen.step);
+      // Only a reply from the thread that was consented to counts.
+      if (reply !== null && snapshot && !wrong) acknowledge(reply);
       observe(runKey, "run.finished", {
         stage,
         replyDigest: reply === null ? null : sha(reply),
@@ -772,6 +956,7 @@ export async function nativeRunDispatch(
         agentSettings: launch.agentSettings,
         timeoutMinutes: launch.timeoutMinutes,
       },
+      agent: launch.agent ?? null,
       attempt: latest()?.state ?? null,
       runId: record.runId,
       schedulerRunId: record.externalRunId,

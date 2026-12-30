@@ -69,7 +69,30 @@ export function nativeServerSettings(codexHome?: string) {
  * change to any field, the prompt included, needs a new consent.
  */
 export type NativeLaunch = Readonly<{
-  version: 1;
+  /** 2 when a named agent is launched; 1 is unchanged for every other run. */
+  version: 1 | 2;
+  /** Version 2 only. */
+  agent?: Readonly<{
+    agentId: string;
+    revision: number;
+    name: string;
+    role: string;
+  }>;
+  /**
+   * Version 2 only: what is sent after `prompt`. References and digests, never
+   * bodies, so the consent record does not keep a forgotten memory alive.
+   */
+  knowledge?: Readonly<{
+    items: readonly Readonly<{
+      memoryId: string;
+      revision: number;
+      revisionDigest: string;
+      bodyDigest: string;
+    }>[];
+    omitted: number;
+    sectionDigest: string;
+    payloadDigest: string;
+  }>;
   projectId: string;
   seshId: string;
   planRevision: number;
