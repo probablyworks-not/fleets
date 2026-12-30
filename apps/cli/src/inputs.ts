@@ -59,3 +59,8 @@ export function choice<T extends string>(
     );
   return found;
 }
+
+/** At most 500 characters of plain text, with no control characters. */
+export function boundedMessage(value: string): string {
+  return value.replace(/\p{Cc}+/gu, " ").slice(0, 500);
+}

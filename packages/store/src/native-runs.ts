@@ -62,6 +62,29 @@ export function sqliteNativeRuns(db: DatabaseSync) {
         createdAt: text(row.created_at),
       };
     },
+    /** Every run not yet seen to end, oldest first, across projects. */
+    unsettled(): NativeRun[] {
+      return db
+        .prepare(
+          `SELECT project_id, run_key FROM native_runs n WHERE NOT EXISTS (
+             SELECT 1 FROM native_run_events e
+             WHERE e.project_id = n.project_id AND e.run_key = n.run_key
+               AND (e.type = 'run.finished' OR (e.type = 'run.reconciled'
+                 AND json_extract(e.payload, '$.outcome') = 'never_dispatched')))
+           ORDER BY n.created_at, n.run_key`,
+        )
+        .all()
+        .map((row) => this.get(text(row.project_id), text(row.run_key))!);
+    },
+    /** A project's runs, newest first, for restoring a view after reopening. */
+    list(projectId: string, limit = 200): NativeRun[] {
+      return db
+        .prepare(
+          "SELECT run_key FROM native_runs WHERE project_id=? ORDER BY created_at DESC, run_key LIMIT ?",
+        )
+        .all(projectId, limit)
+        .map((row) => this.get(projectId, text(row.run_key))!);
+    },
     append(
       projectId: string,
       runKey: string,

@@ -5,13 +5,8 @@
  * by default, telemetry off. Ctrl-C stops it. It dispatches nothing itself.
  */
 import { spawn } from "node:child_process";
-import {
-  mkdirSync,
-  openSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,6 +15,13 @@ import {
   flockTaskWorkflowSource,
   nativeServerSettings,
 } from "@flock/runtime";
+import {
+  clearHostFiles,
+  hostHeartbeatMs,
+  hostLiveness,
+  shutdownRequested,
+  writeHeartbeat,
+} from "./host-control.ts";
 import { serverDirectory, t3Command, t3Environment } from "./native-host.ts";
 import { statePaths } from "./state.ts";
 
@@ -33,6 +35,11 @@ process.umask(0o077);
 statePaths(state, uid, false);
 const baseDir = serverDirectory(state);
 const descriptor = join(baseDir, "server.json");
+const running = hostLiveness(baseDir, new Date()).state;
+if (running === "ready" || running === "starting") {
+  console.error("A native host is already running for this state directory");
+  process.exit(3);
+}
 mkdirSync(join(baseDir, "userdata"), { recursive: true, mode: 0o700 });
 mkdirSync(join(baseDir, "workflows"), { recursive: true, mode: 0o700 });
 writeFileSync(
@@ -45,7 +52,18 @@ writeFileSync(
   flockTaskWorkflowSource,
   { mode: 0o600 },
 );
-rmSync(descriptor, { force: true });
+clearHostFiles(baseDir);
+const instanceId = randomUUID();
+const startedAt = new Date().toISOString();
+let phase: "starting" | "ready" = "starting";
+const beat = () =>
+  writeHeartbeat(baseDir, {
+    instanceId,
+    phase,
+    startedAt,
+    at: new Date().toISOString(),
+  });
+beat();
 
 const port = await new Promise<number>((resolve, reject) => {
   const probe = createServer();
@@ -74,14 +92,19 @@ const server = spawn(
   ],
   { cwd: baseDir, env: t3Environment(baseDir), stdio: ["ignore", log, log] },
 );
+// Only this process, which spawned the server, ever signals it.
 const stop = () => {
-  rmSync(descriptor, { force: true });
   server.kill("SIGTERM");
 };
+const heart = setInterval(() => {
+  beat();
+  if (shutdownRequested(baseDir, instanceId)) stop();
+}, hostHeartbeatMs);
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 server.on("exit", (code) => {
-  rmSync(descriptor, { force: true });
+  clearInterval(heart);
+  clearHostFiles(baseDir);
   console.log("Native server stopped");
   process.exit(code ?? 0);
 });
@@ -104,10 +127,12 @@ if (!ready) {
         join(baseDir, "userdata", "environment-id"),
         "utf8",
       ).trim(),
-      pid: server.pid,
-      startedAt: new Date().toISOString(),
+      instanceId,
+      startedAt,
     }),
     { mode: 0o600 },
   );
+  phase = "ready";
+  beat();
   console.log(`Native server ready on 127.0.0.1:${port}. Ctrl-C to stop.`);
 }

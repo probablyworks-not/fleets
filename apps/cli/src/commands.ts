@@ -46,6 +46,8 @@ import { nativeCapabilities } from "./native-capabilities.ts";
 
 import { nativeRunCommands, nativeRunDispatch } from "./native-run.ts";
 
+import { hostCommands, hostDispatch } from "./host.ts";
+
 import { adviseCommands, adviseDispatch } from "./advise.ts";
 
 import { conductorCommands, conductorDispatch } from "./conductor.ts";
@@ -61,6 +63,7 @@ export const commands = [
   ...conductorCommands,
   ...coordinationCommands,
   ...nativeRunCommands,
+  ...hostCommands,
   ...adviseCommands,
   "init",
   "project.register",
@@ -176,6 +179,13 @@ export function dispatch(
       dirname(objects),
       actor,
       command as (typeof nativeRunCommands)[number],
+      input,
+    );
+  if ((hostCommands as readonly string[]).includes(command))
+    return hostDispatch(
+      db,
+      dirname(objects),
+      command as (typeof hostCommands)[number],
       input,
     );
   if ((adviseCommands as readonly string[]).includes(command))

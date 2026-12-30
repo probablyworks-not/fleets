@@ -43,6 +43,22 @@ export function sqliteAdvisoryRuns(db: DatabaseSync) {
         createdAt: text(row.created_at),
       };
     },
+    /** Advice not yet ready or refused, across projects. */
+    unsettled(): { projectId: string; adviceKey: string }[] {
+      return db
+        .prepare(
+          `SELECT project_id, advice_key FROM advisory_runs a WHERE NOT EXISTS (
+             SELECT 1 FROM advisory_run_events e
+             WHERE e.project_id = a.project_id AND e.advice_key = a.advice_key
+               AND e.type IN ('advice.ready', 'advice.refused'))
+           ORDER BY a.created_at, a.advice_key`,
+        )
+        .all()
+        .map((row) => ({
+          projectId: text(row.project_id),
+          adviceKey: text(row.advice_key),
+        }));
+    },
     append(
       projectId: string,
       adviceKey: string,

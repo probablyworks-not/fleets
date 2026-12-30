@@ -60,6 +60,7 @@ export const nativeRunCommands = [
   "run.stop",
   "run.reconcile",
   "run.events",
+  "run.list",
 ] as const;
 export type NativeRunCommand = (typeof nativeRunCommands)[number];
 
@@ -73,8 +74,8 @@ export async function nativeRunDispatch(
   command: NativeRunCommand,
   input: Record<string, unknown>,
   hostFactory: NativeHostFactory = nativeHost,
+  clock: () => Date = () => new Date(),
 ): Promise<unknown> {
-  const clock = () => new Date();
   const now = () => clock().toISOString();
   const projectId = string(input.projectId);
   const projects = projectService(
@@ -137,6 +138,25 @@ export async function nativeRunDispatch(
       );
     return runKey;
   }
+
+  if (command === "run.list")
+    return nativeRuns.list(projectId).map((run) => {
+      const launched = run.launch as NativeLaunch;
+      const attempt = attemptStore.attempts(projectId, run.assignmentId).at(-1);
+      return {
+        runKey: run.runKey,
+        seshId: run.seshId,
+        planRevision: run.planRevision,
+        taskId: run.taskId,
+        launchDigest: run.launchDigest,
+        createdAt: run.createdAt,
+        instanceId: launched.instanceId,
+        driver: launched.driver,
+        model: launched.model,
+        effort: launched.effort,
+        attempt: attempt?.state ?? null,
+      };
+    });
 
   if (command === "run.events") {
     const runKey = runKeyOf();
@@ -611,6 +631,22 @@ export async function nativeRunDispatch(
             "never_dispatched",
       );
 
+  /** The step clock T3 holds, approximated from the recorded intent. */
+  const deadline = () =>
+    new Date(
+      Date.parse(native.createdAt) + launch.timeoutMinutes * 60_000,
+    ).toISOString();
+
+  /** Why a request may only be declined, or null when it may be accepted. */
+  function blockedReason(approval: {
+    detail?: string;
+    detailTruncated?: true;
+  }): "no_detail" | "truncated" | "expired" | null {
+    if (!approval.detail?.trim()) return "no_detail";
+    if (approval.detailTruncated) return "truncated";
+    return clock().toISOString() >= deadline() ? "expired" : null;
+  }
+
   async function status() {
     if (neverDispatched()) return { runKey, state: "never_dispatched" };
     const attempt = latest();
@@ -707,15 +743,28 @@ export async function nativeRunDispatch(
       });
       releaseLease(`run ${stage}`);
     }
+    const at = deadline();
     return {
       runKey,
       stage,
       // Approximate: waiting for a permission decision counts against it.
-      deadlineAt: isTerminal(stage)
+      deadlineAt: isTerminal(stage) ? null : at,
+      deadline: isTerminal(stage)
         ? null
-        : new Date(
-            Date.parse(native.createdAt) + launch.timeoutMinutes * 60_000,
-          ).toISOString(),
+        : {
+            at,
+            exceeded: clock().toISOString() >= at,
+            basis: "intent_time_plus_timeout",
+          },
+      requested: {
+        instanceId: launch.instanceId,
+        driver: launch.driver,
+        model: launch.model,
+        effort: launch.effort,
+        runtimeMode: launch.runtimeMode,
+        agentSettings: launch.agentSettings,
+        timeoutMinutes: launch.timeoutMinutes,
+      },
       attempt: latest()?.state ?? null,
       runId: record.runId,
       schedulerRunId: record.externalRunId,
@@ -728,7 +777,18 @@ export async function nativeRunDispatch(
         model: snapshot.model,
         status: snapshot.status,
       },
-      approvals: isTerminal(stage) ? [] : (snapshot?.approvals ?? []),
+      approvals: isTerminal(stage)
+        ? []
+        : (snapshot?.approvals ?? []).map((approval) => {
+            const blocked = blockedReason(approval);
+            return {
+              ...approval,
+              detailTruncated: approval.detailTruncated === true,
+              expiresAt: at,
+              acceptable: blocked === null,
+              blockedReason: blocked,
+            };
+          }),
       usage: snapshot?.usage ?? null,
       quota: snapshot?.quota ?? null,
       worktreePath: launch.worktreePath,
@@ -756,10 +816,13 @@ export async function nativeRunDispatch(
         "invalid_state",
         "No live permission request with that ID",
       );
-    if (decision === "accept" && (!approval.detail || approval.detailTruncated))
+    const blocked = decision === "accept" ? blockedReason(approval) : null;
+    if (blocked)
       throw new CliError(
         "invalid_state",
-        "The request cannot be shown in full, so it can only be declined",
+        blocked === "expired"
+          ? "The run deadline has passed, so the request can only be declined"
+          : "The request cannot be shown in full, so it can only be declined",
       );
     const key = `native-tool/${sha(JSON.stringify([projectId, runKey, requestId]))}`;
     const kind = decision === "accept" ? "approve" : "decline";

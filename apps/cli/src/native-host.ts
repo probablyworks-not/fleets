@@ -10,6 +10,7 @@ import {
   t3ProviderAdapter,
 } from "@flock/runtime";
 import type { ProviderAdapter, T3WorkflowCommand } from "@flock/runtime";
+import { hostLiveness } from "./host-control.ts";
 import { CliError, object, string } from "./inputs.ts";
 
 export type NativeHost = Readonly<{
@@ -83,6 +84,14 @@ export const nativeHost: NativeHostFactory = async (stateDirectory) => {
     throw new CliError(
       "invalid_state",
       "No Flock-owned native server is configured; start it with native-server.ts",
+    );
+  const liveness = hostLiveness(baseDir, new Date());
+  if (liveness.state !== "ready")
+    throw new CliError(
+      "invalid_state",
+      liveness.state === "starting"
+        ? "The native host is still starting; try again shortly"
+        : "The native host is not running; its old descriptor is ignored. Start it again",
     );
   const server = object(JSON.parse(readFileSync(file, "utf8")));
   const origin = string(server.origin);

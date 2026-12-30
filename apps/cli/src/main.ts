@@ -19,7 +19,7 @@ import {
 } from "@flock/runtime";
 import { openStore, schemaVersion } from "@flock/store";
 import { commands, dispatch } from "./commands.ts";
-import { choice, CliError, object } from "./inputs.ts";
+import { boundedMessage, choice, CliError, object } from "./inputs.ts";
 import { statePaths } from "./state.ts";
 
 async function main(argv: string[]): Promise<unknown> {
@@ -92,8 +92,9 @@ try {
   process.stderr.write(
     JSON.stringify({
       ok: false,
+      // Bounded plain text: a client may show it as it is.
       error: known
-        ? { code: error.code, message: error.message }
+        ? { code: error.code, message: boundedMessage(error.message) }
         : {
             code: "internal_error",
             message: "Local CLI operation failed",

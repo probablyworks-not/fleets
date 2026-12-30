@@ -149,12 +149,21 @@ async function setup(
     model: "claude-sonnet-5-6",
     effort: "low",
   };
+  const time = { skewMs: 0 };
   const native = async (
     command: NativeRunCommand,
     input: Json,
     used: NativeHost = host,
   ): Promise<any> =>
-    nativeRunDispatch(db, dir, "local:test", command, input, async () => used);
+    nativeRunDispatch(
+      db,
+      dir,
+      "local:test",
+      command,
+      input,
+      async () => used,
+      () => new Date(Date.now() + time.skewMs),
+    );
   const ref = { projectId: project.id, runKey: "run-1" };
   const start = async (input: Json = launch) => {
     const { digest } = await native("run.prepare", input);
@@ -186,6 +195,10 @@ async function setup(
     starts,
     uncertainty,
     touched,
+    time,
+    sesh,
+    project,
+    task,
   };
 }
 
@@ -533,6 +546,61 @@ test("what cannot be shown in full cannot be accepted", async (t) => {
     await s.native("run.respond", { ...request, decision: "decline" });
     assert.equal(s.state.dispatched.length, 1);
   }
+});
+
+test("a permission past the run deadline may only be declined", async (t) => {
+  const s = await asked(t);
+  const fresh = await s.native("run.status", s.ref);
+  assert.equal(fresh.approvals[0].acceptable, true);
+  assert.equal(fresh.approvals[0].blockedReason, null);
+  assert.equal(fresh.approvals[0].detailTruncated, false);
+  assert.equal(fresh.approvals[0].expiresAt, fresh.deadlineAt);
+  assert.equal(fresh.deadline.exceeded, false);
+  s.time.skewMs = 31 * 60_000;
+  const late = await s.native("run.status", s.ref);
+  assert.equal(late.deadline.exceeded, true);
+  assert.equal(late.approvals[0].acceptable, false);
+  assert.equal(late.approvals[0].blockedReason, "expired");
+  const request = { ...s.ref, requestId: "req-1" };
+  await assert.rejects(
+    s.native("run.respond", { ...request, decision: "accept" }),
+    { code: "invalid_state", message: /deadline has passed/ },
+  );
+  assert.equal(s.state.dispatched.length, 0);
+  await s.native("run.respond", { ...request, decision: "decline" });
+  assert.equal(s.state.dispatched.length, 1);
+});
+
+test("a blank or truncated permission says why it cannot be accepted", async (t) => {
+  for (const [prompt, reason] of [
+    ["   ", "no_detail"],
+    ["x".repeat(70_000), "truncated"],
+  ] as const) {
+    const s = await asked(t);
+    s.state.prompt = prompt;
+    const status = await s.native("run.status", s.ref);
+    assert.equal(status.approvals[0].blockedReason, reason);
+    assert.equal(status.approvals[0].acceptable, false);
+    await assert.rejects(
+      s.native("run.respond", {
+        ...s.ref,
+        requestId: "req-1",
+        decision: "accept",
+      }),
+      { code: "invalid_state" },
+    );
+    assert.equal(s.state.dispatched.length, 0);
+  }
+});
+
+test("runs are listed for a project after reopening, newest first", async (t) => {
+  const s = await setup(t);
+  assert.deepEqual(await s.native("run.list", { projectId: s.project.id }), []);
+  await s.start();
+  const [run] = await s.native("run.list", { projectId: s.project.id });
+  assert.equal(run.runKey, "run-1");
+  assert.equal(run.driver, "claude");
+  assert.equal(run.attempt, "running");
 });
 
 test("a repository that moved during the run is not a success", async (t) => {
