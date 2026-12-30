@@ -56,3 +56,11 @@ export type {
   RoleAssignmentInput,
   ValidatedSelection,
 } from "./roles.ts";
+export { planFromSelection } from "./staffing.ts";
+export type { StaffingItem, StaffingRequest } from "./staffing.ts";
+export {
+  briefSchemaVersion,
+  briefPreimage,
+  conductorBriefs,
+} from "./briefs.ts";
+export type { TaskBrief, BriefStore, BriefPackAssembler } from "./briefs.ts";

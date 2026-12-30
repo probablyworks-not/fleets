@@ -1111,6 +1111,59 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
   CREATE TRIGGER conductor_context_omissions_no_delete BEFORE DELETE ON conductor_context_omissions
   BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;`,
+  // B5-22 — task briefs: the staffing record a dispatched assignment is later
+  // created FROM. Deliberately not the `assignments` table: an assignment
+  // carries a lease, a fencing token and a process identity, which are what
+  // authorize execution. Writing a brief into that table would mean inventing
+  // a lease for work nobody is doing, and a fake lease is worse than a second
+  // table. A brief is staffing; an assignment is execution.
+  `CREATE TABLE task_briefs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    brief_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    task_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    template TEXT,
+    risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high')),
+    -- The pack is referenced, never copied: B5-18's guarantee is that a brief
+    -- holds an id and a digest and no knowledge text of its own.
+    context_id TEXT NOT NULL,
+    context_digest TEXT NOT NULL,
+    required_check_ids TEXT NOT NULL,
+    depends_on TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    assignment_id TEXT,
+    PRIMARY KEY (project_id, brief_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX task_briefs_task
+    ON task_briefs(project_id, sesh_id, plan_revision, task_id);
+  CREATE INDEX task_briefs_context
+    ON task_briefs(project_id, context_id);
+  CREATE TRIGGER task_briefs_no_content_change BEFORE UPDATE ON task_briefs
+  WHEN NEW.project_id IS NOT OLD.project_id
+    OR NEW.brief_id IS NOT OLD.brief_id
+    OR NEW.sesh_id IS NOT OLD.sesh_id
+    OR NEW.plan_revision IS NOT OLD.plan_revision
+    OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.role IS NOT OLD.role
+    OR NEW.template IS NOT OLD.template
+    OR NEW.risk IS NOT OLD.risk
+    OR NEW.context_id IS NOT OLD.context_id
+    OR NEW.context_digest IS NOT OLD.context_digest
+    OR NEW.required_check_ids IS NOT OLD.required_check_ids
+    OR NEW.depends_on IS NOT OLD.depends_on
+    OR NEW.scope IS NOT OLD.scope
+    OR NEW.digest IS NOT OLD.digest
+    OR NEW.created_at IS NOT OLD.created_at
+  BEGIN SELECT RAISE(ABORT, 'A task brief is immutable once staffed'); END;
+  CREATE TRIGGER task_briefs_claimed_once BEFORE UPDATE ON task_briefs
+  WHEN OLD.assignment_id IS NOT NULL AND NEW.assignment_id IS NOT OLD.assignment_id
+  BEGIN SELECT RAISE(ABORT, 'A brief is claimed by one assignment only'); END;
+  CREATE TRIGGER task_briefs_no_delete BEFORE DELETE ON task_briefs
+  BEGIN SELECT RAISE(ABORT, 'Staffing history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

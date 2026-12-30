@@ -64,6 +64,35 @@ Twenty-one headless commands are implemented: `memory.propose`, `memory.revise`,
 
 Six headless commands are implemented: `context.assemble`, `context.get`, `context.list`, `context.contents`, `context.render`, `context.verify`. A context pack is the **working context** scope of the memory model: a generated, versioned snapshot of which approved knowledge was placed in front of one task at one instant, in what order, for what stated reason, and what was left out and why. It is not a fifth editable store — there is no edit path, and reassembling produces a new pack rather than changing an old one. `context.assemble` takes a `scope`, a `task` (`taskId`, `title`, `goal`), an optional `query`, a `budgetBytes` and a `maxItems`; it returns the stored pack with its items and omissions, read back from the rows that were written. Selection comes from `memory.effective`, so candidate, rejected, superseded, revoked, expired and other-project memory is excluded **by construction** rather than by a caller remembering to filter. Ordering is deterministic and fully tie-broken: a memory whose applicability or tags name the exact task comes first, then kind authority, then query relevance, then effective date, then memory id — so relevance never outranks authority and a query never drops applicable knowledge, only reorders within it. **Nothing is dropped silently**: every candidate that does not become an item is recorded as an omission with a reason — `budget_exhausted`, `limit_reached`, `unresolved_conflict` or `body_unreadable` — and a reader can see what the pack does not contain. Entries making competing claims about the same subject at equal authority are surfaced as `unresolved_conflict` and **no side is included**, rather than one being silently chosen. An item stores a reference and a body digest, never body text, so forgetting a memory still removes its content and `context.contents` returns a null body rather than a stale copy. `context.verify` recomputes the pack digest over its own selection and reports any item whose body can no longer be read. Pack content is inert: nothing in assembly, rendering or inspection lets stored text alter authorization, policy, a protected check or an approved contract. Errors reuse the `MemoryError` codes.
 
+#### B5-21 to B5-23 — staffing a selection into task briefs (ADR-017, candidate)
+
+`conductor.staff` takes `projectId`, `seshId`, `expectedRevision`, `goalId`,
+`goalRevision`, `intent`, `assignments` as `[{role, scope?}]`, and optional
+`template` and `items` as `[{id, scope?}]`. It returns `{plan, briefs}`: one
+plan revision and one `TaskBrief` per task.
+
+A `TaskBrief` carries `projectId`, `briefId`, `seshId`, `planRevision`,
+`taskId`, `role`, `template`, `risk`, `contextId`, `contextDigest`,
+`requiredCheckIds`, `dependsOn`, `scope`, `digest`, `createdAt` and
+`assignmentId`. **It carries no knowledge text and `task_briefs` has no column
+for any**: the pack is referenced by id and body digest.
+
+Refusals, each with its own reason code: `fanout_not_permitted`,
+`invalid_item`, `duplicate_item`, `invalid_goal`, `unknown_brief`,
+`dependency_not_ready`, `already_claimed`, `scope_conflict`,
+`invalid_assignment`. A plan that cannot be validated is refused by the domain
+as a `PlanError` (`cycle`, `dangling_dependency`, `scope_conflict`,
+`invalid_scope`), not re-wrapped, so the rule stays in one place.
+
+`conductor.brief.claim` binds a brief to an assignment. It is the seam dispatch
+plugs into and **creates no assignment, acquires no lease and contacts no
+provider, scheduler or workspace**. `conductor.brief.ready` reports briefs whose
+dependencies are **claimed**, not completed — there is no completion signal to
+read until dispatch exists.
+
+Candidate, not frozen: B4-06's freeze and the B2-10 gate remain separate
+decisions.
+
 #### B5-11 — the pack subject generalizes to any consumer (ADR-017)
 
 A pack's subject is a `ContextConsumer`: `{kind, id, role, title, goal}`, where `kind` is `task`, `conductor`, `assignment`, `verifier`, `reviewer` or `client`. `context.assemble` takes **exactly one** of `consumer` or the legacy `task`, and refuses both or neither as `invalid_input`. `ContextPack.task`/`taskDigest` are now `consumer`/`consumerDigest`; this is a contract change to the B5-07 surface, and B5-07's receipt is stale on those fields while its guarantees are unchanged.

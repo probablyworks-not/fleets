@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { contextConsumerKinds, contextService } from "@flock/domain";
 import type { ContextConsumer, ContextRequest } from "@flock/domain";
-import type { KnowledgeAssembler } from "@flock/runtime";
+import type { BriefPackAssembler, KnowledgeAssembler } from "@flock/runtime";
 import { sqliteContext, sqliteMemory } from "@flock/store";
 import { choice, integer, object, string } from "./inputs.ts";
 import { memoryScopeOf } from "./memory.ts";
@@ -149,5 +149,43 @@ export function conductorKnowledge(
       itemCount: view.items.length,
       omissionCount: view.omissions.length,
     };
+  };
+}
+
+/**
+ * B5-22 — how a task brief obtains its context. Lives here for the same reason
+ * `conductorKnowledge` does: this file already holds memory access, and the
+ * single-door rule B5-12 enforces is kept by not opening a second one.
+ *
+ * The brief receives an id and a digest. No knowledge text crosses this
+ * boundary, which is what makes forgetting a memory safe.
+ */
+export function briefPackAssembler(
+  db: DatabaseSync,
+  memoryObjects: string,
+  actor: string,
+): BriefPackAssembler {
+  const context = contextService(
+    sqliteContext(db),
+    sqliteMemory(db, memoryObjects),
+    () => true,
+    () => new Date(),
+    randomUUID,
+  );
+  return (brief) => {
+    const view = context.assemble(actor, {
+      scope: { kind: "sesh", projectId: brief.projectId, seshId: brief.seshId },
+      consumer: {
+        kind: "assignment",
+        id: brief.briefId,
+        role: brief.role,
+        title: `Task ${brief.taskId}`,
+        goal: brief.expectedResult,
+      },
+      query: null,
+      budgetBytes: 65536,
+      maxItems: 50,
+    });
+    return { contextId: view.pack.packId, contextDigest: view.pack.digest };
   };
 }
