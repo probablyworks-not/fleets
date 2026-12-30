@@ -19,7 +19,7 @@
  */
 
 import { ConductorError } from "./contract.ts";
-import type { Scope } from "@flock/domain";
+import type { Risk, Scope } from "@flock/domain";
 
 export type RoleId =
   | "pm"
@@ -135,6 +135,13 @@ export type WorkTemplate = Readonly<{
   /** Roles this template may use, in the order it expects them. */
   roles: readonly RoleId[];
   /**
+   * The fewest roles this template is ever staffed with — its low-risk floor.
+   * Declared per template rather than derived, so what counts as the minimum
+   * is auditable instead of being the output of a heuristic. Always a subset
+   * of `roles`, and always enough to satisfy the independence rule below.
+   */
+  minimumRoles: readonly RoleId[];
+  /**
    * Whether work under this template may fan out across several items. When it
    * may, exactly one item goes first.
    */
@@ -154,30 +161,35 @@ export const templateCatalogue: Readonly<Record<TemplateId, WorkTemplate>> =
         "reviewer",
         "docs",
       ]),
+      minimumRoles: Object.freeze<RoleId[]>(["backend", "qa"]),
       fansOut: false,
     }),
     bug: Object.freeze({
       id: "bug",
       title: "Bug",
       roles: Object.freeze<RoleId[]>(["backend", "qa", "reviewer"]),
+      minimumRoles: Object.freeze<RoleId[]>(["backend", "qa"]),
       fansOut: false,
     }),
     quick: Object.freeze({
       id: "quick",
       title: "Quick change",
       roles: Object.freeze<RoleId[]>(["backend", "reviewer"]),
+      minimumRoles: Object.freeze<RoleId[]>(["backend", "reviewer"]),
       fansOut: false,
     }),
     design: Object.freeze({
       id: "design",
       title: "Design",
       roles: Object.freeze<RoleId[]>(["pm", "design", "reviewer"]),
+      minimumRoles: Object.freeze<RoleId[]>(["design", "reviewer"]),
       fansOut: false,
     }),
     "data-batch": Object.freeze({
       id: "data-batch",
       title: "Data batch",
       roles: Object.freeze<RoleId[]>(["backend", "qa", "reviewer"]),
+      minimumRoles: Object.freeze<RoleId[]>(["backend", "qa"]),
       fansOut: true,
     }),
   });
@@ -343,5 +355,112 @@ export function validateRoleSelection(
     template,
     assignments: Object.freeze(assignments),
     oneBeforeMany: template?.fansOut ?? false,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * B5-01 — minimal role selection                                       *
+ * ------------------------------------------------------------------ */
+
+/**
+ * How much caution the staffing needs. This is the *only* input that may add
+ * roles: a caller cannot ask for more people without saying why, and the why
+ * is a risk label that the plan's own task contracts already carry.
+ */
+export type StaffingRisk = Risk;
+
+/**
+ * The roles a template is staffed with at a given risk, fewest first.
+ *
+ * Escalation is declared, not inferred:
+ *
+ *  - **low** — the template's own `minimumRoles`, and nothing else.
+ *  - **medium** — adds the template's independent assessors (`qa`, `reviewer`),
+ *    because work worth calling medium risk is work worth checking twice.
+ *  - **high** — every role the template declares.
+ *
+ * Two properties hold by construction and are asserted in the tests rather
+ * than trusted here: escalation is **monotone** (a higher risk never removes
+ * a role), and every tier that contains a writer also contains an independent
+ * assessor. The second is the reason `minimumRoles` is declared per template
+ * instead of being "whatever the caller asked for minus the optional ones".
+ */
+export function rolesForRisk(
+  template: WorkTemplate,
+  risk: StaffingRisk,
+): readonly RoleId[] {
+  const wanted = new Set<RoleId>(template.minimumRoles);
+  if (risk === "medium" || risk === "high") {
+    for (const id of ["qa", "reviewer"] as const) {
+      if (template.roles.includes(id)) wanted.add(id);
+    }
+  }
+  if (risk === "high") for (const id of template.roles) wanted.add(id);
+  // Returned in the template's own declared order, which is the order the
+  // staffing stages read, so the selection reads the way the work runs.
+  return Object.freeze(template.roles.filter((id) => wanted.has(id)));
+}
+
+/**
+ * Builds the smallest sound selection for a template at a risk, and validates
+ * it through the same `validateRoleSelection` any other selection goes through.
+ *
+ * This exists so nothing has to hand-list roles to staff ordinary work. The
+ * guidance it encodes — do not assign agents the work does not need — is a
+ * standing project rule, so leaving it to each caller's judgement would mean
+ * enforcing it nowhere.
+ *
+ * `scopeByRole` narrows a role's default scope. It can only narrow: an entry
+ * for a role the selection does not contain is refused rather than ignored,
+ * because silently dropping it would hide what the caller actually asked for.
+ */
+export function minimalRoleSelection(
+  input: Readonly<{
+    template: string;
+    risk: StaffingRisk;
+    scopeByRole?: Readonly<Record<string, readonly Scope[]>>;
+  }>,
+): ValidatedSelection {
+  if (!input || typeof input !== "object") {
+    throw new ConductorError(
+      "invalid_proposal",
+      "Expected a template and a risk",
+      "not_a_selection",
+    );
+  }
+  if (!["low", "medium", "high"].includes(input.risk)) {
+    throw new ConductorError(
+      "invalid_proposal",
+      `Unknown risk ${JSON.stringify(input.risk)}; declared risks are low, medium, high`,
+      "unknown_risk",
+    );
+  }
+  const template = (
+    templateCatalogue as Record<string, WorkTemplate | undefined>
+  )[input.template];
+  if (!template) {
+    throw new ConductorError(
+      "invalid_proposal",
+      `Unknown template ${JSON.stringify(input.template)}; declared templates are ${templateIds.join(", ")}`,
+      "unknown_template",
+    );
+  }
+  const selected = rolesForRisk(template, input.risk);
+  const overrides = input.scopeByRole ?? {};
+  for (const role of Object.keys(overrides)) {
+    if (!selected.includes(role as RoleId)) {
+      throw new ConductorError(
+        "invalid_proposal",
+        `Scope was given for role ${JSON.stringify(role)}, which this selection does not staff`,
+        "scope_for_unstaffed_role",
+      );
+    }
+  }
+  return validateRoleSelection({
+    template: template.id,
+    assignments: selected.map((id) => ({
+      role: id,
+      scope: overrides[id] ?? roleCatalogue[id].defaultScope,
+    })),
   });
 }

@@ -142,3 +142,7 @@ export { sqliteSpecs } from "./specs.ts";
 export { sqliteConductor } from "./conductor.ts";
 export { sqliteSituation } from "./situation.ts";
 export { sqliteBriefs } from "./briefs.ts";
+export { sqliteHandoffs } from "./handoffs.ts";
+export { sqliteMerge } from "./merge.ts";
+export { sqliteRevisions } from "./revisions.ts";
+export { sqliteUsage } from "./usage.ts";

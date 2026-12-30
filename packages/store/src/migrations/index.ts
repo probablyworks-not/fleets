@@ -1164,6 +1164,271 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'A brief is claimed by one assignment only'); END;
   CREATE TRIGGER task_briefs_no_delete BEFORE DELETE ON task_briefs
   BEGIN SELECT RAISE(ABORT, 'Staffing history is retained'); END;`,
+  // B5-02 — bounded ask/handoff between staffed roles. A handoff is a
+  // question one brief puts to one role, with a deadline, a context pack by
+  // reference, and exactly one reply. Three columns exist to make an infinite
+  // exchange impossible rather than unlikely: `chain_id` groups an exchange,
+  // `depth` bounds how far it may go, and the unique index on
+  // (chain_id, to_role, kind) refuses the repeat that a loop is made of.
+  `CREATE TABLE task_handoffs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    handoff_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    chain_id TEXT NOT NULL,
+    depth INTEGER NOT NULL CHECK (depth >= 0),
+    parent_handoff_id TEXT,
+    from_brief_id TEXT NOT NULL,
+    from_role TEXT NOT NULL,
+    to_role TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    question TEXT NOT NULL,
+    -- Context by reference, never text: the single door B5-12 holds stays the
+    -- only door, so forgetting a memory leaves no readable copy in a handoff.
+    context_id TEXT NOT NULL,
+    context_digest TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'expired', 'canceled')),
+    asked_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    answered_at TEXT,
+    answered_by TEXT,
+    answer TEXT,
+    PRIMARY KEY (project_id, handoff_id),
+    CHECK ((answered_at IS NULL) = (answer IS NULL)),
+    CHECK ((answered_at IS NULL) = (answered_by IS NULL))
+  ) STRICT;
+  CREATE UNIQUE INDEX task_handoffs_idempotency
+    ON task_handoffs(project_id, idempotency_key);
+  -- The loop bound, enforced by the schema and not only by the service: one
+  -- question of one kind to one role per exchange. A second identical ask is
+  -- the step an infinite exchange needs, and it cannot be written.
+  CREATE UNIQUE INDEX task_handoffs_no_repeat
+    ON task_handoffs(project_id, chain_id, to_role, kind);
+  CREATE INDEX task_handoffs_inbox
+    ON task_handoffs(project_id, to_role, state);
+  CREATE INDEX task_handoffs_asker
+    ON task_handoffs(project_id, from_brief_id);
+  CREATE TRIGGER task_handoffs_no_question_change BEFORE UPDATE ON task_handoffs
+  WHEN NEW.project_id IS NOT OLD.project_id
+    OR NEW.handoff_id IS NOT OLD.handoff_id
+    OR NEW.sesh_id IS NOT OLD.sesh_id
+    OR NEW.chain_id IS NOT OLD.chain_id
+    OR NEW.depth IS NOT OLD.depth
+    OR NEW.parent_handoff_id IS NOT OLD.parent_handoff_id
+    OR NEW.from_brief_id IS NOT OLD.from_brief_id
+    OR NEW.from_role IS NOT OLD.from_role
+    OR NEW.to_role IS NOT OLD.to_role
+    OR NEW.kind IS NOT OLD.kind
+    OR NEW.question IS NOT OLD.question
+    OR NEW.context_id IS NOT OLD.context_id
+    OR NEW.context_digest IS NOT OLD.context_digest
+    OR NEW.correlation_id IS NOT OLD.correlation_id
+    OR NEW.idempotency_key IS NOT OLD.idempotency_key
+    OR NEW.request_fingerprint IS NOT OLD.request_fingerprint
+    OR NEW.asked_at IS NOT OLD.asked_at
+    OR NEW.expires_at IS NOT OLD.expires_at
+  BEGIN SELECT RAISE(ABORT, 'A handoff question is immutable once asked'); END;
+  -- One reply, ever. A second answer to a settled handoff is the duplicate
+  -- dispatch this row exists to prevent.
+  CREATE TRIGGER task_handoffs_answered_once BEFORE UPDATE ON task_handoffs
+  WHEN OLD.state IS NOT 'open'
+  BEGIN SELECT RAISE(ABORT, 'A handoff is answered or settled only once'); END;
+  CREATE TRIGGER task_handoffs_no_delete BEFORE DELETE ON task_handoffs
+  BEGIN SELECT RAISE(ABORT, 'Handoff history is retained'); END;`,
+  // B5-03 — serial integration order over parallel work. Two tables: the
+  // Session's integration head, and the queue of finished work waiting to land
+  // on it. The head is a single row per Session precisely so that "what the
+  // next merge lands on" is one fact rather than something each worker decides.
+  `CREATE TABLE sesh_integration (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    -- The tree every queued candidate will be rechecked against.
+    head_digest TEXT NOT NULL,
+    -- How many merges have landed. Monotonic; it is the serial order itself.
+    merged_count INTEGER NOT NULL CHECK (merged_count >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, sesh_id)
+  ) STRICT;
+  CREATE TABLE merge_queue (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    merge_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    brief_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    -- The tree the worker proved its own work on, and the head it started from.
+    candidate_digest TEXT NOT NULL,
+    base_digest TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    depends_on TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN
+      ('queued', 'merging', 'merged', 'rejected')),
+    -- Assigned when the merge lands. NULL until then, so an ordinal is never
+    -- a prediction: it is a record of the order that actually happened.
+    merge_ordinal INTEGER,
+    -- The tree that resulted, and the recheck that ran ON THAT TREE. A receipt
+    -- taken on the worker's own tree is not evidence about this one.
+    integration_digest TEXT,
+    recheck_candidate_digest TEXT,
+    recheck_receipt_id TEXT,
+    rejected_reason TEXT,
+    queued_at TEXT NOT NULL,
+    settled_at TEXT,
+    PRIMARY KEY (project_id, merge_id),
+    CHECK ((merge_ordinal IS NULL) = (integration_digest IS NULL)),
+    CHECK ((recheck_receipt_id IS NULL) = (recheck_candidate_digest IS NULL))
+  ) STRICT;
+  -- One queue entry per task per plan revision: finishing a task twice is not
+  -- two things to merge.
+  CREATE UNIQUE INDEX merge_queue_task
+    ON merge_queue(project_id, sesh_id, plan_revision, task_id);
+  -- Serial, enforced by the schema: at most one entry of a Session may be
+  -- mid-merge. This is the index that makes "one integrator at a time" a
+  -- property rather than a convention.
+  CREATE UNIQUE INDEX merge_queue_one_merging
+    ON merge_queue(project_id, sesh_id) WHERE state = 'merging';
+  CREATE UNIQUE INDEX merge_queue_ordinal
+    ON merge_queue(project_id, sesh_id, merge_ordinal)
+    WHERE merge_ordinal IS NOT NULL;
+  CREATE INDEX merge_queue_state ON merge_queue(project_id, sesh_id, state);
+  CREATE TRIGGER merge_queue_no_candidate_change BEFORE UPDATE ON merge_queue
+  WHEN NEW.project_id IS NOT OLD.project_id
+    OR NEW.merge_id IS NOT OLD.merge_id
+    OR NEW.sesh_id IS NOT OLD.sesh_id
+    OR NEW.plan_revision IS NOT OLD.plan_revision
+    OR NEW.brief_id IS NOT OLD.brief_id
+    OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.candidate_digest IS NOT OLD.candidate_digest
+    OR NEW.base_digest IS NOT OLD.base_digest
+    OR NEW.scope IS NOT OLD.scope
+    OR NEW.depends_on IS NOT OLD.depends_on
+    OR NEW.queued_at IS NOT OLD.queued_at
+  BEGIN SELECT RAISE(ABORT, 'A queued candidate is immutable once queued'); END;
+  -- A landed merge is history. Rewriting its ordinal, its resulting tree or
+  -- the receipt that proved it would make the integration record unauditable.
+  CREATE TRIGGER merge_queue_settled_once BEFORE UPDATE ON merge_queue
+  WHEN OLD.state IN ('merged', 'rejected')
+  BEGIN SELECT RAISE(ABORT, 'A settled merge is not revised'); END;
+  CREATE TRIGGER merge_queue_no_delete BEFORE DELETE ON merge_queue
+  BEGIN SELECT RAISE(ABORT, 'Integration history is retained'); END;`,
+  // B5-04 — what a goal revision invalidates. The revision itself is an
+  // ordinary goal revision in `goal_revisions`; this records the CONSEQUENCE,
+  // once, at the moment it was assessed: which tasks went stale, which were in
+  // flight, which had already landed, and which approvals stopped applying.
+  //
+  // It is a record rather than a derived view because the assessment has to
+  // survive the plan being replanned on top of it. Recomputing "what did
+  // revision 2 invalidate" from a tree that has since moved to revision 4
+  // would answer a different question.
+  `CREATE TABLE goal_invalidations (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    invalidation_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL REFERENCES seshes(id),
+    goal_id TEXT NOT NULL,
+    from_revision INTEGER NOT NULL CHECK (from_revision >= 1),
+    to_revision INTEGER NOT NULL CHECK (to_revision >= 2),
+    plan_revision INTEGER NOT NULL CHECK (plan_revision >= 1),
+    -- Task ids, as assessed. Stored as JSON arrays because they are a frozen
+    -- finding about one moment, never a working set something else updates.
+    stale_tasks TEXT NOT NULL,
+    affected_tasks TEXT NOT NULL,
+    in_flight_tasks TEXT NOT NULL,
+    merged_tasks TEXT NOT NULL,
+    voided_approvals TEXT NOT NULL,
+    needs_replan INTEGER NOT NULL CHECK (needs_replan IN (0, 1)),
+    digest TEXT NOT NULL,
+    assessed_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, invalidation_id),
+    CHECK (to_revision > from_revision)
+  ) STRICT;
+  -- One assessment per revision step of a goal. Assessing the same step twice
+  -- would mean two answers to one question.
+  CREATE UNIQUE INDEX goal_invalidations_step
+    ON goal_invalidations(project_id, sesh_id, goal_id, to_revision);
+  CREATE INDEX goal_invalidations_sesh
+    ON goal_invalidations(project_id, sesh_id);
+  CREATE TRIGGER goal_invalidations_no_update BEFORE UPDATE ON goal_invalidations
+  BEGIN SELECT RAISE(ABORT, 'An invalidation assessment is immutable'); END;
+  CREATE TRIGGER goal_invalidations_no_delete BEFORE DELETE ON goal_invalidations
+  BEGIN SELECT RAISE(ABORT, 'Invalidation history is retained'); END;`,
+  // B5-09 — observed provider usage. One row per accepted observation of one
+  // native turn, with counts exactly as the provider reported them.
+  //
+  // Three things this schema insists on:
+  //  - **Unknown is a value.** Every count is nullable and NULL means the
+  //    provider did not report it. There is no default of zero anywhere,
+  //    because a zero that means "we do not know" is a lie that then gets
+  //    summed.
+  //  - **One row per distinct report.** The unique index over the turn and the
+  //    report digest makes a repeated identical observation unwritable, which
+  //    is what polling produces and what must not be counted twice.
+  //  - **A correction supersedes; it does not overwrite.** A later, different
+  //    report for the same turn is a new row pointing at the one it replaces.
+  //    The superseded row stays, so the record shows what was believed and
+  //    when it changed.
+  `CREATE TABLE provider_usage_events (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    usage_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    task_id TEXT,
+    attempt INTEGER NOT NULL CHECK (attempt >= 1),
+    -- Provider identity, as observed. Never inferred, never defaulted.
+    provider TEXT NOT NULL,
+    native_thread_id TEXT,
+    native_turn_id TEXT NOT NULL,
+    -- NULL means the provider did not say. 'unknown' is never substituted as
+    -- a model or effort name, so a reader can tell silence from a value.
+    model TEXT,
+    effort TEXT,
+    input_tokens INTEGER CHECK (input_tokens >= 0),
+    cached_input_tokens INTEGER CHECK (cached_input_tokens >= 0),
+    output_tokens INTEGER CHECK (output_tokens >= 0),
+    reasoning_output_tokens INTEGER CHECK (reasoning_output_tokens >= 0),
+    -- Wall clock the provider itself reported for the turn, when it did.
+    started_at TEXT,
+    ended_at TEXT,
+    observed_at TEXT NOT NULL,
+    -- Digest over the reported content, which is what makes a repeat a repeat.
+    report_digest TEXT NOT NULL,
+    superseded_by TEXT,
+    PRIMARY KEY (project_id, usage_id)
+  ) STRICT;
+  CREATE UNIQUE INDEX provider_usage_report
+    ON provider_usage_events(project_id, run_id, native_turn_id, report_digest);
+  CREATE INDEX provider_usage_run
+    ON provider_usage_events(project_id, run_id);
+  CREATE INDEX provider_usage_turn
+    ON provider_usage_events(project_id, run_id, native_turn_id);
+  -- An observation is a fact about a moment. Only superseded_by may ever be
+  -- set, and only once: that is the correction link, not a revision of what
+  -- was observed.
+  CREATE TRIGGER provider_usage_no_content_change BEFORE UPDATE ON provider_usage_events
+  WHEN NEW.project_id IS NOT OLD.project_id
+    OR NEW.usage_id IS NOT OLD.usage_id
+    OR NEW.run_id IS NOT OLD.run_id
+    OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.attempt IS NOT OLD.attempt
+    OR NEW.provider IS NOT OLD.provider
+    OR NEW.native_thread_id IS NOT OLD.native_thread_id
+    OR NEW.native_turn_id IS NOT OLD.native_turn_id
+    OR NEW.model IS NOT OLD.model
+    OR NEW.effort IS NOT OLD.effort
+    OR NEW.input_tokens IS NOT OLD.input_tokens
+    OR NEW.cached_input_tokens IS NOT OLD.cached_input_tokens
+    OR NEW.output_tokens IS NOT OLD.output_tokens
+    OR NEW.reasoning_output_tokens IS NOT OLD.reasoning_output_tokens
+    OR NEW.started_at IS NOT OLD.started_at
+    OR NEW.ended_at IS NOT OLD.ended_at
+    OR NEW.observed_at IS NOT OLD.observed_at
+    OR NEW.report_digest IS NOT OLD.report_digest
+  BEGIN SELECT RAISE(ABORT, 'An observed usage event is immutable'); END;
+  CREATE TRIGGER provider_usage_superseded_once BEFORE UPDATE ON provider_usage_events
+  WHEN OLD.superseded_by IS NOT NULL AND NEW.superseded_by IS NOT OLD.superseded_by
+  BEGIN SELECT RAISE(ABORT, 'A usage event is superseded once'); END;
+  CREATE TRIGGER provider_usage_no_delete BEFORE DELETE ON provider_usage_events
+  BEGIN SELECT RAISE(ABORT, 'Usage history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

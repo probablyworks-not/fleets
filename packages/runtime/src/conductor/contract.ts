@@ -16,6 +16,7 @@ export type ConductorErrorCode =
   | "digest_mismatch"
   | "expired"
   | "stale_revision"
+  | "invalid_state"
   | "already_decided"
   | "idempotency_conflict";
 

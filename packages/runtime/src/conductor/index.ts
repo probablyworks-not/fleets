@@ -47,6 +47,8 @@ export {
   templateCatalogue,
   templateIds,
   validateRoleSelection,
+  minimalRoleSelection,
+  rolesForRisk,
 } from "./roles.ts";
 export type {
   RoleId,
@@ -55,6 +57,7 @@ export type {
   WorkTemplate,
   RoleAssignmentInput,
   ValidatedSelection,
+  StaffingRisk,
 } from "./roles.ts";
 export { planFromSelection } from "./staffing.ts";
 export type { StaffingItem, StaffingRequest } from "./staffing.ts";
@@ -64,3 +67,48 @@ export {
   conductorBriefs,
 } from "./briefs.ts";
 export type { TaskBrief, BriefStore, BriefPackAssembler } from "./briefs.ts";
+export {
+  conductorHandoffs,
+  handoffKinds,
+  handoffKindIds,
+  handoffSchemaVersion,
+  askFingerprint,
+  maxHandoffDepth,
+  maxHandoffTtlSeconds,
+  defaultHandoffTtlSeconds,
+  maxQuestionLength,
+  maxAnswerLength,
+} from "./handoff.ts";
+export type {
+  TaskHandoff,
+  HandoffKind,
+  HandoffKindDeclaration,
+  HandoffState,
+  HandoffStore,
+  HandoffBrief,
+  AskRequest,
+  AskOutcome,
+  AnswerRequest,
+} from "./handoff.ts";
+export { conductorMerge, mergeSchemaVersion } from "./merge.ts";
+export type {
+  MergeState,
+  MergeCandidate,
+  QueuedCandidate,
+  MergeCompletion,
+  MergeStore,
+  IntegrationHead,
+} from "./merge.ts";
+export {
+  conductorRevisions,
+  assessInvalidation,
+  invalidationPreimage,
+  invalidationSchemaVersion,
+  authorizes,
+} from "./revision.ts";
+export type {
+  Invalidation,
+  InvalidationInput,
+  InvalidationStore,
+  RevisedTask,
+} from "./revision.ts";
