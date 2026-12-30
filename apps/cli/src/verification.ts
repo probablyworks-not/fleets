@@ -8,6 +8,7 @@ import {
   evidenceDigest,
   evidenceJson,
   projectService,
+  scopesConflict,
   verificationService,
   type ArtifactRef,
   type ProofBinding,
@@ -15,9 +16,13 @@ import {
 } from "@flock/domain";
 import {
   captureCandidateIdentity,
+  changedPaths,
+  commitWorktree,
   executableDigest,
   inspectRepository,
+  isDirty,
   protectedFile,
+  requireWorktree,
   runFrozenCheck,
   verifyProtection,
   type CandidateIdentity,
@@ -27,6 +32,8 @@ import {
   schemaVersion,
   sqliteAcceptance,
   sqliteArtifacts,
+  sqliteAttempts,
+  sqliteNativeRuns,
   sqliteProjects,
   sqlitePlans,
   sqliteRecovery,
@@ -278,11 +285,38 @@ export function verificationDispatch(
       task.goalRevision === revision &&
       records.latestGoal(scope.seshId, id)?.revision === revision,
   );
+  const nativeRuns = sqliteNativeRuns(db);
+  /** The native run that produced a worktree of this exact task, if any. */
+  const producedBy = (root: string) =>
+    nativeRuns.list(projectId).find((run) => {
+      const launch = run.launch as { worktreePath?: string };
+      return (
+        launch.worktreePath === root &&
+        run.seshId === scope.seshId &&
+        run.planRevision === scope.planRevision &&
+        run.taskId === scope.taskId
+      );
+    });
   const inspect = (id: string, root: string) => {
-    projects.inspect(id, root);
-    return captureCandidateIdentity(id, root, inspectRepository);
+    if (root === registered.canonicalRoot) {
+      projects.inspect(id, root);
+      return captureCandidateIdentity(id, root, inspectRepository);
+    }
+    // Otherwise only a worktree Flock made for this task can be a candidate.
+    const run = producedBy(root);
+    if (id !== projectId || !run)
+      throw new CliError(
+        "stale_revision",
+        "Candidate is outside the registered project or invalid",
+      );
+    const { branch } = run.launch as { branch: string };
+    projects.inspect(id, registered.canonicalRoot);
+    const repository = inspectRepository(registered.canonicalRoot);
+    return captureCandidateIdentity(id, root, (path) => {
+      requireWorktree(registered.canonicalRoot, path, branch);
+      return { ...repository, canonicalRoot: path, dirty: isDirty(path) };
+    });
   };
-  const current = () => inspect(projectId, registered.canonicalRoot);
   const put = (kind: string, content: unknown) =>
     artifacts.put(
       scope,
@@ -314,8 +348,66 @@ export function verificationDispatch(
       throw new CliError("invalid_input", "Expected JSON artifact");
     }
   };
-  if (command === "candidate.capture")
-    return put("verification.candidate", current());
+  if (command === "candidate.capture") {
+    if (input.runKey === undefined)
+      return put(
+        "verification.candidate",
+        inspect(projectId, registered.canonicalRoot),
+      );
+    return put("verification.candidate", produced(string(input.runKey)));
+  }
+  /** Commit what a finished, successful run left, and identify it. */
+  function produced(runKey: string): CandidateIdentity {
+    const run = nativeRuns.get(projectId, runKey);
+    if (
+      !run ||
+      run.seshId !== scope.seshId ||
+      run.planRevision !== scope.planRevision ||
+      run.taskId !== scope.taskId
+    )
+      throw new CliError("not_found", "Run not found for this task");
+    const attempt = sqliteAttempts(db)
+      .attempts(projectId, run.assignmentId)
+      .at(-1);
+    if (attempt?.state !== "succeeded")
+      throw new CliError(
+        "invalid_state",
+        "Only the worktree of a successfully finished run can be a candidate",
+      );
+    const launch = run.launch as {
+      worktreePath: string;
+      branch: string;
+      baseCommit: string;
+      writeScope: readonly string[];
+    };
+    requireWorktree(
+      registered!.canonicalRoot,
+      launch.worktreePath,
+      launch.branch,
+    );
+    // It may have been edited since the run was last observed.
+    const allowed = launch.writeScope.map((path) => ({
+      path,
+      access: "write" as const,
+    }));
+    const outside = changedPaths(launch.worktreePath, launch.baseCommit).filter(
+      (path) =>
+        !allowed.length ||
+        !scopesConflict([{ path, access: "write" }], allowed),
+    );
+    if (outside.length)
+      throw new CliError(
+        "invalid_state",
+        "The worktree has changes outside the approved scope",
+      );
+    commitWorktree(
+      registered!.canonicalRoot,
+      launch.worktreePath,
+      launch.branch,
+      `flock: task ${scope.taskId} candidate`,
+    );
+    return inspect(projectId, launch.worktreePath);
+  }
   if (command === "check.freeze") {
     trust(input);
     const verifierRoot = string(input.verifierRoot);
@@ -412,7 +504,8 @@ export function verificationDispatch(
   };
   if (
     candidate.projectId !== projectId ||
-    candidate.canonicalRoot !== registered.canonicalRoot ||
+    (candidate.canonicalRoot !== registered.canonicalRoot &&
+      !producedBy(candidate.canonicalRoot)) ||
     candidate.repositoryIdentity !== registered.repositoryIdentity ||
     evidenceDigest(candidate) !== candidateRef.digest
   )
@@ -556,7 +649,7 @@ export function verificationDispatch(
     return receipt;
   }
   const gate = () => {
-    const observed = current();
+    const observed = inspect(projectId, candidate.canonicalRoot);
     if (
       observed.dirty ||
       candidate.dirty ||

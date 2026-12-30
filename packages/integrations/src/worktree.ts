@@ -273,6 +273,91 @@ export function commitHasPath(
   return git(root, ["ls-tree", "-z", "--name-only", commit, "--", path]) !== "";
 }
 
+/**
+ * The path only if this repository still lists it on that branch and its own
+ * Git pointer still leads back here. An agent that rewrote the pointer would
+ * otherwise redirect every command run inside it.
+ */
+export function requireWorktree(
+  repoRoot: string,
+  path: string,
+  branch: string,
+): string {
+  const root = canonicalDirectory(repoRoot, "repository root");
+  const target = canonicalDirectory(path, "worktree path");
+  const listed = listWorktrees(root).some(
+    (entry) => entry.path === target && entry.branch === branch,
+  );
+  if (!listed || target === root) {
+    throw new WorktreeError("not_found", "Not that worktree of the repository");
+  }
+  const common = git(target, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]).trim();
+  if (common !== join(root, ".git")) {
+    throw new WorktreeError(
+      "outside_scope",
+      "The worktree no longer belongs to the repository",
+    );
+  }
+  return target;
+}
+
+/**
+ * Records everything in a Flock worktree as a commit on its own branch, so a
+ * check runs against exactly identified bytes. Ignored files would not be part
+ * of that commit yet could still decide a check, so their presence refuses it.
+ * No hook runs and nothing is signed.
+ */
+export function commitWorktree(
+  repoRoot: string,
+  path: string,
+  branch: string,
+  message: string,
+): string {
+  const target = requireWorktree(repoRoot, path, branch);
+  if (
+    git(target, [
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "-z",
+    ]) !== ""
+  ) {
+    throw new WorktreeError(
+      "dirty",
+      "The worktree holds ignored files that a commit would not capture",
+    );
+  }
+  if (isDirty(target)) {
+    git(target, ["add", "--all"]);
+    git(target, [
+      "-c",
+      "user.name=Flock",
+      "-c",
+      "user.email=flock@localhost.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "--no-verify",
+      "-m",
+      message,
+    ]);
+  }
+  // A hidden index flag keeps a change out of the commit (BUG-004).
+  if (isDirty(target)) {
+    throw new WorktreeError(
+      "dirty",
+      "The worktree could not be fully captured",
+    );
+  }
+  return git(target, ["rev-parse", "HEAD"]).trim();
+}
+
 export function currentCommit(repoRoot: string): string {
   const root = canonicalDirectory(repoRoot, "repository root");
   return git(root, ["rev-parse", "HEAD"]).trim();

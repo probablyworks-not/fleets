@@ -6,12 +6,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
   codexConfigToml,
@@ -39,7 +40,7 @@ type Json = Record<string, any>;
 
 async function setup(
   t: TestContext,
-  options: { write?: boolean; approve?: boolean } = {},
+  options: { write?: boolean; approve?: boolean; marker?: string } = {},
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "flock-native-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -111,13 +112,40 @@ async function setup(
     },
   });
   const task = { ...sesh, planRevision: plan.revision, taskId: "T" };
-  const definition = await call("artifact.put", {
-    ...task,
-    artifactId: "check",
-    expectedRevision: 0,
-    kind: "verification.check",
-    text: "{}",
-  });
+  const stored = { ...task, artifactId: "check", expectedRevision: 0 };
+  let definition: Json;
+  if (options.marker === undefined) {
+    definition = await call("artifact.put", {
+      ...stored,
+      kind: "verification.check",
+      text: "{}",
+    });
+  } else {
+    // A protected check outside both the repository and the worktrees.
+    const verifierRoot = join(root, "verifier");
+    mkdirSync(verifierRoot, { mode: 0o700 });
+    writeFileSync(
+      join(verifierRoot, "check.test.ts"),
+      [
+        'import assert from "node:assert/strict";',
+        'import { readFileSync } from "node:fs";',
+        'import test from "node:test";',
+        'test("notes hold the marker", () => {',
+        '  const notes = process.env.FLOCK_CANDIDATE_ROOT + "/notes.txt";',
+        `  assert.equal(readFileSync(notes, "utf8"), ${JSON.stringify(options.marker)});`,
+        "});",
+      ].join("\n"),
+    );
+    definition = await call("check.freeze", {
+      ...stored,
+      trustedFixture: true,
+      verifierRoot,
+      entry: "check.test.ts",
+      paths: ["check.test.ts"],
+      expectedTests: ["notes hold the marker"],
+      timeoutMs: 20000,
+    });
+  }
   const contract = await call("acceptance.propose", {
     ...task,
     expectedRevision: 0,
@@ -788,6 +816,89 @@ test("a changed or disabled agent invalidates the launch", async (t) => {
     { code: "invalid_state" },
   );
   assert.equal(s.starts().length, 0);
+});
+
+// ---- verification of what the agent actually produced ---------------------
+
+async function produced(t: TestContext) {
+  const s = await setup(t, { write: true, marker: "DONE MARKER-123\n" });
+  const { digest, launch } = await s.native("run.prepare", s.launch);
+  await s.native("run.start", { ...s.launch, approvedDigest: digest });
+  const capture = (revision = 0): Promise<any> =>
+    s.call("candidate.capture", {
+      ...s.task,
+      runKey: "run-1",
+      artifactId: "candidate",
+      expectedRevision: revision,
+    });
+  const verify = (candidate: Json): Promise<any> =>
+    s.call("verification.run", {
+      ...s.task,
+      candidate,
+      criterionId: "marker",
+      trustedFixture: true,
+    });
+  const gate = (candidate: Json): Promise<any> =>
+    s.call("verification.gate", { ...s.task, candidate });
+  const notes = join(launch.worktreePath, "notes.txt");
+  const finish = async (content: string) => {
+    writeFileSync(notes, content);
+    s.state.status = "completed";
+    return s.native("run.status", s.ref);
+  };
+  return {
+    ...s,
+    worktree: launch.worktreePath as string,
+    notes,
+    capture,
+    verify,
+    gate,
+    finish,
+  };
+}
+
+test("a protected check runs on the agent's own produced candidate", async (t) => {
+  const s = await produced(t);
+  await assert.rejects(s.capture(), { code: "invalid_state" });
+  assert.equal((await s.finish("DONE MARKER-123\n")).attempt, "succeeded");
+
+  const candidate = await s.capture();
+  const receipt = await s.verify(candidate);
+  assert.equal(receipt.status, "PASS");
+  assert.equal((await s.gate(candidate)).ready, true);
+  // The person's checkout still holds the base content.
+  assert.equal(readFileSync(join(s.repo, "notes.txt"), "utf8"), "MARKER-123\n");
+
+  writeFileSync(s.notes, "changed afterwards\n");
+  await assert.rejects(s.gate(candidate), { code: "stale_revision" });
+});
+
+test("a produced candidate that fails its check does not pass the gate", async (t) => {
+  const s = await produced(t);
+  await s.finish("not the marker\n");
+  const candidate = await s.capture();
+  assert.equal((await s.verify(candidate)).status, "FAIL");
+  assert.equal((await s.gate(candidate)).ready, false);
+});
+
+test("a worktree is captured only whole and only inside its scope", async (t) => {
+  const s = await produced(t);
+  await s.finish("DONE MARKER-123\n");
+
+  writeFileSync(join(s.worktree, "extra.txt"), "x");
+  await assert.rejects(s.capture(), { message: /outside the approved scope/ });
+  rmSync(join(s.worktree, "extra.txt"));
+
+  // The worktree no longer points at the project's repository.
+  const pointer = readFileSync(join(s.worktree, ".git"), "utf8");
+  const other = join(dirname(s.repo), "other");
+  mkdirSync(other);
+  spawnSync("/usr/bin/git", ["init", "--quiet", other]);
+  writeFileSync(join(s.worktree, ".git"), `gitdir: ${join(other, ".git")}\n`);
+  await assert.rejects(s.capture(), { name: /WorktreeError|CliError/ });
+  writeFileSync(join(s.worktree, ".git"), pointer);
+
+  assert.equal((await s.capture()).revision, 1);
 });
 
 // ---- self-review: each case was written against a suspected defect --------
