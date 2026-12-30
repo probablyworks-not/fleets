@@ -105,6 +105,8 @@ export function adviceFromReply(
   input: Readonly<{
     reply: string;
     prompt: string;
+    /** Set when more than `prompt` was sent, such as recorded knowledge. */
+    promptDigest?: string;
     request: AdvisorRequest;
     model: string;
     effort: string;
@@ -114,7 +116,9 @@ export function adviceFromReply(
   const envelope = validateAdvisorEnvelope(
     {
       schemaVersion: advisorSchemaVersion,
-      promptDigest: createHash("sha256").update(input.prompt).digest("hex"),
+      promptDigest:
+        input.promptDigest ??
+        createHash("sha256").update(input.prompt).digest("hex"),
       contextDigest: input.request.contextDigest,
       model: input.model,
       effort: input.effort,

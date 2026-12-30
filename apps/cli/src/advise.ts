@@ -28,9 +28,11 @@ import type { AdvisorRequest, ProviderDriver } from "@flock/runtime";
 import {
   sqliteAdvisoryRuns,
   sqliteConductor,
+  sqliteDeliveries,
   sqliteSituation,
 } from "@flock/store";
-import { array, choice, CliError, object, string } from "./inputs.ts";
+import { agentKnowledge } from "./context.ts";
+import { array, boolean, choice, CliError, object, string } from "./inputs.ts";
 import { agentThread, fitProvider } from "./native-agent.ts";
 import { nativeHost } from "./native-host.ts";
 import type { NativeHostFactory } from "./native-host.ts";
@@ -44,7 +46,19 @@ export const adviseCommands = [
 export type AdviseCommand = (typeof adviseCommands)[number];
 
 type AdviceLaunch = Readonly<{
-  version: 1;
+  /** 2 when recorded knowledge is sent after the prompt. */
+  version: 1 | 2;
+  knowledge?: Readonly<{
+    items: readonly Readonly<{
+      memoryId: string;
+      revision: number;
+      revisionDigest: string;
+      bodyDigest: string;
+    }>[];
+    omitted: number;
+    sectionDigest: string;
+    payloadDigest: string;
+  }>;
   kind: "advice";
   projectId: string;
   adviceKey: string;
@@ -86,6 +100,13 @@ export async function adviseDispatch(
   const advisory = sqliteAdvisoryRuns(db);
   const record = (type: string, payload: unknown) =>
     advisory.append(projectId, adviceKey, type, payload, now());
+
+  const deliveries = sqliteDeliveries(db);
+  const knowledge = agentKnowledge(
+    db,
+    join(stateDirectory, "memory-objects"),
+    actor,
+  );
 
   /** Every gate that must hold now. Reads only; nothing is created. */
   async function preflight() {
@@ -132,7 +153,7 @@ export async function adviseDispatch(
     const model = string(input.model);
     const effort = choice(input.effort, ["low", "medium", "high"] as const);
     const driver = await fitProvider(host, instanceId, model, now());
-    const launch: AdviceLaunch = {
+    const base: AdviceLaunch = {
       version: 1,
       kind: "advice",
       projectId,
@@ -155,12 +176,54 @@ export async function adviseDispatch(
       maxProviderTurns: 2,
       workflowDigest: host.workflowDigest,
     };
-    return { launch, digest: launchDigest(launch), host };
+    if (
+      input.includeKnowledge === undefined ||
+      !boolean(input.includeKnowledge)
+    )
+      return {
+        launch: base,
+        digest: launchDigest(base),
+        payload: base.prompt,
+        host,
+        composed: null,
+      };
+    const composed = knowledge.composeForAdvice(projectId, contextId);
+    const payload = [base.prompt, composed.section]
+      .filter(Boolean)
+      .join("\n\n");
+    const launch: AdviceLaunch = {
+      ...base,
+      version: 2,
+      knowledge: {
+        items: composed.items.map((item) => ({
+          memoryId: item.memoryId,
+          revision: item.revision,
+          revisionDigest: item.revisionDigest,
+          bodyDigest: item.bodyDigest,
+        })),
+        omitted: composed.omissions.length,
+        sectionDigest: sha(composed.section),
+        payloadDigest: sha(payload),
+      },
+    };
+    return { launch, digest: launchDigest(launch), payload, host, composed };
   }
 
   if (command === "conductor.advise.prepare") {
-    const { launch, digest } = await preflight();
-    return { digest, launch };
+    const { launch, digest, composed } = await preflight();
+    return {
+      digest,
+      launch,
+      ...(composed
+        ? {
+            knowledge: {
+              section: composed.section,
+              items: composed.summary,
+              omissions: composed.omissions,
+            },
+          }
+        : {}),
+    };
   }
 
   const intent = {
@@ -185,7 +248,7 @@ export async function adviseDispatch(
         );
       return { adviceKey, dispatched: false };
     }
-    const { launch, digest, host } = await preflight();
+    const { launch, digest, payload, host, composed } = await preflight();
     if (approved === null)
       throw new CliError(
         "needs_approval",
@@ -206,6 +269,31 @@ export async function adviseDispatch(
       createdAt: now(),
     });
     record("advice.intended", { digest, actor });
+    let deliveryId: string | null = null;
+    if (composed && launch.knowledge) {
+      const pack = knowledge.recordForAdvice(
+        projectId,
+        launch.request.contextId,
+      );
+      deliveryId = randomUUID();
+      deliveries.insert({
+        projectId,
+        deliveryId,
+        consumerKind: "advice",
+        consumerKey: adviceKey,
+        seshId: null,
+        agentId: null,
+        ...pack,
+        sectionDigest: launch.knowledge.sectionDigest,
+        payloadDigest: launch.knowledge.payloadDigest,
+        items: composed.items,
+        omissions: composed.omissions,
+        createdAt: now(),
+      });
+    }
+    const delivered = (type: "sent" | "uncertain") => {
+      if (deliveryId) deliveries.append(projectId, deliveryId, type, {}, now());
+    };
     const added = await host.t3([
       "project",
       "add",
@@ -225,7 +313,7 @@ export async function adviseDispatch(
         ...intent,
         input: {
           project: launch.workdir,
-          brief: launch.prompt,
+          brief: payload,
           instanceId: launch.instanceId,
           model: launch.model,
           effortOption: effortOption(launch.driver),
@@ -233,8 +321,10 @@ export async function adviseDispatch(
           timeoutMinutes: launch.timeoutMinutes,
         },
       });
+      delivered("sent");
       record("advice.dispatched", { externalRunId: ref.externalRunId });
     } catch {
+      delivered("uncertain");
       record("advice.uncertain", {});
       throw new CliError(
         "invalid_state",
@@ -319,6 +409,9 @@ export async function adviseDispatch(
     const advice = adviceFromReply({
       reply,
       prompt: launch.prompt,
+      ...(launch.knowledge
+        ? { promptDigest: launch.knowledge.payloadDigest }
+        : {}),
       request: launch.request,
       model: snapshot.model,
       effort: launch.effort,

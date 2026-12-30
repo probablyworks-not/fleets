@@ -24,7 +24,14 @@ import { fakeT3 } from "./fake-t3.ts";
 type Json = Record<string, any>;
 const wanted = "DONE MARKER-123\n";
 
-async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
+async function setup(
+  t: TestContext,
+  options: { maxRepairs?: number; conductor?: boolean } = {},
+) {
+  const file = options.conductor ? "src/notes.txt" : "notes.txt";
+  const ids = options.conductor
+    ? (["backend", "reviewer"] as const)
+    : (["build", "review"] as const);
   const root = realpathSync(mkdtempSync(join(tmpdir(), "flock-team-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, "repo");
@@ -46,7 +53,8 @@ async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
   const git = (...args: string[]) =>
     assert.equal(spawnSync("/usr/bin/git", args, { cwd: repo, env }).status, 0);
   git("init", "--quiet", "--initial-branch=main");
-  writeFileSync(join(repo, "notes.txt"), "MARKER-123\n");
+  mkdirSync(join(repo, "src"));
+  writeFileSync(join(repo, file), "MARKER-123\n");
   git("add", ".");
   git("commit", "--quiet", "-m", "baseline");
   writeFileSync(
@@ -56,7 +64,7 @@ async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
       'import { readFileSync } from "node:fs";',
       'import test from "node:test";',
       'test("notes hold the marker", () => {',
-      '  const notes = process.env.FLOCK_CANDIDATE_ROOT + "/notes.txt";',
+      `  const notes = process.env.FLOCK_CANDIDATE_ROOT + "/${file}";`,
       `  assert.equal(readFileSync(notes, "utf8"), ${JSON.stringify(wanted)});`,
       "});",
     ].join("\n"),
@@ -74,42 +82,77 @@ async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
       input,
     );
   const { id: projectId } = await call("project.register", { root: repo });
-  const { event } = await call("sesh.register", {
-    projectId,
-    title: "Team",
-    idempotencyKey: "team",
-  });
-  const sesh = { projectId, seshId: event.seshId as string };
-  const goal = await call("goal.add", { ...sesh, intent: "Finish the notes" });
-  const write = [{ path: "notes.txt", access: "write" }];
-  const read = [{ path: "notes.txt", access: "read" }];
-  const task = (
-    id: string,
-    role: string,
-    scope: Json,
-    dependsOn: string[],
-  ) => ({
-    id,
-    role,
-    goalId: goal.goalId,
-    goalRevision: goal.revision,
-    expectedResult: `${id} the notes`,
-    risk: "low",
-    scope,
-    dependsOn,
-  });
-  const plan = await call("plan.propose", {
-    ...sesh,
-    expectedRevision: 0,
-    contract: {
-      scope: write,
-      tasks: [
-        task("build", "backend", write, []),
-        task("review", "reviewer", read, ["build"]),
+  const staffed = async () => {
+    const proposed = await call("conductor.propose", {
+      projectId,
+      idempotencyKey: "goal",
+      intent: "Finish the notes",
+    });
+    const confirmed = await call("conductor.confirm", {
+      projectId,
+      proposalId: proposed.proposal.proposalId,
+      digest: proposed.proposal.digest,
+      idempotencyKey: "confirm",
+      decision: "confirm",
+    });
+    const sesh = { projectId, seshId: confirmed.sesh.id as string };
+    const { plan } = await call("conductor.staff", {
+      ...sesh,
+      expectedRevision: 0,
+      goalId: confirmed.goal.goalId,
+      goalRevision: confirmed.goal.revision,
+      intent: confirmed.goal.intent,
+      template: "quick",
+      assignments: [
+        { role: "backend", scope: [{ path: "src", access: "write" }] },
+        { role: "reviewer", scope: [{ path: "src", access: "read" }] },
       ],
-    },
-  });
-  for (const taskId of ["build", "review"]) {
+    });
+    return { sesh, plan };
+  };
+  const manual = async () => {
+    const { event } = await call("sesh.register", {
+      projectId,
+      title: "Team",
+      idempotencyKey: "team",
+    });
+    const sesh = { projectId, seshId: event.seshId as string };
+    const goal = await call("goal.add", {
+      ...sesh,
+      intent: "Finish the notes",
+    });
+    const write = [{ path: file, access: "write" }];
+    const read = [{ path: file, access: "read" }];
+    const task = (
+      id: string,
+      role: string,
+      scope: Json,
+      dependsOn: string[],
+    ) => ({
+      id,
+      role,
+      goalId: goal.goalId,
+      goalRevision: goal.revision,
+      expectedResult: `${id} the notes`,
+      risk: "low",
+      scope,
+      dependsOn,
+    });
+    const plan = await call("plan.propose", {
+      ...sesh,
+      expectedRevision: 0,
+      contract: {
+        scope: write,
+        tasks: [
+          task("build", "backend", write, []),
+          task("review", "reviewer", read, ["build"]),
+        ],
+      },
+    });
+    return { sesh, plan };
+  };
+  const { sesh, plan } = await (options.conductor ? staffed() : manual());
+  for (const taskId of ids) {
     const at = { ...sesh, planRevision: plan.revision, taskId };
     const definition = await call("check.freeze", {
       ...at,
@@ -179,7 +222,7 @@ async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
     await call("task.assign", {
       ...sesh,
       planRevision: plan.revision,
-      taskId: role === "backend" ? "build" : "review",
+      taskId: role === "backend" ? ids[0] : ids[1],
       agentId: made.agentId,
       idempotencyKey: `assign-${name}`,
     });
@@ -224,7 +267,7 @@ async function setup(t: TestContext, options: { maxRepairs?: number } = {}) {
   const brief = () => fake.state.input.brief as string;
   /** The fake agent leaves this file and says this. */
   const finish = (content: string | null, reply: string) => {
-    if (content !== null) writeFileSync(join(worktree(), "notes.txt"), content);
+    if (content !== null) writeFileSync(join(worktree(), file), content);
     fake.state.reply = reply;
     fake.state.status = "completed";
   };
@@ -450,4 +493,17 @@ test("a user's message reaches the agent in its next run only", async (t) => {
   assert.equal(answer.replyTo, sent.messageId);
   assert.equal(answer.depth, 1);
   assert.equal(messages[0].deliveries.length, 1);
+});
+
+test("a confirmed goal is staffed, run by named agents and verified", async (t) => {
+  const s = await setup(t, { conductor: true });
+  await s.authorize();
+  const first = await s.advance();
+  assert.deepEqual([first.state, first.taskId], ["started", "backend"]);
+  s.finish(wanted, "done");
+  const review = await s.advance();
+  assert.deepEqual([review.state, review.taskId], ["started", "reviewer"]);
+  s.finish(null, "VERDICT: accept");
+  assert.equal((await s.advance()).state, "complete");
+  assert.equal(s.starts(), 2);
 });

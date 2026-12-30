@@ -34,6 +34,7 @@ async function setup(t: TestContext) {
   const dir = join(root, "state");
   mkdirSync(repo);
   mkdirSync(join(dir, "objects"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(dir, "memory-objects"), { mode: 0o700 });
   spawnSync("/usr/bin/git", ["init", "--quiet"], { cwd: repo });
   const db = openStore(join(dir, "store.sqlite"));
   t.after(() => db.close());
@@ -41,7 +42,7 @@ async function setup(t: TestContext) {
     dispatch(
       db,
       join(dir, "objects"),
-      join(dir, "objects"),
+      join(dir, "memory-objects"),
       "local:test",
       command as Parameters<typeof dispatch>[4],
       input,
@@ -129,6 +130,63 @@ test("advice is asked once, validated, and confirmed by a person", async (t) => 
     proposed.proposal.questions.includes("Which columns are exported?"),
   );
   assert.equal(await s.sessions(), 0, "a proposal creates nothing");
+});
+
+test("approved project knowledge is sent with the advice request", async (t) => {
+  const s = await setup(t);
+  const scope = { kind: "project", projectId: s.project.id };
+  const record = await s.call("memory.propose", {
+    scope,
+    kind: "rule",
+    proposal: {
+      content: {
+        title: "Exports",
+        summary: "Exports",
+        body: "Never export private columns.",
+      },
+      subject: "exports",
+      author: "user",
+      confidence: "verified",
+    },
+  });
+  await s.call("memory.decide", {
+    scope,
+    memoryId: record.entry.memoryId,
+    revision: 1,
+    decision: "approved",
+    digest: record.revision.digest,
+  });
+  const input = { ...s.input, includeKnowledge: true };
+  const plain = await s.advise("conductor.advise.prepare");
+  assert.equal(plain.launch.version, 1);
+  assert.equal(plain.knowledge, undefined);
+  const prepared = await s.advise("conductor.advise.prepare", input);
+  assert.equal(prepared.launch.version, 2);
+  assert.match(prepared.knowledge.section, /Never export private columns/);
+  assert.ok(!JSON.stringify(prepared.launch).includes("Never export"));
+
+  await s.advise("conductor.advise.start", {
+    ...input,
+    approvedDigest: prepared.digest,
+  });
+  assert.equal(
+    s.state.input.brief,
+    `${prepared.launch.prompt}\n\n${prepared.knowledge.section}`,
+  );
+  const { deliveries } = await s.call("context.delivery.list", {
+    projectId: s.project.id,
+    adviceKey: "advice-1",
+  });
+  assert.equal(deliveries[0].state, "sent");
+  assert.equal(deliveries[0].items[0].memoryId, record.entry.memoryId);
+
+  s.state.status = "completed";
+  const ready = await s.advise("conductor.advise.status");
+  assert.equal(ready.state, "ready");
+  assert.equal(
+    ready.propose.advice.promptDigest,
+    prepared.launch.knowledge.payloadDigest,
+  );
 });
 
 test("a reply that is malformed or oversteps is discarded", async (t) => {
