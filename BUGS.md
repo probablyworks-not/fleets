@@ -457,3 +457,10 @@ The combined checkout still selected the legacy no-backend test profile by defau
 - Reproduction: `tests/team.test.ts`, first case: the writer's first run fails its check, the repair passes. Expected the reviewer to receive only the report of the passing run; actual it also received the failed run's report, headed "Task build is finished".
 - Root cause: the handoff is written when a run succeeds, before any check, and pending handoffs were all delivered.
 - Fix: a handoff is delivered only when its source run is the verified run the launch builds on; its wording now says the checks passed. Regression assertion failed before the fix and passes after.
+
+## BUG-058 — the native host crashes if its server is slow to name its environment (2026-12-30, fixed)
+
+- Scope: `apps/cli/src/native-server.ts`. Found when `tests/host.test.ts` failed once in a full run (`host never became ready`, 534/537) after passing in earlier runs.
+- Reproduction: the test's stand-in `t3` writes `userdata/environment-id` 1.5 s late. Expected the host to wait; actual it exits on a missing file (two cases fail the same way), leaving the spawned server running.
+- Root cause: readiness was a successful `workflow list` alone, and the file was then read unconditionally. Whether the real T3 can list before writing it is unobserved.
+- Fix: readiness also requires the file. The delayed stand-in stays in the test. Before the fix 2 of 4 fail; after it 4 of 4 pass.

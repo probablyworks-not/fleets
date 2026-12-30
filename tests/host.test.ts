@@ -36,7 +36,8 @@ const { writeFileSync } = require("node:fs");
 const args = process.argv.slice(2);
 const base = args[args.indexOf("--base-dir") + 1];
 if (args[0] !== "serve") process.exit(0);
-writeFileSync(base + "/userdata/environment-id", "env-fake");
+// Late on purpose: a listing can succeed before the server has written this.
+setTimeout(() => writeFileSync(base + "/userdata/environment-id", "env-fake"), 1500);
 const parent = process.ppid;
 setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 200);
 process.on("SIGTERM", () => process.exit(0));

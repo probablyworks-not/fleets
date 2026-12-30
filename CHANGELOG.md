@@ -16,6 +16,7 @@ All meaningful changes here, with task IDs and links. Categories Added, Changed,
 
 - Memory V2 core: `atlas.build/snapshot/neighbourhood/search/entry/freshness/propose/revise`. A rebuildable index of TypeScript files, declarations and static imports; routes, journeys, traps and findings as ordinary memory records pinned to source. A changed or moved place is marked in views and in what an agent is sent. A `FINDING` line in an agent's reply becomes a candidate a person reviews (ADR-023).
 - Knowledge about the task's own words is now taken first within each authority level.
+- Fixed: the native host no longer exits when its server is slow to name its environment (BUG-058). A code-map import written for a built `.mjs`, `.cjs` or `.js` file now reaches its source.
 
 ### Security
 

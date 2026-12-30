@@ -5,7 +5,13 @@
  * by default, telemetry off. Ctrl-C stops it. It dispatches nothing itself.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -119,10 +125,14 @@ server.on("exit", (code) => {
 });
 
 const t3 = t3Command(baseDir);
+const environmentFile = join(baseDir, "userdata", "environment-id");
 let ready = false;
 for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
   await delay(500);
-  ready = (await t3(["workflow", "list", "--json"])).exitCode === 0;
+  // Both: a listing can succeed before the server has named its environment.
+  ready =
+    (await t3(["workflow", "list", "--json"])).exitCode === 0 &&
+    existsSync(environmentFile);
 }
 if (!ready) {
   console.error(`Server did not become ready; see ${baseDir}/server.log`);
@@ -132,10 +142,7 @@ if (!ready) {
     descriptor,
     JSON.stringify({
       origin: `http://127.0.0.1:${port}`,
-      environmentId: readFileSync(
-        join(baseDir, "userdata", "environment-id"),
-        "utf8",
-      ).trim(),
+      environmentId: readFileSync(environmentFile, "utf8").trim(),
       instanceId,
       startedAt,
     }),
