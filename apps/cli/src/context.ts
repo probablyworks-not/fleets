@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { contextConsumerKinds, contextService } from "@flock/domain";
+import {
+  contextConsumerKinds,
+  contextService,
+  memoryService,
+} from "@flock/domain";
 import type { ContextConsumer, ContextRequest } from "@flock/domain";
 import type { BriefPackAssembler, KnowledgeAssembler } from "@flock/runtime";
 import {
@@ -240,7 +244,30 @@ export function agentKnowledge(
     };
   }
 
+  /** Whether everything in an earlier delivery is still what is approved. */
+  function stillCurrent(items: readonly DeliveredItem[]): boolean {
+    const service = memoryService(
+      memories,
+      () => true,
+      () => new Date(),
+      randomUUID,
+    );
+    return items.every((item) => {
+      try {
+        const record = service.get(actor, item.scope, item.memoryId);
+        memories.readBody(item.bodyDigest);
+        return (
+          record.state.status === "approved" &&
+          record.revision.digest === item.revisionDigest
+        );
+      } catch {
+        return false;
+      }
+    });
+  }
+
   return {
+    stillCurrent,
     compose,
     /** Persist the pack behind a payload that is about to be sent. */
     record(wanted: AgentKnowledgeRequest) {

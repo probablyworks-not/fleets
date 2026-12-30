@@ -358,6 +358,19 @@ export function commitWorktree(
   return git(target, ["rev-parse", "HEAD"]).trim();
 }
 
+/** True when `ancestor` is in the history of `descendant`, or is it. */
+export function isAncestor(
+  repoRoot: string,
+  ancestor: string,
+  descendant: string,
+): boolean {
+  const root = canonicalDirectory(repoRoot, "repository root");
+  if (!commitPattern.test(ancestor) || !commitPattern.test(descendant)) {
+    throw new WorktreeError("invalid_input", "Expected full commits");
+  }
+  return git(root, ["merge-base", ancestor, descendant]).trim() === ancestor;
+}
+
 export function currentCommit(repoRoot: string): string {
   const root = canonicalDirectory(repoRoot, "repository root");
   return git(root, ["rev-parse", "HEAD"]).trim();

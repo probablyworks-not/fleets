@@ -17,7 +17,9 @@ import {
   commitHasPath,
   currentCommit,
   inspectRepository,
+  isAncestor,
   isDirty,
+  requireWorktree,
   workspaceService,
 } from "@flock/integrations";
 import {
@@ -47,6 +49,7 @@ import {
   sqliteRecovery,
   sqliteRuns,
   sqliteSignals,
+  sqliteTeam,
 } from "@flock/store";
 import type { NativeRun } from "@flock/store";
 import { agentsOf } from "./agents.ts";
@@ -54,7 +57,14 @@ import { agentKnowledge } from "./context.ts";
 import type { AgentKnowledgeRequest } from "./context.ts";
 import { choice, CliError, integer, string } from "./inputs.ts";
 import { agentThread, fitProvider } from "./native-agent.ts";
+import {
+  messageSection,
+  parseReply,
+  post,
+  resolveRecipient,
+} from "./messages.ts";
 import { nativeHost } from "./native-host.ts";
+import { verifiedTask } from "./readiness.ts";
 import type { NativeHost, NativeHostFactory } from "./native-host.ts";
 
 export const nativeRunCommands = [
@@ -98,6 +108,7 @@ export async function nativeRunDispatch(
   const workspace = workspaceService(sqliteLeases(db), clock, randomUUID);
   const signals = signalService(sqliteSignals(db), clock, randomUUID);
   const deliveries = sqliteDeliveries(db);
+  const team = sqliteTeam(db);
   const knowledge = agentKnowledge(
     db,
     join(stateDirectory, "memory-objects"),
@@ -210,10 +221,13 @@ export async function nativeRunDispatch(
     // Fails before any other check when no server was set up.
     const host = await hostFactory(stateDirectory);
     const runKey = runKeyOf();
-    if (task.dependsOn.length)
+    if (
+      (task.dependsOn.length || input.repairOf !== undefined) &&
+      input.agentId === undefined
+    )
       throw new CliError(
         "invalid_state",
-        "Tasks with dependencies are not dispatchable yet",
+        "A dependent or repair launch goes through its assigned agent",
       );
     const contract = records.latest(scope);
     if (!contract || records.approval(scope, contract)?.decision !== "approved")
@@ -282,6 +296,23 @@ export async function nativeRunDispatch(
       throw new CliError("invalid_state", "Task brief failed its digest check");
     if (brief && brief.assignmentId !== null)
       throw new CliError("invalid_state", "Task brief is already claimed");
+    const dependencies = task.dependsOn.map((id) => {
+      const found = verifiedTask(
+        { db, stateDirectory, actor, projectId, seshId, planRevision },
+        id,
+      );
+      if (!found)
+        throw new CliError("invalid_state", `Task ${id} is not verified yet`);
+      return { taskId: id, runKey: found.runKey, head: found.head };
+    });
+    const repairOf =
+      input.repairOf === undefined
+        ? null
+        : repaired(string(input.repairOf), scope);
+    const baseCommit = startingCommit(candidate.head, [
+      ...dependencies.map((dependency) => dependency.head),
+      ...(repairOf ? [repairOf.head] : []),
+    ]);
     const paths = (access: "read" | "write") =>
       task.scope.filter((s) => s.access === access).map((s) => s.path);
     const key = sha(JSON.stringify([projectId, runKey])).slice(0, 20);
@@ -296,7 +327,7 @@ export async function nativeRunDispatch(
       contract: { revision: contract.revision, digest: contract.digest },
       brief: brief ? { briefId: brief.briefId, digest: brief.digest } : null,
       repositoryRoot: root,
-      baseCommit: candidate.head,
+      baseCommit,
       worktreePath: join(realpathSync(stateDirectory), "worktrees", key),
       branch: `flock/run-${key}`,
       writeScope: paths("write"),
@@ -341,10 +372,28 @@ export async function nativeRunDispatch(
       expectedResult: task.expectedResult,
     };
     const composed = knowledge.compose(wanted);
-    const payload = `${base.prompt}\n\n${composed.section}`;
+    const members = agentsOf(db, clock).members(projectId, seshId);
+    const messages = pendingMessages(seshId, agent.agentId);
+    const talk = messageSection(agent, members, messages);
+    const payload = [base.prompt, composed.section, talk]
+      .filter(Boolean)
+      .join("\n\n");
     const launch: NativeLaunch = {
       ...base,
       version: 2,
+      ...(dependencies.length ? { dependencies } : {}),
+      ...(repairOf ? { repairOf } : {}),
+      ...(baseCommit === candidate.head
+        ? {}
+        : { repositoryHead: candidate.head }),
+      ...(messages.length
+        ? {
+            messages: messages.map((message) => ({
+              messageId: message.messageId,
+              digest: sha(message.body),
+            })),
+          }
+        : {}),
       agent: {
         agentId: agent.agentId,
         revision: agent.revision,
@@ -370,8 +419,65 @@ export async function nativeRunDispatch(
       host,
       task,
       brief,
-      delivery: { wanted, composed },
+      delivery: { wanted, composed, talk, messages },
     };
+  }
+
+  /** The earlier finished run of this task, with its work committed. */
+  function repaired(
+    runKey: string,
+    scope: Readonly<{ seshId: string; planRevision: number; taskId: string }>,
+  ) {
+    const run = nativeRuns.get(projectId, runKey);
+    if (
+      !run ||
+      run.seshId !== scope.seshId ||
+      run.planRevision !== scope.planRevision ||
+      run.taskId !== scope.taskId
+    )
+      throw new CliError("not_found", "Run not found for this task");
+    const last = attemptStore.attempts(projectId, run.assignmentId).at(-1);
+    const previous = run.launch as NativeLaunch;
+    if (last?.state !== "succeeded")
+      throw new CliError(
+        "invalid_state",
+        "Only the work of a successfully finished run can be repaired",
+      );
+    requireWorktree(root, previous.worktreePath, previous.branch);
+    if (isDirty(previous.worktreePath))
+      throw new CliError(
+        "invalid_state",
+        "Capture that run's candidate before repairing it",
+      );
+    return { runKey, head: currentCommit(previous.worktreePath) };
+  }
+
+  /** The one commit that already contains every commit the task builds on. */
+  function startingCommit(checkout: string, heads: readonly string[]): string {
+    const all = [...new Set([checkout, ...heads])];
+    const tip = all.find((head) =>
+      all.every((other) => isAncestor(root, other, head)),
+    );
+    if (!tip)
+      throw new CliError(
+        "invalid_state",
+        "The work this task builds on has diverged; integrate it first",
+      );
+    return tip;
+  }
+
+  /**
+   * Messages waiting for this agent. One written by a run that was sent
+   * knowledge since withdrawn is held back, so the text cannot carry it on.
+   */
+  function pendingMessages(seshId: string, agentId: string) {
+    return team
+      .pending(projectId, seshId, agentId, now(), 20)
+      .filter((message) => {
+        if (!message.sourceRunKey) return true;
+        const sent = deliveries.find(projectId, "run", message.sourceRunKey);
+        return !sent || knowledge.stillCurrent(sent.items);
+      });
   }
 
   function assignedAgent(
@@ -422,7 +528,9 @@ export async function nativeRunDispatch(
       ...(delivery
         ? {
             knowledge: {
-              section: delivery.composed.section,
+              section: [delivery.composed.section, delivery.talk]
+                .filter(Boolean)
+                .join("\n\n"),
               items: delivery.composed.summary,
               omissions: delivery.composed.omissions,
             },
@@ -602,6 +710,8 @@ export async function nativeRunDispatch(
         omissions: delivery.composed.omissions,
         createdAt: now(),
       });
+      for (const message of delivery.messages)
+        team.delivered(projectId, message.messageId, launch.runKey, now());
     }
     const delivered = (type: "sent" | "uncertain") => {
       if (deliveryId) deliveries.append(projectId, deliveryId, type, {}, now());
@@ -773,7 +883,8 @@ export async function nativeRunDispatch(
         ? changed.filter((path) => !within(path))
         : changed,
       repositoryUnchanged:
-        currentCommit(launch.repositoryRoot) === launch.baseCommit &&
+        currentCommit(launch.repositoryRoot) ===
+          (launch.repositoryHead ?? launch.baseCommit) &&
         !isDirty(launch.repositoryRoot),
     };
   }
@@ -834,6 +945,96 @@ export async function nativeRunDispatch(
       },
       now(),
     );
+  }
+
+  /**
+   * What a finished named agent leaves for its team: a handoff to whoever
+   * depends on the task, the messages it wrote and, for a reviewer, its
+   * verdict. All of it is the agent's claim and none of it grants anything.
+   */
+  function converse(reply: string, succeeded: boolean): void {
+    const agent = launch.agent;
+    if (!agent) return;
+    const agents = agentsOf(db, clock);
+    const members = agents.members(projectId, launch.seshId);
+    const assigned = agents.assignees(
+      projectId,
+      launch.seshId,
+      launch.planRevision,
+    );
+    const from = { kind: "agent", id: agent.agentId } as const;
+    const common = {
+      projectId,
+      seshId: launch.seshId,
+      from,
+      taskId: launch.taskId,
+      sourceRunKey: runKey,
+    };
+    const send = (
+      wanted: Omit<Parameters<typeof post>[1], keyof typeof common>,
+    ) => {
+      try {
+        post(db, { ...common, ...wanted }, clock);
+      } catch (error) {
+        if (!(error instanceof CliError)) throw error;
+        emit(runKey, "message.refused", { reason: error.message });
+      }
+    };
+    const directives = parseReply(reply);
+    for (const wanted of directives.messages) {
+      const to = resolveRecipient(wanted.to, members, agent.agentId);
+      if (to)
+        send({
+          kind: "question",
+          to,
+          body: wanted.body,
+          dedupeKey: sha(`${runKey}\n${wanted.to}\n${wanted.body}`),
+        });
+      else emit(runKey, "message.refused", { reason: "unknown recipient" });
+    }
+    for (const answer of directives.answers) {
+      const question = team.message(projectId, answer.messageId);
+      // Only the one who was asked can answer.
+      if (question?.recipientId !== agent.agentId) {
+        emit(runKey, "message.refused", { reason: "not asked" });
+        continue;
+      }
+      send({
+        kind: "answer",
+        to: { kind: question.senderKind, id: question.senderId },
+        replyTo: question.messageId,
+        body: answer.body,
+        dedupeKey: sha(`${runKey}\n${answer.messageId}`),
+      });
+    }
+    if (!succeeded) return;
+    const plan = sqliteAcceptance(db).latestPlan(launch.seshId);
+    if (plan?.revision !== launch.planRevision) return;
+    const task = plan.contract.tasks.find((t) => t.id === launch.taskId);
+    const summary = reply.slice(0, 4000).trim();
+    for (const next of plan.contract.tasks) {
+      const to = assigned.find((entry) => entry.taskId === next.id);
+      if (!next.dependsOn.includes(launch.taskId) || !to || !summary) continue;
+      send({
+        kind: "handoff",
+        to: { kind: "agent", id: to.agentId },
+        body: `Task ${launch.taskId} is finished. Its report:\n${summary}`,
+        dedupeKey: sha(`${runKey}\nhandoff\n${next.id}`),
+      });
+    }
+    if (agent.role !== "reviewer") return;
+    observe(runKey, "review.verdict", { verdict: directives.verdict });
+    if (directives.verdict !== "changes-requested" || !summary) return;
+    for (const id of task?.dependsOn ?? []) {
+      const to = assigned.find((entry) => entry.taskId === id);
+      if (to)
+        send({
+          kind: "review",
+          to: { kind: "agent", id: to.agentId },
+          body: `The review of task ${id} requests changes:\n${summary}`,
+          dedupeKey: sha(`${runKey}\nreview\n${id}`),
+        });
+    }
   }
 
   async function status() {
@@ -926,7 +1127,10 @@ export async function nativeRunDispatch(
         );
       const reply = replyOf(seen.step);
       // Only a reply from the thread that was consented to counts.
-      if (reply !== null && snapshot && !wrong) acknowledge(reply);
+      if (reply !== null && snapshot && !wrong) {
+        acknowledge(reply);
+        converse(reply, latest()?.state === "succeeded");
+      }
       observe(runKey, "run.finished", {
         stage,
         replyDigest: reply === null ? null : sha(reply),

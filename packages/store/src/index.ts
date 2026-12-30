@@ -153,3 +153,4 @@ export { sqliteAdvisoryRuns } from "./advisory-runs.ts";
 export type { AdvisoryRun, AdvisoryEvent } from "./advisory-runs.ts";
 export { immediateTransaction } from "./transaction.ts";
 export * from "./deliveries.ts";
+export * from "./team.ts";

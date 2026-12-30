@@ -78,6 +78,18 @@ export type NativeLaunch = Readonly<{
     name: string;
     role: string;
   }>;
+  /** The verified work this run starts from, when the task depends on any. */
+  dependencies?: readonly Readonly<{
+    taskId: string;
+    runKey: string;
+    head: string;
+  }>[];
+  /** The earlier run of this task whose failed work is being repaired. */
+  repairOf?: Readonly<{ runKey: string; head: string }>;
+  /** The checkout's commit, when `baseCommit` is built on top of it. */
+  repositoryHead?: string;
+  /** Messages included in what is sent, by id and body digest. */
+  messages?: readonly Readonly<{ messageId: string; digest: string }>[];
   /**
    * Version 2 only: what is sent after `prompt`. References and digests, never
    * bodies, so the consent record does not keep a forgotten memory alive.
