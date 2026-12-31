@@ -602,3 +602,7 @@ Reproduction: `PODS_BUILD_DIR=dist-capture node scripts/launch.mjs --projects-sm
 
 Update 2026-12-31: with the limit temporarily raised to 240 s, the same step also sometimes fails `staffingNoAdditionalSession`, because the check's session read meets `busy` for longer than its 5 s of retries. In one spell it failed six of eight runs; afterwards four of four passed on the new build and four of four on the pushed `cf65387`, so it is not tied to either. With the limit as written the step takes about 47 s and the run fails. Cause not established.
 
+
+## UI-BUG-086 — `pnpm start` opened an out-of-date build (2026-12-31, fixed)
+
+Reproduction: change the desktop source, then run `pnpm start` in `apps/desktop` without building. Expected the current app. Actual: the old `dist/` loaded and stopped with "UI-0 requires the trusted fixture launcher" in an error dialog, seen by the user. Cause: `start`, `start:test-workspace` and `start:test` ran the launcher without building; the old host did not know the saved-data folder. Fix: all three build first. Regression: none automated; rechecked by running `pnpm start`.
