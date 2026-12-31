@@ -1,6 +1,6 @@
 # Codex: finish the pending desktop frontend
 
-You are Codex, taking over the remaining desktop frontend work in Pods (Flock). Claude is building the Conductor coordinator (CON-04) at the same time on another branch.
+You are Codex, taking over the remaining desktop frontend work in Pods (Flock). Claude builds the Conductor coordinator on another branch. CON-04 is committed there as `e28cb8e`; your branch predates it, and the user or Claude merges the two later.
 
 ## Where to work
 

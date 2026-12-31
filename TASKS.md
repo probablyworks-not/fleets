@@ -522,6 +522,22 @@ Checkpoint 2026-12-31, CON-04: the Conductor plans a ticket's team and one check
 
 User direction: Codex takes the pending frontend work, Claude continues the coordinator. Codex works on `core/desktop-ui` in `.worktrees/desktop-ui` from `Docs/engineering/CODEX-FRONTEND-PROMPT.md`, which lists the files each side owns. Claude works on `core/backend` (CON-04).
 
+### Pending work and next steps — 2026-12-31
+
+CON-04 is committed on `core/backend` as `e28cb8e`. Nothing above is DONE: every CON, HIST and UIR row still needs independent review.
+
+| Order | What | Who | Note |
+| --- | --- | --- | --- |
+| 1 | First real Conductor run on a small practice project: message, ticket, team plan, approval, result | User, in the app | No real model has run CON-01..04. The project must have no uncommitted or untracked files (BUG-060). Permission requests must be answered within the run's time limit (UI-BUG-084). |
+| 2 | Fix what step 1 finds, then BUG-060 and UI-BUG-084 | Claude | Both can stop a first run with an unclear message. |
+| 3 | Frontend list in `Docs/engineering/CODEX-FRONTEND-PROMPT.md`, including UI-BUG-085 | Codex | `core/desktop-ui` had no commits or changes when this was written. |
+| 4 | Merge `core/desktop-ui` into `core/backend` and rerun all checks | Claude | One known overlap: a timeout line in `apps/desktop/src/host/projects-fixture.mts`. |
+| 5 | CON-05: Conductor in the Session mention menu | Claude | |
+| 6 | Independent review of CON-01..04, HIST-01 and the UIR rows | Reviewer who did not write them | |
+| 7 | UIR-18 live acceptance | User consent, then QA | Provider, model, repository, time and number of agents. |
+
+Deferred by the user: Memory V2 designs and screens (UIR-15), browser work. Not started: B5-20, B6-01..06, B7-01..05. Blocked: B2-08, B2-10, B3-10, B4-03, B4-07, UIR-18. Open bugs: BUG-060, UI-BUG-055, UI-BUG-056, UI-BUG-064, UI-BUG-084, UI-BUG-085.
+
 ### First execution checkpoint
 
 Finish UIR-01/02 and recheck UIR-03, then repair the shell/navigation and Conversation chain (UIR-04 → UIR-05/06/07 → UIR-08/09). Team, execution, Checks and memory use those same shared records/components. UIR-17 is the deterministic/native completion gate; UIR-18 is the separately authorized live acceptance gate. Historical CW statuses are not silently promoted.

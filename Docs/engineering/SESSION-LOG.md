@@ -871,3 +871,7 @@ User asked for a Codex prompt covering the pending frontend work, then to contin
 
 User asked to continue the coordinator. Built CON-04 (ADR-024 addendum) on the existing plan, check, agent and team commands. Verified with a stand-in model only, including two runs, the checks, review and an untouched checkout. Checks and limits are in the TASKS.md checkpoint. No provider started, not committed.
 
+
+## 2026-12-31 — CON-04 committed; pending work recorded (Claude)
+
+At the user's request, committed CON-04 as `e28cb8e` and pushed `core/backend`, then updated the task queue, status file, README, roadmap and Codex prompt. Code is unchanged since the checks in the CON-04 checkpoint: 546 of 548 root tests pass with 2 skipped, desktop tests pass, and the projects smoke fails on its time limit (UI-BUG-085). No provider started.

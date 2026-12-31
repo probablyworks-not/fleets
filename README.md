@@ -1,15 +1,27 @@
-# Pods / Flock — backend execution starter
+# Pods / Flock
 
-Pods / Flock is a local-first backend workspace with a dependency-free foundation fixture. The B1 product core is accessible through the local headless CLI.
+Pods / Flock is a local-first control plane for coding agents, with a macOS desktop app. You talk to one Conductor per project; it turns requests into tickets, proposes a team and one check, and runs the team after you approve. It is in development and has not been accepted for real work; see [TASKS.md](TASKS.md).
+
+## Run the desktop app
+
+Use Node 24.4.1 and pnpm 10.14.0, from `apps/desktop`:
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start                 # your saved workspace
+pnpm start:test-workspace  # a separate test workspace
+```
+
+The app runs the backend from the last commit, not uncommitted changes.
 
 ## Start here
 1. Merge the enclosed files into the Flock repository; preserve existing Analysis, design references, PDFs and RTFs. If a Git repo does not exist, initialize the dedicated Flock repository only when authorized. Inspect existing files before overwriting; compare docs if they changed since this snapshot.
 2. Open a Claude Code or Codex session with Flock as its actual working directory. Both AGENTS.md and CLAUDE.md contain identical rules. Read PRODUCT.md, TASKS.md, Docs/engineering/ROADMAP.md and FOUNDATION-SPIKE.md. Resume the next eligible task in TASKS.md.
 3. Foundation selects/pins T3, native provider and scheduler contracts against disposable fixtures. Exact package manager, scripts, versions, migrations and local server interface are determined and recorded by declared tasks, not assumed present.
-4. Advance sequential milestone gates. Use task IDs in commits, session logs, bugs and ADRs. UI remains out of scope until B4 accepted and user requests it.
+4. Advance sequential milestone gates. Use task IDs in commits, session logs, bugs and ADRs. UI work proceeds under the exceptions recorded in AGENTS.md; backend gates are unchanged.
 
 ## Repository identity
-Local project: `/Users/yash/Claude/Flock`. User-selected GitHub remote: [probablyworks-not/fleets](https://github.com/probablyworks-not/fleets). Verified empty and public on 2026-12-27. Local Git initialized on main and linked to origin; no commits as of B0-01. Future metadata writes require Git-capable access. No publication approved; keep research, transcripts, private artifacts and engineering history local until a reviewed publication scope is explicitly approved.
+Local project: `/Users/yash/Claude/Flock`. GitHub remote: [probablyworks-not/fleets](https://github.com/probablyworks-not/fleets), which is public. Push only when the user asks; keep secrets, private transcripts and saved workspace data out of commits.
 
 ## Foundation fixture
 B0-02 inventory and exact baseline evidence: `spike/toolchain/B0-02.md`. The deliberately broken synthetic fixture under `spike/fixtures/foundation/` runs on observed Node 24.4.1 with no dependencies. Its required full baseline test deliberately exits 1; see its README and frozen contract. The reviewed provider, workflow and isolation receipts are linked in the [accepted B0-09 foundation decision](Docs/engineering/B0-09-FOUNDATION-DECISION.md).

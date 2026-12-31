@@ -1,5 +1,23 @@
 # Flock — combined candidate and remaining backend/frontend work
 
+## Current status — 2026-12-31 (Claude; supersedes the 2026-12-30 comparison below)
+
+The live branch is `core/backend`, pushed to GitHub, with the desktop app and backend together. The ordered list of what is left is in [TASKS.md](../../TASKS.md) under "Pending work and next steps".
+
+| Area                                                | State                                                                                                                                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conductor chat and tickets (CON-01..03)             | Built; tested with a stand-in model.                                                                                                                                                   |
+| Conductor plans and runs a ticket's team (CON-04)   | Built in `e28cb8e`; tested with a stand-in model.                                                                                                                                      |
+| Core screens (UIR-01..14, 16, 17)                   | Built or partly built; not independently accepted.                                                                                                                                     |
+| Saved data across restarts and new builds (HIST-01) | Built.                                                                                                                                                                                 |
+| Real agents                                         | One Codex coder and reviewer run passed from the command line. Two attempts from the app's buttons did not complete (UI-BUG-083, UI-BUG-084). No Conductor turn has used a real model. |
+| Memory V2                                           | Designs proposed, deferred by the user.                                                                                                                                                |
+| Acceptance                                          | No UIR or CON row is DONE; UIR-18 and B4-07 remain blocked.                                                                                                                            |
+
+Since the comparison below: non-Claude agents launch when the host reports Codex isolation, dependent tasks launch through their assigned agents, and a team run advances them in order. Its statements to the contrary are historical.
+
+## Comparison of 2026-12-30 (historical)
+
 2026-12-30. Owner: Codex/integrator. This is the current comparison against END-TO-END-EXECUTION-PLAN.md (S0–S7), CLAUDE-E2E-HANDOFF.md, ROADMAP.md, canonical TASKS.md, the Pods UI phase plan and CODEX-FRONTEND-PROMPT.md. Existing implementation/review statuses are not promoted by this report.
 
 ## Main conclusion
