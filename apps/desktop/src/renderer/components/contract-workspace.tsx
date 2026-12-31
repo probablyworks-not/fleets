@@ -27,6 +27,8 @@ export type ContractConnection = {
 export function useContractWorkspace(
   connection: ContractConnection | undefined,
 ) {
+  const [heads, setHeads] =
+    useState<import("../../host/contract-fixture.mts").CurrentPlanView>();
   const [plan, setPlan] = useState<PlanView>();
   const [briefs, setBriefs] = useState<BriefView[]>();
   const [inspection, setInspection] = useState<ContextInspection>();
@@ -65,7 +67,75 @@ export function useContractWorkspace(
     setTaskId(p.tasks[0]?.id ?? "");
     setContract(undefined);
   };
+  useEffect(() => {
+    if (connection)
+      void perform(
+        (api, p, s) => api.currentPlan(p, s),
+        (current) => {
+          setHeads(current);
+          if (current.plan) applyPlan(current.plan);
+        },
+      );
+  }, [connection?.projectId, connection?.sessionId]);
   return {
+    freezeCheck: (definition: {
+      entry: string;
+      paths: string[];
+      expectedTests: string[];
+      timeoutMs: number;
+      artifactId: string;
+    }) => {
+      if (plan && taskId)
+        void perform(
+          (api, p, s) =>
+            api.freezeCheck({
+              projectId: p,
+              sessionId: s,
+              planRevision: plan.revision,
+              taskId,
+              ...definition,
+              consent: true,
+            }),
+          (v) => setDocuments((previous) => [...(previous ?? []), v]),
+        );
+    },
+    loadCurrent: () =>
+      void perform(
+        (api, p, s) => api.currentPlan(p, s),
+        (current) => {
+          setHeads(current);
+          if (current.plan) applyPlan(current.plan);
+          else {
+            setPlan(undefined);
+            setContract(undefined);
+          }
+        },
+      ),
+    loadCurrentContract: () => {
+      if (taskId)
+        void perform(async (api, p, s) => {
+          const current = await api.currentPlan(p, s);
+          if (!current.ok) return current;
+          setHeads(current.result);
+          const head = current.result.tasks.find((t) => t.taskId === taskId);
+          if (!current.result.plan || !head?.acceptance)
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                message: "No current acceptance contract for this task.",
+              },
+            };
+          return api.readContract(
+            p,
+            s,
+            current.result.plan.revision,
+            taskId,
+            head.acceptance.revision,
+          );
+        }, setContract);
+    },
+    heads,
     plan,
     briefs,
     inspection,
@@ -240,9 +310,12 @@ export function PlanControls({
       <div className="goal-card-body contract-fields">
         <p className="muted">
           Inspect an existing revision, select roles to generate a deterministic
-          plan, or author an initial read-only fixture task. Model-driven
-          planning is unavailable.
+          plan, or author an initial read-only fixture task. Use the project
+          Conductor for consented model advice.
         </p>
+        <Button disabled={flow.pending} onClick={flow.loadCurrent}>
+          Load current plan head
+        </Button>
         <InputField
           label="Plan revision"
           type="number"
@@ -561,10 +634,16 @@ export function AcceptanceControls({
   const [revision, setRevision] = useState("1");
   const [expected, setExpected] = useState("");
   const [body, setBody] = useState("");
+  const [checkEntry, setCheckEntry] = useState("check.test.ts"),
+    [checkPaths, setCheckPaths] = useState("check.test.ts"),
+    [checkTests, setCheckTests] = useState(""),
+    [checkConsent, setCheckConsent] = useState(false);
   const [definitionId, setDefinitionId] = useState("");
   const [artifactKey, setArtifactKey] = useState("");
   const [keyBody, setKeyBody] = useState("");
-  const defs = flow.documents?.filter((a) => a.kind === "check-definition");
+  const defs = flow.documents?.filter(
+    (a) => a.kind === "check-definition" || a.kind === "verification.check",
+  );
   const definition = defs?.find((a) => a.artifactId === definitionId);
   if (!flow.plan)
     return (
@@ -591,6 +670,12 @@ export function AcceptanceControls({
             ))}
           </select>
         </label>
+        <Button
+          disabled={flow.pending || !flow.taskId}
+          onClick={flow.loadCurrentContract}
+        >
+          Load current acceptance head
+        </Button>
         <InputField
           label="Contract revision"
           type="number"
@@ -639,6 +724,71 @@ export function AcceptanceControls({
         ) : (
           canWrite && (
             <>
+              <h3>Protected executable checks</h3>
+              <p>
+                Choose an independent verifier folder outside the worker's write
+                scope. Freezing reads and pins these files; team consent
+                separately authorizes execution of candidate code.
+              </p>
+              <InputField
+                label="Check entry (relative to verifier folder)"
+                value={checkEntry}
+                onChange={(e) => {
+                  setCheckEntry(e.target.value);
+                  setCheckConsent(false);
+                }}
+              />
+              <TextareaField
+                label="Protected paths (one per line, include entry and helpers)"
+                value={checkPaths}
+                onChange={(e) => {
+                  setCheckPaths(e.target.value);
+                  setCheckConsent(false);
+                }}
+              />
+              <TextareaField
+                label="Expected test names (one per line)"
+                value={checkTests}
+                onChange={(e) => {
+                  setCheckTests(e.target.value);
+                  setCheckConsent(false);
+                }}
+              />
+              <CheckField
+                label="I will select the independent protected verifier folder"
+                checked={checkConsent}
+                onChange={setCheckConsent}
+              />
+              <Button
+                disabled={
+                  flow.pending ||
+                  !checkConsent ||
+                  !checkEntry.trim() ||
+                  !checkTests.trim()
+                }
+                onClick={() => {
+                  flow.freezeCheck({
+                    artifactId: crypto.randomUUID(),
+                    entry: checkEntry,
+                    paths: checkPaths
+                      .split("\n")
+                      .map((v) => v.trim())
+                      .filter(Boolean),
+                    expectedTests: checkTests
+                      .split("\n")
+                      .map((v) => v.trim())
+                      .filter(Boolean),
+                    timeoutMs: 20000,
+                  });
+                  setCheckConsent(false);
+                }}
+              >
+                Choose verifier folder and freeze check
+              </Button>
+              <p>
+                Manual instructions are reference material. Executable team
+                checks require a frozen protected check.
+              </p>
               <TextareaField
                 label="Check definition (manual instructions)"
                 value={body}
@@ -675,7 +825,7 @@ export function AcceptanceControls({
                   <option value="">Choose stored definition</option>
                   {defs?.map((a) => (
                     <option key={a.artifactId} value={a.artifactId}>
-                      {a.artifactId} · r{a.revision}
+                      {a.kind} · {a.artifactId} · r{a.revision}
                     </option>
                   ))}
                 </select>

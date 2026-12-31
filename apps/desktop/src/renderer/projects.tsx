@@ -595,6 +595,11 @@ function ProjectsApp() {
               <ConductorWorkspace
                 key={active.id}
                 persistent={workspace?.persistent}
+                connection={{
+                  projectId: active.id,
+                  sessionId: "",
+                  run: (action) => action(window.podsProjects!),
+                }}
                 project={active}
                 flow={flows[active.id] ?? {}}
                 actions={{
@@ -652,6 +657,7 @@ function ProjectsApp() {
                       <button
                         type="button"
                         className="session-row"
+                        data-session-id={row.id}
                         key={row.id}
                         onClick={() => setSelectedSession(row)}
                       >

@@ -1,3 +1,5 @@
+import { readRunView } from "./run-view.mts";
+export { readRunView } from "./run-view.mts";
 import { readWorktreeDiff, type WorktreeDiff } from "./worktree-diff.mts";
 import { createHash } from "node:crypto";
 import {
@@ -17,6 +19,7 @@ export type TaskRef = {
   taskId: string;
 };
 export type LaunchOptions = {
+  agentId?: string;
   runKey: string;
   instanceId: string;
   model: string;
@@ -43,6 +46,7 @@ export type ExecutionRequest = TaskRef &
       }
   );
 export type PreparedLaunch = {
+  knowledge?: { section: string; items: unknown[]; omissions: unknown[] };
   digest: string;
   launch: {
     version: number;
@@ -68,11 +72,24 @@ export type PreparedLaunch = {
 };
 export type RunView = {
   runKey: string;
+  deadlineAt?: string | null;
+  repositoryUnchanged?: boolean | null;
+  worktreeUnreadable?: boolean | null;
+  requestedModel?: string | null;
+  observedModel?: string | null;
+  isolatedSettings?: boolean | null;
   stage: string;
   attempt: string | null;
   reply: string | null;
   detail: string | null;
-  approvals: { id: string; kind: string; detail: string | null }[];
+  approvals: {
+    id: string;
+    kind: string;
+    detail: string | null;
+    acceptable: boolean;
+    expiresAt: string | null;
+    detailTruncated: boolean;
+  }[];
   changed: string[];
   outOfScope: string[];
   usage: {
@@ -205,8 +222,11 @@ export function decodeExecutionRequest(
     const o = obj(r.options);
     if (
       !o ||
-      Object.keys(o).sort().join(",") !==
-        "effort,instanceId,model,runKey,timeoutMinutes" ||
+      Object.keys(o)
+        .filter((k) => k !== "agentId")
+        .sort()
+        .join(",") !== "effort,instanceId,model,runKey,timeoutMinutes" ||
+      (o.agentId !== undefined && !uuid(o.agentId)) ||
       !key(o.runKey) ||
       !str(o.instanceId, 256) ||
       !o.instanceId ||
@@ -220,101 +240,6 @@ export function decodeExecutionRequest(
       return;
   }
   return r as ExecutionRequest;
-}
-export function readRunView(
-  value: unknown,
-  runKey: string,
-): RunView | undefined {
-  const r = obj(value);
-  if (!r || r.runKey !== runKey) return;
-  if (r.state === "never_dispatched")
-    return {
-      runKey,
-      stage: "never_dispatched",
-      attempt: null,
-      reply: null,
-      detail: "Backend reconciled that no dispatch occurred.",
-      approvals: [],
-      changed: [],
-      outOfScope: [],
-      usage: null,
-      threadId: null,
-      verified: false,
-    };
-  if (r.state === "dispatch_unresolved")
-    return {
-      runKey,
-      stage: "dispatch_unresolved",
-      attempt: str(r.attempt) ? r.attempt : null,
-      reply: null,
-      detail: "Reconcile before any new launch.",
-      approvals: [],
-      changed: [],
-      outOfScope: [],
-      usage: null,
-      threadId: null,
-      verified: false,
-    };
-  if (
-    !str(r.stage, 64) ||
-    !(r.attempt === null || str(r.attempt, 64)) ||
-    r.verified !== false ||
-    !list(r.changed) ||
-    !list(r.outOfScope) ||
-    !Array.isArray(r.approvals) ||
-    r.approvals.length > 50 ||
-    !(r.reply === null || str(r.reply, 20000)) ||
-    !(r.detail === null || str(r.detail, 20000))
-  )
-    return;
-  const approvals = [];
-  for (const value of r.approvals) {
-    const a = obj(value);
-    if (
-      !a ||
-      !str(a.id, 256) ||
-      !a.id ||
-      !str(a.kind, 256) ||
-      !(a.detail === undefined || str(a.detail, 64000))
-    )
-      return;
-    approvals.push({
-      id: a.id,
-      kind: a.kind,
-      detail: typeof a.detail === "string" ? a.detail : null,
-    });
-  }
-  const u = obj(r.usage);
-  const count = (v: unknown) =>
-    v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
-  if (
-    r.usage !== null &&
-    (!u ||
-      !count(u.inputTokens) ||
-      !count(u.outputTokens) ||
-      !count(u.cachedInputTokens))
-  )
-    return;
-  const thread = obj(r.thread);
-  return {
-    runKey,
-    stage: r.stage,
-    attempt: r.attempt as string | null,
-    reply: r.reply as string | null,
-    detail: r.detail as string | null,
-    approvals,
-    changed: r.changed,
-    outOfScope: r.outOfScope,
-    usage: u
-      ? {
-          inputTokens: u.inputTokens as number | null,
-          outputTokens: u.outputTokens as number | null,
-          cachedInputTokens: u.cachedInputTokens as number | null,
-        }
-      : null,
-    threadId: str(thread?.threadId, 256) ? thread.threadId : null,
-    verified: false,
-  };
 }
 export function createExecutionBridge(
   state: string,
@@ -447,6 +372,68 @@ export function createExecutionBridge(
         "workflowDigest",
         "prompt",
       ];
+      if (l?.version === 2) {
+        if (!r.options.agentId || !uuid(r.options.agentId)) return protocol();
+        fields.push("agent", "knowledge");
+        for (const optional of [
+          "dependencies",
+          "repositoryHead",
+          "repairOf",
+          "messages",
+        ])
+          if (Object.hasOwn(l, optional)) fields.push(optional);
+        const agent = obj(l.agent),
+          knowledge = obj(l.knowledge),
+          contents = obj(v?.knowledge);
+        if (
+          !agent ||
+          agent.agentId !== r.options.agentId ||
+          !Number.isSafeInteger(agent.revision) ||
+          !str(agent.name, 64) ||
+          !str(agent.role, 64) ||
+          !knowledge ||
+          !digest(knowledge.sectionDigest) ||
+          !digest(knowledge.payloadDigest) ||
+          !Array.isArray(knowledge.items) ||
+          knowledge.items.length > 200 ||
+          !Number.isSafeInteger(knowledge.omitted) ||
+          !contents ||
+          !str(contents.section, 128000) ||
+          !Array.isArray(contents.items) ||
+          !Array.isArray(contents.omissions) ||
+          createHash("sha256")
+            .update([l.prompt, contents.section].filter(Boolean).join("\n\n"))
+            .digest("hex") !== knowledge.payloadDigest
+        )
+          return protocol();
+        if (
+          l.dependencies !== undefined &&
+          (!Array.isArray(l.dependencies) ||
+            l.dependencies.length > 100 ||
+            l.dependencies.some((d) => {
+              const dependency = obj(d);
+              return (
+                !dependency ||
+                !key(dependency.taskId) ||
+                !key(dependency.runKey) ||
+                !str(dependency.head, 64)
+              );
+            }))
+        )
+          return protocol();
+        if (
+          l.messages !== undefined &&
+          (!Array.isArray(l.messages) ||
+            l.messages.length > 200 ||
+            l.messages.some((m) => {
+              const message = obj(m);
+              return (
+                !message || !uuid(message.messageId) || !digest(message.digest)
+              );
+            }))
+        )
+          return protocol();
+      }
       const goal = obj(l?.goal),
         acceptance = obj(l?.contract),
         brief = obj(l?.brief);
@@ -481,7 +468,10 @@ export function createExecutionBridge(
         !v ||
         !digest(v.digest) ||
         !l ||
-        l.version !== 1 ||
+        !(
+          (l.version === 1 && !r.options.agentId) ||
+          (l.version === 2 && r.options.agentId)
+        ) ||
         l.projectId !== r.projectId ||
         l.seshId !== r.sessionId ||
         l.planRevision !== r.planRevision ||

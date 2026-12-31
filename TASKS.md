@@ -325,3 +325,15 @@ Frontend owner Codex; no backend edit/merge or provider launch. Persistent test 
 ## 2026-12-30 — User-authorized combined desktop/backend candidate
 
 Codex/integrator combined backend e4f7029 and frontend a1c3dc5 in separate local clone /tmp/flock-desktop-integration-20261230, integration/desktop-runtime, because original Git metadata refused branch creation. Local merge 623b066; source branches and untracked Memory V2 files preserved. Additive default-launch selector makes a unified checkout use its own committed backend; no backend implementation edit. Fresh root 1 unit +495 integration PASS/2 optional skips, desktop 61 PASS +scale 1, strict typechecks/build and lint 0/0; unchanged generated desktop lock format failure. Original-repository import, live desktop execution/Conductor, Codex, DAG/team runtime, memory delivery, native-worktree verification and UI-5..7 remain. See Docs/engineering/INTEGRATION-STATUS.md. No existing status/gate promoted; no provider launch or push.
+
+### Core desktop scope — Codex owner, 2026-12-30
+
+Latest user authorization explicitly covers the full core desktop workflow and Memory V2; browser work and unconsented provider runs remain excluded. Canonical root `/Users/yash/Claude/Flock`; owner worktree `.worktrees/desktop-core`, branch `core/frontend`, base `7be895b`. Runtime pin `5e8630e`, contract `core-desktop/1` revision 6. Backend implementation and the backend owner's worktree are untouched. These scoped frontend records are for the integrator to reconcile; no backend or prior review gate advances.
+
+| ID | Status | Owner and scope | Evidence / next gate |
+| --- | --- | --- | --- |
+| CW-FE-01 | IMPLEMENTED_UNVERIFIED | Codex: desktop host/error/permission/recovery/current-head and named launch path | Frontend regressions and real pinned CLI fixture; native quit/reopen and one-agent live journey unverified |
+| CW-FE-02 | IMPLEMENTED_UNVERIFIED | Codex: named agents, advice, team/tasks/messages, produced-candidate checks/repair review | Scoped IPC, fixture/component checks; actual provider/team acceptance unrun |
+| CW-FE-03 | IMPLEMENTED_UNVERIFIED | Codex: layered knowledge, atlas/list/graph, routes/freshness/lifecycle/delivery | Actual source-map/approval/freshness/forget fixture; new-Session live reuse and pilot unrun |
+
+Runbook and command evidence: `apps/desktop/tests/CORE-WORKSPACE.md`; authoritative frontend report: the canonical root's untracked `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Native smoke aborted before a report (SIGABRT in macOS `_RegisterApplication` / AppKit setup); do not count historical screenshots as current proof. Independent review remains deferred. No push or provider launch.

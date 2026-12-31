@@ -20,12 +20,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const desktop = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
+const coreSmoke = args[0] === "--core-smoke";
 const eventsSpike = args.length === 1 && args[0] === "--events-spike";
 const diffSpike = args.length === 1 && args[0] === "--diff-spike";
 const smoke = args.length === 1 && args[0] === "--smoke";
 const automated = smoke || eventsSpike || diffSpike;
 const persistent =
-  args[0] === "--test-workspace" &&
+  (args[0] === "--test-workspace" || coreSmoke) &&
   (args.length === 1 || (args.length === 4 && args[1] === "--backend"));
 const projectsSmoke = args.length === 1 && args[0] === "--projects-smoke";
 const evidenceName = diffSpike
@@ -133,8 +134,22 @@ if (!automated) {
         "# Disposable backend test project\n\nFLOCK_DESKTOP_PRACTICE_MARKER\n",
         { mode: 0o600 },
       );
+      const source = join(root, "src");
+      mkdirSync(source, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        join(source, "math.ts"),
+        "// Disposable practice bug: add should return the sum.\nexport function add(a: number, b: number) { return a - b; }\n",
+        { mode: 0o600 },
+      );
+      const verifier = join(fixture, "protected-checks", name);
+      mkdirSync(verifier, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        join(verifier, "check.test.ts"),
+        'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { pathToFileURL } from "node:url";\nimport { join } from "node:path";\nconst { add } = await import(pathToFileURL(join(process.env.FLOCK_CANDIDATE_ROOT, "src/math.ts")).href);\ntest("adds positive integers", () => assert.equal(add(2, 3), 5));\n',
+        { mode: 0o600 },
+      );
       for (const argv of [
-        ["-C", root, "add", "README.md"],
+        ["-C", root, "add", "README.md", "src/math.ts"],
         [
           "-C",
           root,
@@ -163,12 +178,17 @@ if (!automated) {
     }
   }
 }
+if (persistent)
+  console.log(
+    `Core/local test workspace: ${fixture}\nBackend pin: ${profile?.commit ?? "none"}\nProtected practice checks: ${join(fixture, "protected-checks")}`,
+  );
 const env = {
   HOME: process.env.HOME,
   TMPDIR: realpathSync(tmpdir()),
   PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
   TZ: "UTC",
   PODS_UI0_NODE: node,
+  PODS_CORE_SMOKE: coreSmoke ? "1" : "0",
   PODS_DESKTOP_TEST: persistent ? "1" : "0",
   PODS_DESKTOP_BACKEND: backendRoot,
   PODS_DESKTOP_COMMIT: profile?.commit ?? "",

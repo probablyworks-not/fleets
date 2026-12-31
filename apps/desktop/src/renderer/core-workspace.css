@@ -1,0 +1,77 @@
+.core-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+  padding: var(--space-4, 16px);
+}
+.core-workspace h3,
+.core-workspace h4,
+.core-workspace p {
+  margin: 0;
+}
+.core-workspace pre,
+.core-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.core-workspace pre {
+  max-height: 420px;
+  overflow: auto;
+}
+.core-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.core-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.core-records {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.core-records > li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.core-details {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.core-details > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 25%) minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 4px;
+}
+.core-details dt {
+  color: var(--muted-foreground);
+}
+.core-details dd {
+  margin: 0;
+}
+.core-map {
+  width: 100%;
+  min-height: 200px;
+  max-height: 480px;
+  border: 1px solid var(--border);
+}
+.core-map text {
+  fill: currentColor;
+  font-size: 12px;
+}
+.core-map line {
+  stroke: currentColor;
+  opacity: 0.4;
+}
+.core-map rect {
+  fill: var(--card);
+  stroke: currentColor;
+}

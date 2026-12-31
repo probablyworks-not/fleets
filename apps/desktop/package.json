@@ -23,9 +23,12 @@
     "test:ui0": "pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike",
     "test:ui01": "pnpm test && pnpm run typecheck && pnpm run test:scale && pnpm run build && node scripts/launch.mjs --smoke && node scripts/launch.mjs --events-spike && node scripts/launch.mjs --diff-spike && node scripts/launch.mjs --projects-smoke",
     "test:scale": "pnpm run fixture:links && node --test tests/projects-scale.test.ts",
-    "test:execution": "node --test tests/execution.test.ts tests/test-workspace.test.mjs tests/worktree-diff.test.ts",
+    "test:execution": "node --test tests/execution.test.ts tests/test-workspace.test.mjs tests/worktree-diff.test.ts tests/core-workspace.test.ts",
     "start:test": "node scripts/launch.mjs --test-workspace",
-    "start:fixture": "node scripts/launch.mjs"
+    "start:fixture": "node scripts/launch.mjs",
+    "test:core-backend": "node --test tests/core-backend.test.ts",
+    "start:core": "pnpm run build && node scripts/core-launch.mjs",
+    "test:core-native": "pnpm run build && node scripts/core-launch.mjs --smoke"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

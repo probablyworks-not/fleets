@@ -600,3 +600,82 @@ test("native launch review binds visible scope/digest and requires explicit cons
   assert.doesNotMatch(approved, /<button[^>]*disabled/);
   assert.match(render(true, true), /<button[^>]*disabled/);
 });
+
+import {
+  TaskStateList,
+  RecordDetails,
+} from "../src/renderer/components/core-workspace";
+import { MemoryWorkspace } from "../src/renderer/components/memory-workspace";
+import { AdviceWorkspace } from "../src/renderer/components/advice-workspace";
+const coreConnection = {
+  projectId: "11111111-1111-1111-1111-111111111111",
+  sessionId: "22222222-2222-2222-2222-222222222222",
+  run: async <T,>(): Promise<
+    import("../src/host/projects-fixture.mts").Result<T>
+  > => ({
+    ok: false,
+    error: { code: "fixture", message: "SSR fixture: no transport" },
+  }),
+};
+test("core team projection distinguishes pending dependencies, current failures and repair counts without claiming completion", () => {
+  const html = renderToStaticMarkup(
+    <TaskStateList
+      tasks={[
+        {
+          taskId: "write",
+          role: "backend",
+          agentId: "Ada",
+          state: "check_failed",
+          dependsOn: [],
+          runKeys: ["run-1"],
+          repairs: 1,
+        },
+        {
+          taskId: "review",
+          role: "reviewer",
+          agentId: "Lin",
+          state: "pending",
+          dependsOn: ["write"],
+          runKeys: [],
+          repairs: 0,
+        },
+      ]}
+      onSelectRun={() => {}}
+    />,
+  );
+  assert.match(html, /check_failed/);
+  assert.match(html, /pending/);
+  assert.match(html, /dependencies write/);
+  assert.match(html, /Inspect run run-1/);
+  assert.doesNotMatch(html, /Done|Verified/);
+});
+test("memory workspace preserves Map, Knowledge and Context delivery navigation and exposes unsupported topology", () => {
+  const html = renderToStaticMarkup(
+    <MemoryWorkspace connection={coreConnection} />,
+  );
+  for (const label of [
+    "Map",
+    "Knowledge",
+    "Context delivery",
+    "calls, data access",
+    "source",
+    "Build source map",
+  ])
+    assert.ok(html.includes(label), label);
+  assert.doesNotMatch(html, /3 new facts|100%|Verified/);
+});
+test("untrusted agent and source text stays inert and advice requires explicit provider consent", () => {
+  const html = renderToStaticMarkup(
+    <RecordDetails
+      value={{ body: '<img src=x onerror="bad()">', state: "uncertain" }}
+    />,
+  );
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img/);
+  const advice = renderToStaticMarkup(
+    <AdviceWorkspace connection={coreConnection} intent="Fix the fixture" />,
+  );
+  assert.match(advice, /separate, consented provider turn/);
+  assert.match(advice, /Prepare advice and context/);
+  assert.doesNotMatch(advice, /Start advisor/);
+});

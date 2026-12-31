@@ -655,3 +655,11 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 - Combined committed backend e4f7029 and desktop a1c3dc5 in an independent local clone; six shared-document conflicts retain both histories. Original repository Git metadata denied branch creation; originals untouched.
 - Unified desktop startup now defaults to the same checkout's committed native backend export. Additive regression failed before and passes after; explicit pins and disposable modes remain.
 - Added current backend/frontend gap comparison and S0–S7 crosswalk in Docs/engineering/INTEGRATION-STATUS.md. Combined root 495 integration +1 unit pass/2 optional skips; desktop 61 and scale pass, strict typechecks/build/lint pass. Generated desktop lock format warning persists. No provider run or gate promotion.
+
+## 2026-12-30 — Core desktop frontend implementation
+
+- Consumed the published core-desktop/1 revision 6 contract against a committed backend export; no backend implementation change or new dependency.
+- Added health-aware startup, consented shutdown before window destruction, bounded native errors and conservative permission expiry/truncation handling. Current plan/acceptance reads replace revision guessing for the core journey.
+- Added project-agent configuration/membership/assignment, explicitly consented Conductor advice with recovery pointer, sequential team scheduling, native supervision, paged messages/handoffs, produced-candidate diff/capture, protected check freezing via a host-owned folder picker, check/gate/repair review.
+- Added layered knowledge lifecycle and the Memory V2 source map, equivalent graph/list, routes/findings/journeys, freshness/correction and separate delivery/acknowledgement/evidence inspection. Unknown and unsupported behavior remains explicit.
+- Added start:core with the pinned backend and a disposable bug/protected-check fixture; additive native smoke preserves existing assertion identities. Deterministic/frontend tests pass; native GUI and live provider acceptance remain unverified after an application-registration SIGABRT. Independent review is deferred; no push.

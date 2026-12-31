@@ -108,7 +108,7 @@ test("UI-1 selects only owned disposable repos, registers once and reads actual 
     ok: false,
     error: {
       code: "duplicate_project",
-      message: "This repository is already registered.",
+      message: "Repository root is already registered",
     },
   });
   const second = await host.choose(async () => upstarts);
