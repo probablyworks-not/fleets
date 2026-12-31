@@ -30,6 +30,8 @@ export function fingerprintDesktopBuild(desktop: string) {
     "scripts/launch.mjs",
     "scripts/fixture-links.mjs",
     "scripts/test-workspace.mjs",
+    "scripts/core-candidate.mjs",
+    "scripts/core-launch.mjs",
     "scripts/fixture-read.ts",
     "dist/host",
     "dist/renderer",

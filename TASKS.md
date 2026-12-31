@@ -346,3 +346,15 @@ Scope and shared reports: `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Owne
 | CW-08 | IMPLEMENTED_UNVERIFIED | Memory      | Memory V2 core (MV2-01..03 subset)                                         | `tests/atlas.test.ts`; lexical scan, no pilot (AC12)         |
 | CW-09 | BLOCKED                | QA + user   | Live acceptance journey                                                    | needs scoped provider/model/repository/bounds authorization  |
 | CW-10 | TODO                   | Integration | Merge Codex's committed frontend candidate and recheck                     | no Codex commit on `core/frontend` yet                       |
+
+### Core desktop scope — Codex owner, 2026-12-30
+
+Latest user authorization explicitly covers the full core desktop workflow and Memory V2; browser work and unconsented provider runs remain excluded. Canonical root `/Users/yash/Claude/Flock`; owner worktree `.worktrees/desktop-core`, branch `core/frontend`, base `7be895b`. Runtime pin `5e8630e`, contract `core-desktop/1` revision 6. Backend implementation and the backend owner's worktree are untouched. These scoped frontend records are for the integrator to reconcile; no backend or prior review gate advances.
+
+| ID | Status | Owner and scope | Evidence / next gate |
+| --- | --- | --- | --- |
+| CW-FE-01 | IMPLEMENTED_UNVERIFIED | Codex: desktop host/error/permission/recovery/current-head and named launch path | Frontend regressions and real pinned CLI fixture; native quit/reopen and one-agent live journey unverified |
+| CW-FE-02 | IMPLEMENTED_UNVERIFIED | Codex: named agents, advice, team/tasks/messages, produced-candidate checks/repair review | Scoped IPC, fixture/component checks; actual provider/team acceptance unrun |
+| CW-FE-03 | IMPLEMENTED_UNVERIFIED | Codex: layered knowledge, atlas/list/graph, routes/freshness/lifecycle/delivery | Actual source-map/approval/freshness/forget fixture; new-Session live reuse and pilot unrun |
+
+Runbook and command evidence: `apps/desktop/tests/CORE-WORKSPACE.md`; authoritative frontend report: the canonical root's untracked `Docs/engineering/CORE-AGENT-WORKSPACE-SCOPE.md`. Native smoke aborted before a report (SIGABRT in macOS `_RegisterApplication` / AppKit setup); do not count historical screenshots as current proof. Independent review remains deferred. No push or provider launch.

@@ -464,3 +464,18 @@ The combined checkout still selected the legacy no-backend test profile by defau
 - Reproduction: the test's stand-in `t3` writes `userdata/environment-id` 1.5 s late. Expected the host to wait; actual it exits on a missing file (two cases fail the same way), leaving the spawned server running.
 - Root cause: readiness was a successful `workflow list` alone, and the file was then read unconditionally. Whether the real T3 can list before writing it is unobserved.
 - Fix: readiness also requires the file. The delayed stand-in stays in the test. Before the fix 2 of 4 fail; after it 4 of 4 pass.
+
+## Core desktop repair checkpoint — 2026-12-30, Codex
+
+- **UI-BUG-055:** desktop implementation added authoritative `host.status` startup checks and instance-bound `host.shutdown`; it never signals a descriptor PID. Quit lists unsettled runs/advice, requires explicit interruption consent and confirms stopped health. Window close is intercepted before destruction so declining preserves the window. Deterministic lifecycle test covers declined consent, changed owner, starting state and shutdown confirmation. Actual native reproduction/recheck remains unverified because Electron aborted in macOS application registration before app checks. Keep the original failure/history and open native gate.
+- **UI-BUG-056:** the old host replaced a structured backend refusal with its static wording. The new bounded parser preserves native plain text (500 chars, no controls), including unknown codes as failures; structured exit-1 faults are also parsed safely. The real duplicate-project fixture now expects the backend's exact message. Parser and real CLI fixture rechecks pass; GUI rendering is unverified.
+
+## UI-BUG-057 — permission safety metadata discarded (2026-12-30, implemented/unverified)
+
+Fixture reproduction: the old run projection retained `detail` but omitted `acceptable`, `detailTruncated` and `expiresAt`; the UI enabled acceptance whenever detail was nonempty. Expected: refuse blank, incomplete, truncated or expired requests. Root cause: projection/UI predicates were narrower than the new native contract. Regression first failed on missing metadata; projection now preserves those fields and computes conservative acceptability, and the UI checks it plus the deadline. Cases cover missing legacy fields, whitespace, truncation, expiry, invalid dates and explicit backend refusal; pass. Backend remains authoritative for the actual response. Native recheck unrun.
+
+## UI-BUG-058 — project scope alone could supervise another Session's run (2026-12-30, implemented/unverified)
+
+Frontend core bridge regression supplies a valid project/Session and a run listed under a different Session. Expected: no permission/status/stop operation reaches that run. Root cause in the initial new bridge: project/Session existence alone did not bind `runKey` to the Session. Fix: obtain the project's authoritative run list and require the exact Session before any run supervision. Test asserts only `run.list` is dispatched for a foreign run; pass. No backend implementation changed and no real provider was contacted.
+
+Native environment limitation is preserved separately: the core smoke launch exits with SIGABRT and produces no report. Diagnostic `Electron-2026-12-30-195601.ips` shows `_RegisterApplication`, `GetCurrentProcess` and AppKit menu-bar initialization on the triggered thread. This is not a successful native recheck or evidence that a renderer screen caused the crash. No sandbox, signing or credential settings were changed.

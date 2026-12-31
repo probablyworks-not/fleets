@@ -1,3 +1,10 @@
+import {
+  AgentsWorkspace,
+  TeamWorkspace,
+  ReviewWorkspace,
+} from "./core-workspace";
+import { MemoryWorkspace } from "./memory-workspace";
+import { AdviceWorkspace } from "./advice-workspace";
 import { WorkbenchLayout } from "./resizable";
 import { ExecutionWorkspace, EvidenceWorkspace } from "./execution-workspace";
 import { useEffect, useId, useRef, useState } from "react";
@@ -78,7 +85,7 @@ export function GoalComposer({
       ? onSend
         ? "Review the proposal before confirming. No agent will run."
         : "Conductor routing is not connected. Your draft stays in this window."
-      : "Session messaging is not available in this phase. Your draft stays in this window.";
+      : "Send scoped agent messages from Team and tasks. This draft stays in this window.";
   return (
     <div className="goal-composer">
       <label htmlFor={id} className="sr-only">
@@ -467,7 +474,9 @@ export function ConductorWorkspace({
   flow,
   actions,
   persistent = false,
+  connection,
 }: {
+  connection?: ContractConnection;
   persistent?: boolean;
   project: ProjectView;
   draft: string;
@@ -491,6 +500,13 @@ export function ConductorWorkspace({
             </p>
           </div>
         </div>
+        {connection && (
+          <AdviceWorkspace
+            connection={connection}
+            intent={draft}
+            onOpenSession={actions?.openSession}
+          />
+        )}
         {flow && actions ? (
           <ConnectedRoutingCard flow={flow} actions={actions} />
         ) : (
@@ -745,7 +761,11 @@ export function SessionWorkspace({
     heading.current?.focus();
   }, [session.id]);
   return (
-    <section className="session-workspace" aria-label="Session workspace">
+    <section
+      className="session-workspace"
+      aria-label="Session workspace"
+      data-session-id={session.id}
+    >
       <div className="session-workspace-head">
         <div>
           <h2 ref={heading} tabIndex={-1}>
@@ -872,6 +892,51 @@ export function SessionWorkspace({
                 ),
               },
               {
+                id: "agents",
+                label: "Agents",
+                content: connection ? (
+                  <AgentsWorkspace
+                    key={connection.projectId + connection.sessionId}
+                    connection={connection}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Agents unavailable"
+                    description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
+                id: "team",
+                label: "Team and tasks",
+                content: connection ? (
+                  <TeamWorkspace
+                    key={connection.projectId + connection.sessionId}
+                    connection={connection}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Team unavailable"
+                    description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
+                id: "memory",
+                label: "Memory",
+                content: connection ? (
+                  <MemoryWorkspace
+                    key={connection.projectId + connection.sessionId}
+                    connection={connection}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Memory unavailable"
+                    description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
                 id: "execution",
                 label: "Execution",
                 content: connection ? (
@@ -892,12 +957,15 @@ export function SessionWorkspace({
                 id: "evidence",
                 label: "Evidence",
                 content: connection ? (
-                  <EvidenceWorkspace
-                    key={`${connection.projectId}:${connection.sessionId}:${flow.plan?.revision}:${flow.taskId}`}
-                    connection={connection}
-                    plan={flow.plan}
-                    taskId={flow.taskId}
-                  />
+                  <>
+                    <ReviewWorkspace connection={connection} />
+                    <EvidenceWorkspace
+                      key={`${connection.projectId}:${connection.sessionId}:${flow.plan?.revision}:${flow.taskId}`}
+                      connection={connection}
+                      plan={flow.plan}
+                      taskId={flow.taskId}
+                    />
+                  </>
                 ) : (
                   <EmptyState
                     title="Evidence unavailable"

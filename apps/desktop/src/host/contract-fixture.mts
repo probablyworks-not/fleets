@@ -19,6 +19,18 @@ export type TaskView = {
   scope: { path: string; access: string }[];
   dependsOn: string[];
 };
+export type CurrentPlanView = {
+  plan: PlanView | null;
+  tasks: {
+    taskId: string;
+    goalCurrent: boolean;
+    acceptance: {
+      revision: number;
+      digest: string;
+      decision: string | null;
+    } | null;
+  }[];
+};
 export type PlanView = { revision: number; digest: string; tasks: TaskView[] };
 // Pinned to the B5-17 catalogue; the backend remains authoritative.
 export const staffingRoles = [
@@ -89,6 +101,7 @@ export type ContractOperation =
   | "conductor.staff"
   | "conductor.briefs"
   | "context.get"
+  | "plan.heads"
   | "plan.get"
   | "plan.propose"
   | "plan.ready"
@@ -499,6 +512,53 @@ export function contractFixture(command: Command, scope: Scope) {
     return rows ? ok(rows) : unavailable();
   }
   return {
+    async readCurrent(): Promise<Result<CurrentPlanView>> {
+      const response = await command("plan.heads", scope);
+      if (!response.ok) return response;
+      const r = obj(response.result),
+        p = obj(r?.plan);
+      if (!r || !Array.isArray(r.tasks) || r.tasks.length > 100)
+        return unavailable();
+      const parsed =
+        r.plan === null
+          ? null
+          : p && rev(p.revision)
+            ? plan(p, scope, p.revision)
+            : undefined;
+      if (parsed === undefined) return unavailable();
+      const tasks: CurrentPlanView["tasks"] = [];
+      for (const value of r.tasks) {
+        const t = obj(value),
+          a = obj(t?.acceptance);
+        if (
+          !t ||
+          !token(t.taskId) ||
+          typeof t.goalCurrent !== "boolean" ||
+          !(
+            t.acceptance === null ||
+            (a &&
+              rev(a.revision) &&
+              digest(a.digest) &&
+              [null, "approved", "declined"].includes(
+                a.decision as null | string,
+              ))
+          )
+        )
+          return unavailable();
+        tasks.push({
+          taskId: t.taskId,
+          goalCurrent: t.goalCurrent,
+          acceptance: a
+            ? {
+                revision: a.revision as number,
+                digest: a.digest as string,
+                decision: a.decision as string | null,
+              }
+            : null,
+        });
+      }
+      return ok({ plan: parsed, tasks });
+    },
     readPlan,
     readContract,
     listBriefs,
@@ -745,11 +805,23 @@ export function contractFixture(command: Command, scope: Scope) {
         !digest(definitionDigest)
       )
         return invalid();
+      const heads = await command("plan.heads", scope);
+      if (!heads.ok) return heads;
+      const head = obj(heads.result),
+        currentPlan = obj(head?.plan);
+      if (currentPlan?.revision !== planRevision || !Array.isArray(head?.tasks))
+        return unavailable();
+      const taskHead = obj(
+        head.tasks.find((t: unknown) => obj(t)?.taskId === taskId),
+      );
+      const previous =
+        taskHead?.acceptance === null ? 0 : obj(taskHead?.acceptance)?.revision;
+      if (previous !== 0 && !rev(previous)) return unavailable();
       const r = await command("acceptance.propose", {
         ...scope,
         planRevision,
         taskId,
-        expectedRevision: 0,
+        expectedRevision: previous,
         criteria: [
           {
             id: "required-check",
@@ -770,7 +842,7 @@ export function contractFixture(command: Command, scope: Scope) {
         scope,
         planRevision,
         taskId,
-        1,
+        Number(previous) + 1,
       );
       return view ? ok(view) : unavailable();
     },

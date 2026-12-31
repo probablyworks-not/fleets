@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 contextBridge.exposeInMainWorld(
   "podsProjects",
   Object.freeze({
+    currentPlan: (p: string, s: string) =>
+      ipcRenderer.invoke("pods:current-plan", p, s),
+    freezeCheck: (request: unknown) =>
+      ipcRenderer.invoke("pods:freeze-check", request),
+    producedDiff: (request: unknown) =>
+      ipcRenderer.invoke("pods:produced-diff", request),
+    core: (request: unknown) => ipcRenderer.invoke("pods:core", request),
     startNativeHost: () => ipcRenderer.invoke("pods:start-native-host"),
     workspaceInfo: () => ipcRenderer.invoke("pods:workspace-info"),
     execution: (request: unknown) =>

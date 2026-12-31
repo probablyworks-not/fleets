@@ -400,3 +400,128 @@ test("a permission request up to the backend's 64,000 characters stays readable"
   assert.equal(view(64_000)?.approvals[0]?.detail?.length, 64_000);
   assert.equal(view(64_001), undefined);
 });
+
+test("core permission acceptance fails closed for incomplete, expired and truncated requests", () => {
+  const base = {
+    id: "request",
+    kind: "command",
+    detail: "read notes.txt",
+    acceptable: true,
+    detailTruncated: false,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
+  const permission = (a: object) =>
+    readRunView({ ...status, approvals: [a] }, options.runKey)?.approvals[0];
+  assert.equal(permission(base)?.acceptable, true);
+  for (const change of [
+    { detail: "   " },
+    { detailTruncated: true },
+    { expiresAt: "2000-01-01T00:00:00Z" },
+    { expiresAt: "invalid" },
+    { acceptable: false },
+  ]) {
+    assert.equal(permission({ ...base, ...change })?.acceptable, false);
+  }
+  assert.equal(
+    permission({ id: "old", kind: "command", detail: "read notes.txt" })
+      ?.acceptable,
+    false,
+  );
+});
+
+test("backend errors retain bounded native text and unknown codes remain failures", async () => {
+  const { backendRefusal } = await import("../src/host/backend-error.mts");
+  assert.deepEqual(
+    backendRefusal({
+      ok: false,
+      error: { code: "new_refusal", message: "Provider is auth_required" },
+    }),
+    {
+      ok: false,
+      error: { code: "new_refusal", message: "Provider is auth_required" },
+    },
+  );
+  assert.equal(
+    backendRefusal({
+      ok: false,
+      error: { code: "invalid_state", message: "x".repeat(501) },
+    }),
+    undefined,
+  );
+  assert.equal(
+    backendRefusal({
+      ok: false,
+      error: { code: "invalid_state", message: "bad\ntext" },
+    }),
+    undefined,
+  );
+  assert.equal(backendRefusal({ ok: true, result: {} }), undefined);
+});
+
+test("named launch v2 binds agent, complete displayed knowledge/messages payload and scope without relaxing v1", async (t) => {
+  const agentId = "44444444-4444-4444-4444-444444444444";
+  const section =
+    "Approved knowledge\n\nTeammate: reviewer\nQuestion: check newline";
+  const l = {
+    ...launch,
+    version: 2,
+    agent: { agentId, revision: 1, name: "Ada", role: "reviewer" },
+    knowledge: {
+      items: [],
+      omitted: 0,
+      sectionDigest: createHash("sha256")
+        .update("Approved knowledge")
+        .digest("hex"),
+      payloadDigest: createHash("sha256")
+        .update(launch.prompt + "\n\n" + section)
+        .digest("hex"),
+    },
+  };
+  const digestOf = (v: object) =>
+    createHash("sha256")
+      .update(
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)),
+          ),
+        ),
+      )
+      .digest("hex");
+  let changed = false;
+  const { bridge } = setup(t, async (op) =>
+    op === "plan.get"
+      ? {
+          ok: true,
+          result: {
+            seshId: ref.sessionId,
+            revision: 1,
+            contract: { tasks: [{ id: ref.taskId }] },
+          },
+        }
+      : {
+          ok: true,
+          result: {
+            launch: l,
+            digest: digestOf(l),
+            knowledge: {
+              section: changed ? "tampered" : section,
+              items: [],
+              omissions: [],
+            },
+          },
+        },
+  );
+  const r = await bridge({
+    ...ref,
+    action: "prepare",
+    options: { ...options, agentId },
+  });
+  assert.equal(r.ok, true);
+  changed = true;
+  const bad = await bridge({
+    ...ref,
+    action: "prepare",
+    options: { ...options, agentId },
+  });
+  assert.equal(bad.ok, false);
+});

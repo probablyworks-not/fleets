@@ -1,3 +1,15 @@
+import { readWorktreeDiff, type WorktreeDiff } from "./worktree-diff.mts";
+import {
+  freezeProtectedCheck,
+  type FreezeCheckRequest,
+} from "./protected-check.mts";
+import {
+  createCoreBridge,
+  type CoreOperation,
+  type CoreRequest,
+  type Json,
+} from "./core-workspace.mts";
+import { backendRefusal } from "./backend-error.mts";
 import {
   createExecutionBridge,
   type ExecutionRequest,
@@ -6,6 +18,7 @@ import {
 import {
   contractFixture,
   type ContractOperation,
+  type CurrentPlanView,
   type PlanView,
   type ContractView,
   type ArtifactView,
@@ -100,8 +113,24 @@ export type ProjectMenuAction =
   | "search"
   | "toggle-sidebar";
 export type ProjectsAPI = {
+  producedDiff: (request: {
+    projectId: string;
+    sessionId: string;
+    runKey: string;
+  }) => Promise<Result<WorktreeDiff>>;
+  freezeCheck: (request: FreezeCheckRequest) => Promise<Result<ArtifactView>>;
+  currentPlan: (
+    project: string,
+    session: string,
+  ) => Promise<Result<CurrentPlanView>>;
+  core: (request: CoreRequest) => Promise<Result<Json>>;
   execution: (request: ExecutionRequest) => Promise<Result<ExecutionReply>>;
   startNativeHost: () => Promise<Result<string>>;
+  hostStatus: () => Promise<Result<unknown>>;
+  shutdownHost: (
+    instanceId: string,
+    interruptActiveRuns: boolean,
+  ) => Promise<Result<unknown>>;
   workspaceInfo: () => Promise<
     Result<{
       persistent: boolean;
@@ -222,7 +251,10 @@ const fail = (code: string, message: string): Result<never> => ({
   error: { code, message },
 });
 const unavailable = () =>
-  fail("backend_unavailable", "Could not read the fixture. Try again.");
+  fail(
+    "backend_unavailable",
+    "Local backend response unavailable. Inspect status or reconcile before retrying a write.",
+  );
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -500,6 +532,10 @@ export function createProjectsFixture(
   }
   async function command(
     operation:
+      | CoreOperation
+      | "check.freeze"
+      | "host.status"
+      | "host.shutdown"
       | "run.prepare"
       | "run.start"
       | "run.status"
@@ -510,6 +546,7 @@ export function createProjectsFixture(
       | "verification.history"
       | "project.list"
       | "project.register"
+      | "sesh.get"
       | "sesh.list"
       | "conductor.propose"
       | "conductor.get"
@@ -564,7 +601,7 @@ export function createProjectsFixture(
               : {}),
           },
           encoding: "utf8",
-          timeout: 45000,
+          timeout: operation === "team.advance" ? 90000 : 45000,
           maxBuffer: 1024 * 1024,
         },
       );
@@ -574,16 +611,14 @@ export function createProjectsFixture(
         : unavailable();
     } catch (error) {
       const e = error as { code?: unknown; stderr?: unknown; stdout?: unknown };
-      if (e.code === 2 && e.stdout === "" && typeof e.stderr === "string") {
+      if (
+        (e.code === 2 || e.code === 1) &&
+        e.stdout === "" &&
+        typeof e.stderr === "string"
+      ) {
         try {
-          const result = object(JSON.parse(e.stderr));
-          const detail = object(result?.error);
-          if (
-            result?.ok === false &&
-            typeof detail?.code === "string" &&
-            Object.hasOwn(errors, detail.code)
-          )
-            return fail(detail.code, errors[detail.code]);
+          const refusal = backendRefusal(JSON.parse(e.stderr));
+          if (refusal) return refusal;
         } catch {
           /* fail closed */
         }
@@ -594,7 +629,11 @@ export function createProjectsFixture(
   async function exclusive<T>(
     action: () => Promise<Result<T>>,
   ): Promise<Result<T>> {
-    if (busy) return fail("busy", "A fixture request is already running.");
+    if (busy)
+      return fail(
+        "busy",
+        "Another local workspace operation is still running. Wait for its result before retrying.",
+      );
     busy = true;
     try {
       return await action();
@@ -665,19 +704,144 @@ export function createProjectsFixture(
     (operation, input) =>
       command(operation as Parameters<typeof command>[0], input),
   );
+  const coreRequest = createCoreBridge(
+    command,
+    async (projectId, sessionId) => {
+      const scoped = await scope(projectId);
+      if (!scoped.ok) return scoped;
+      if (sessionId) {
+        const session = await command("sesh.get", {
+          projectId,
+          seshId: sessionId,
+        });
+        if (!session.ok) return session;
+        if (
+          object(session.result)?.id !== sessionId ||
+          object(session.result)?.projectId !== projectId
+        )
+          return fail("not_found", "Session does not belong to this project.");
+      }
+      return { ok: true, result: null };
+    },
+  );
   let nativeServer: ChildProcess | undefined;
   let nativeServerError = false;
   return {
+    producedDiff: (request: {
+      projectId: string;
+      sessionId: string;
+      runKey: string;
+    }) =>
+      exclusive(async () => {
+        if (
+          !request ||
+          Object.keys(request).sort().join(",") !== "projectId,runKey,sessionId"
+        )
+          return fail("invalid_input", "Invalid produced diff request.");
+        const status = await coreRequest({
+          operation: "run.status",
+          input: { runKey: request.runKey },
+          projectId: request.projectId,
+          sessionId: request.sessionId,
+        });
+        // Decode only the fixed scoped request; the renderer never supplies a filesystem path.
+        if (!status.ok) return status;
+        const run = object(status.result);
+        if (typeof run?.worktreePath !== "string")
+          return fail("invalid_state", "Worker worktree is unavailable.");
+        const projects = await command("project.list", {});
+        if (!projects.ok) return projects;
+        const project = Array.isArray(projects.result)
+          ? projects.result.map(object).find((p) => p?.id === request.projectId)
+          : undefined;
+        if (typeof project?.canonicalRoot !== "string")
+          return fail("not_found", "Registered checkout is unavailable.");
+        try {
+          const head = await execute(
+            "/usr/bin/git",
+            [
+              "-c",
+              "core.fsmonitor=false",
+              "-C",
+              project.canonicalRoot,
+              "rev-parse",
+              "HEAD",
+            ],
+            {
+              env: {
+                PATH: "/usr/bin:/bin",
+                GIT_CONFIG_GLOBAL: "/dev/null",
+                GIT_CONFIG_SYSTEM: "/dev/null",
+                GIT_OPTIONAL_LOCKS: "0",
+              },
+              encoding: "utf8",
+              timeout: 5000,
+              maxBuffer: 4096,
+            },
+          );
+          return {
+            ok: true,
+            result: await readWorktreeDiff(
+              state,
+              run.worktreePath,
+              head.stdout.trim(),
+            ),
+          };
+        } catch {
+          return fail(
+            "invalid_state",
+            "Could not read the scoped worker diff against the registered checkout.",
+          );
+        }
+      }),
+    freezeCheck: (request: FreezeCheckRequest, verifierRoot?: string) =>
+      exclusive(async () => {
+        const scoped = await scope(request?.projectId);
+        if (!scoped.ok) return scoped;
+        return freezeProtectedCheck(request, verifierRoot, command);
+      }),
+    currentPlan: (p: unknown, s: unknown) =>
+      contractRequest(p, s, (a) => a.readCurrent()),
+    core: (request: CoreRequest) => exclusive(() => coreRequest(request)),
+    hostStatus: (): Promise<Result<unknown>> =>
+      native
+        ? command("host.status", {})
+        : Promise.resolve({
+            ok: true,
+            result: {
+              protocol: 1,
+              state: "not_configured",
+              instanceId: null,
+              unsettled: { runs: [], advice: [] },
+            },
+          }),
+    shutdownHost: (instanceId: string, interruptActiveRuns: boolean) =>
+      command("host.shutdown", { instanceId, interruptActiveRuns }),
     startNativeHost: () =>
       exclusive(async (): Promise<Result<string>> => {
         if (!native) return fail("unsupported", workspaceInfo.reason);
         const guard = await command("project.list", {});
         if (!guard.ok) return guard;
-        if (existsSync(join(state, "t3/server.json")))
+        const health = await command("host.status", {});
+        if (!health.ok) return health;
+        const host = object(health.result);
+        if (
+          host?.protocol !== 1 ||
+          !["ready", "starting", "stale", "not_configured"].includes(
+            String(host.state),
+          )
+        )
+          return fail(
+            "unsupported_schema",
+            "Unknown native host health response.",
+          );
+        if (host.state === "ready" || host.state === "starting")
           return {
             ok: true,
             result:
-              "Native host is configured. Prepare a launch to check readiness.",
+              host.state === "ready"
+                ? "Native host is ready. No agent was launched."
+                : "Native host is starting. Wait before preparing a launch.",
           };
         if (
           nativeServer &&

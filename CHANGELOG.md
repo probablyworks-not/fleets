@@ -679,3 +679,11 @@ No provider integration, runtime, storage migrations, server, CLI, test runner, 
 ## 2026-12-30 — Scoped core agent workspace milestone
 
 Added CORE-AGENT-WORKSPACE-SCOPE.md: projects, named Claude/Codex agents, Conductor orchestration, actual collaboration, protected code checks and full shared memory/Memory V2, with three incremental acceptance slices. Browser/visual QA client, broad configuration/analytics and adaptive work deferred. Planning only; no implementation or live run implied.
+
+## 2026-12-30 — Core desktop frontend implementation
+
+- Consumed the published core-desktop/1 revision 6 contract against a committed backend export; no backend implementation change or new dependency.
+- Added health-aware startup, consented shutdown before window destruction, bounded native errors and conservative permission expiry/truncation handling. Current plan/acceptance reads replace revision guessing for the core journey.
+- Added project-agent configuration/membership/assignment, explicitly consented Conductor advice with recovery pointer, sequential team scheduling, native supervision, paged messages/handoffs, produced-candidate diff/capture, protected check freezing via a host-owned folder picker, check/gate/repair review.
+- Added layered knowledge lifecycle and the Memory V2 source map, equivalent graph/list, routes/findings/journeys, freshness/correction and separate delivery/acknowledgement/evidence inspection. Unknown and unsupported behavior remains explicit.
+- Added start:core with the pinned backend and a disposable bug/protected-check fixture; additive native smoke preserves existing assertion identities. Deterministic/frontend tests pass; native GUI and live provider acceptance remain unverified after an application-registration SIGABRT. Independent review is deferred; no push.

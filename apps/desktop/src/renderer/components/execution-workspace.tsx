@@ -1,3 +1,11 @@
+import {
+  useCore,
+  record,
+  rows,
+  text,
+  strings,
+  RecordDetails,
+} from "./core-workspace";
 import type { WorktreeDiff } from "../../host/worktree-diff.mts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./primitives";
@@ -104,6 +112,35 @@ function ExecutionTask({
   contract?: ContractView;
 }) {
   const { pending, error, request } = useExecutionRequest(connection);
+  const core = useCore(connection);
+  const [agents, setAgents] = useState<
+      Record<string, import("../../host/core-workspace.mts").Json>[]
+    >([]),
+    [capabilities, setCapabilities] =
+      useState<Record<string, import("../../host/core-workspace.mts").Json>>(),
+    [agentId, setAgentId] = useState("");
+  const [knownRuns, setKnownRuns] = useState<
+    Record<string, import("../../host/core-workspace.mts").Json>[]
+  >([]);
+  async function refreshAgents() {
+    const a = await core.call("session.member.list");
+    if (a !== undefined) setAgents(rows(record(a).members));
+    const c = await core.call("agent.capabilities", {}, true);
+    if (c !== undefined) setCapabilities(record(c));
+    const r = await core.call("run.list", {}, true);
+    if (r !== undefined)
+      setKnownRuns(
+        rows(r).filter(
+          (x) =>
+            x.seshId === ref.sessionId &&
+            x.planRevision === ref.planRevision &&
+            x.taskId === ref.taskId,
+        ),
+      );
+  }
+  useEffect(() => {
+    void refreshAgents();
+  }, []);
   const ref = {
     projectId: connection.projectId,
     sessionId: connection.sessionId,
@@ -209,6 +246,12 @@ function ExecutionTask({
       contract?.state === "Approved" &&
       instance.trim() &&
       model.trim() &&
+      rows(capabilities?.providers).some(
+        (p) =>
+          p.instanceId === instance &&
+          p.launchable === true &&
+          strings(p.models).includes(model),
+      ) &&
       Number.isInteger(Number(minutes)) &&
       Number(minutes) >= 1 &&
       Number(minutes) <= 60 &&
@@ -219,6 +262,7 @@ function ExecutionTask({
     change();
     const options: LaunchOptions = {
       runKey,
+      ...(agentId ? { agentId } : {}),
       instanceId: instance,
       model,
       effort: effort as LaunchOptions["effort"],
@@ -323,23 +367,59 @@ function ExecutionTask({
                 change();
               }}
             />
-            <InputField
-              label="Provider instance ID"
-              value={instance}
-              maxLength={256}
+            <SelectField
+              label="Named task agent"
+              value={agentId}
               disabled={pending || submitted}
-              onChange={(e) => {
-                setInstance(e.target.value);
+              options={[
+                {
+                  value: "",
+                  label: "Select a named agent (assign it in Agents)",
+                },
+                ...agents
+                  .filter((a) => a.status === "active")
+                  .map((a) => ({
+                    value: text(a.agentId),
+                    label: `${text(a.name)} · ${text(a.role)} · ${text(a.model)}`,
+                  })),
+              ]}
+              onChange={(v) => {
+                setAgentId(v);
+                const a = agents.find((a) => a.agentId === v);
+                if (a) {
+                  setInstance(text(a.instanceId));
+                  setModel(text(a.model));
+                  setEffort(text(a.effort));
+                }
                 change();
               }}
             />
-            <InputField
+            <SelectField
+              label="Provider instance ID"
+              value={instance}
+              disabled={pending || submitted || !!agentId}
+              options={rows(capabilities?.providers).map((p) => ({
+                value: text(p.instanceId),
+                label: text(p.instanceId),
+                disabled: p.launchable !== true,
+              }))}
+              onChange={(v) => {
+                setInstance(v);
+                setModel("");
+                change();
+              }}
+            />
+            <SelectField
               label="Model offered by this provider"
               value={model}
-              maxLength={256}
-              disabled={pending || submitted}
-              onChange={(e) => {
-                setModel(e.target.value);
+              disabled={pending || submitted || !!agentId}
+              options={strings(
+                rows(capabilities?.providers).find(
+                  (p) => p.instanceId === instance,
+                )?.models,
+              ).map((v) => ({ value: v, label: v }))}
+              onChange={(v) => {
+                setModel(v);
                 change();
               }}
             />
@@ -369,6 +449,36 @@ function ExecutionTask({
               }}
             />
           </div>
+          <Button
+            disabled={pending || core.pending}
+            onClick={() => void refreshAgents()}
+          >
+            Refresh agents and saved runs
+          </Button>
+          {core.error && <p role="alert">{core.error}</p>}
+          {knownRuns.length > 0 && (
+            <Disclosure label="Saved backend runs">
+              <ul>
+                {knownRuns.map((r) => (
+                  <li key={text(r.runKey)}>
+                    <Button
+                      disabled={pending || submitted}
+                      onClick={() => {
+                        setRunKey(text(r.runKey));
+                        change();
+                      }}
+                    >
+                      {text(r.runKey)} · {text(r.attempt)} · {text(r.model)}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                Select a key, then Restore launch or reconcile. No run is
+                automatically restarted.
+              </p>
+            </Disclosure>
+          )}
           {contract?.state !== "Approved" && (
             <p>
               Load the exact approved acceptance contract in Conversation before
@@ -457,6 +567,22 @@ function ExecutionTask({
                 Cached: {run.usage?.cachedInputTokens ?? "Unknown"} · Output:{" "}
                 {run.usage?.outputTokens ?? "Unknown"}
               </p>
+              <p>
+                Requested model: {run.requestedModel ?? "Unknown"} · Observed
+                model: {run.observedModel ?? "Unknown"} · Isolated settings:{" "}
+                {run.isolatedSettings === true ? "Confirmed" : "Unknown"}
+              </p>
+              <p>
+                Deadline: {run.deadlineAt ?? "Not reported or terminal"} ·
+                Repository unchanged:{" "}
+                {run.repositoryUnchanged === null
+                  ? "Unknown"
+                  : String(run.repositoryUnchanged)}{" "}
+                · Worktree unreadable:{" "}
+                {run.worktreeUnreadable === null
+                  ? "Unknown"
+                  : String(run.worktreeUnreadable)}
+              </p>
               {run.detail && <p>{run.detail}</p>}
               {run.approvals.map((a) => (
                 <section
@@ -465,13 +591,28 @@ function ExecutionTask({
                   aria-label="Pending permission"
                 >
                   <h3>Permission: {a.kind}</h3>
+                  {a.kind === "file-change" && (
+                    <p>File-change details may contain file names only.</p>
+                  )}
+                  {!a.acceptable && (
+                    <p>
+                      This request is incomplete, truncated or expired. It can
+                      only be declined.
+                    </p>
+                  )}
+                  {a.expiresAt && <p>Expires: {a.expiresAt}</p>}
                   <code>{a.id}</code>
                   <pre>
                     {a.detail ??
                       "No command details reported. Decline or inspect the native session."}
                   </pre>
                   <Button
-                    disabled={pending || !a.detail}
+                    disabled={
+                      pending ||
+                      !a.acceptable ||
+                      !a.expiresAt ||
+                      Date.parse(a.expiresAt) <= Date.now()
+                    }
                     onClick={() => void respond(a.id, "accept")}
                   >
                     Allow this request
@@ -616,6 +757,16 @@ export function LaunchReview({
       <Disclosure label="Exact task prompt">
         <pre className="execution-text">{l.prompt}</pre>
       </Disclosure>
+      {prepared.knowledge && (
+        <section>
+          <h4>Exact knowledge and collaboration context</h4>
+          <pre className="execution-text">{prepared.knowledge.section}</pre>
+          <Disclosure label="Selected and omitted context">
+            <RecordDetails value={prepared.knowledge.items} />
+            <RecordDetails value={prepared.knowledge.omissions} />
+          </Disclosure>
+        </section>
+      )}
       <CheckField
         label="I approve this exact native launch and its scope"
         checked={consent}

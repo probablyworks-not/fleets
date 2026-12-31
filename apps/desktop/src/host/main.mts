@@ -1,3 +1,4 @@
+import { safelyQuitHost } from "./host-lifecycle.mjs";
 import {
   app,
   BrowserWindow,
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+const coreSmoke = process.env.PODS_CORE_SMOKE === "1";
 const smoke = process.env.PODS_UI0_SMOKE === "1";
 const eventsSpike = smoke && process.env.PODS_UI0_EVENTS_SPIKE === "1";
 const diffSpike = smoke && process.env.PODS_UI0_DIFF_SPIKE === "1";
@@ -83,6 +85,7 @@ nativeTheme.themeSource = "dark";
 const execute = promisify(execFile);
 let window: BrowserWindow | undefined;
 let busy = false;
+let quitAllowed = false;
 if (persistentTest) {
   if (!app.requestSingleInstanceLock()) app.exit(0);
   app.on("second-instance", () => {
@@ -212,6 +215,7 @@ async function start() {
       busy = false;
     }
   });
+  let runCoreSmoke: (() => Promise<boolean>) | undefined;
   if (projectsMode) {
     const { createProjectsFixture } = await import("./projects-fixture.mjs");
     const projects = createProjectsFixture(
@@ -228,6 +232,53 @@ async function start() {
         path: process.env.PODS_DESKTOP_PATH,
       },
     );
+    let quitChecking = false;
+    app.on("before-quit", (event) => {
+      if (quitAllowed || !persistentTest) return;
+      event.preventDefault();
+      if (quitChecking) return;
+      quitChecking = true;
+      void (async () => {
+        const proceed = await safelyQuitHost({
+          status: projects.hostStatus,
+          shutdown: projects.shutdownHost,
+          wait: () => new Promise((resolve) => setTimeout(resolve, 250)),
+          confirm: async (active) => {
+            const decision = await dialog.showMessageBox({
+              type: "warning",
+              title: "Interrupt active work?",
+              message:
+                "Quitting stops the local host and interrupts unsettled work.",
+              detail: active.join("\n"),
+              buttons: ["Keep working", "Interrupt and quit"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            return decision.response === 1;
+          },
+        });
+        if (!proceed) return;
+        quitAllowed = true;
+        app.quit();
+      })()
+        .catch((error) =>
+          dialog.showErrorBox(
+            "Could not safely quit",
+            error instanceof Error ? error.message : "Host status is unknown.",
+          ),
+        )
+        .finally(() => {
+          quitChecking = false;
+        });
+    });
+    if (coreSmoke)
+      runCoreSmoke = async () =>
+        (await import("./native-core.mjs")).runNativeCore(
+          window!,
+          projects,
+          fixturePath,
+          desktop,
+        );
     const allowed = (event: Electron.IpcMainInvokeEvent) =>
       event.sender === contents &&
       event.senderFrame === contents.mainFrame &&
@@ -236,6 +287,41 @@ async function start() {
       ok: false,
       error: { code: "invalid_input", message: "Fixture request denied" },
     };
+    ipcMain.handle("pods:produced-diff", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 1
+        ? projects.producedDiff(args[0] as never)
+        : denied,
+    );
+    ipcMain.handle("pods:freeze-check", async (event, ...args: unknown[]) => {
+      if (!allowed(event) || args.length !== 1) return denied;
+      const { decodeFreezeCheck } = await import("./protected-check.mjs");
+      const request = decodeFreezeCheck(args[0]);
+      if (!request) return denied;
+      const selection = await dialog.showOpenDialog({
+        title: "Choose independent protected verifier folder",
+        defaultPath: join(fixturePath, "protected-checks"),
+        properties: ["openDirectory"],
+      });
+      if (selection.canceled || selection.filePaths.length !== 1)
+        return {
+          ok: false,
+          error: {
+            code: "cancelled",
+            message: "Protected check folder selection cancelled.",
+          },
+        };
+      return projects.freezeCheck(request, selection.filePaths[0]);
+    });
+    ipcMain.handle("pods:current-plan", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 2
+        ? projects.currentPlan(args[0] as string, args[1] as string)
+        : denied,
+    );
+    ipcMain.handle("pods:core", (event, ...args: unknown[]) =>
+      allowed(event) && args.length === 1
+        ? projects.core(args[0] as never)
+        : denied,
+    );
     ipcMain.handle("pods:start-native-host", (event, ...args: unknown[]) =>
       allowed(event) && args.length === 0 ? projects.startNativeHost() : denied,
     );
@@ -440,6 +526,12 @@ async function start() {
     );
   }
   window.once("ready-to-show", () => window?.show());
+  window.on("close", (event) => {
+    if (persistentTest && !quitAllowed) {
+      event.preventDefault();
+      app.quit();
+    }
+  });
   window.on("closed", () => {
     window = undefined;
   });
@@ -448,7 +540,10 @@ async function start() {
   await window.loadURL(page);
   trace("renderer load completed");
 
-  if (projectStage) {
+  if (coreSmoke && runCoreSmoke) {
+    const passed = await runCoreSmoke();
+    app.exit(passed ? 0 : 1);
+  } else if (projectStage) {
     const { runNativeProjects } = await import("./native-projects.mjs");
     const passed = await runNativeProjects(
       window,
