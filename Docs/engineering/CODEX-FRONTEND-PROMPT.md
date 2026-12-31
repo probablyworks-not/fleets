@@ -1,90 +1,53 @@
-# Codex: bring the desktop app up to the live backend
+# Codex: finish the pending desktop frontend
 
-You own the frontend in this worktree (`.worktrees/frontend`, branch `frontend`).
-Read `AGENTS.md`, `PRODUCT.md`, `TASKS.md`, `BUGS.md` and `tests/UI-3-4.md`
-first.
+You are Codex, taking over the remaining desktop frontend work in Pods (Flock). Claude is building the Conductor coordinator (CON-04) at the same time on another branch.
 
-## Where things stand (2026-12-30)
+## Where to work
 
-- Your UI-3/4 work is committed as `10f1251`, with two fixes on top of it
-  (UI-BUG-054: the app rejected every launch from the new backend).
-- The backend to pin is **`f194fb2df3f35989d0ddf8ce93dd6b1bd811087c`** (branch
-  `b4-01-native-dispatch`). Read its interface from the commit, not from
-  anyone's working tree:
-  - `git show f194fb2:Docs/engineering/NATIVE-RUN-HANDOFF.md`
-  - `git show f194fb2:Docs/engineering/API-CONTRACT.md` ("Native execution v1")
-  - `git show f194fb2:apps/cli/src/native-trial.ts` (exact inputs that work)
-- Launch: `pnpm run build && node scripts/launch.mjs --test-workspace --backend <main checkout> f194fb2df3f35989d0ddf8ce93dd6b1bd811087c`
+- Folder: `/Users/yash/Claude/Flock/.worktrees/desktop-ui`, branch `core/desktop-ui`, cut from `core/backend`. Dependencies are already installed there.
+- Confirm the branch, HEAD and `git status` before writing. Read `AGENTS.md`, `PRODUCT.md`, `TASKS.md`, `BUGS.md`, `Docs/engineering/DESIGN-FIDELITY-AUDIT.md`, and `Docs/design/pods-ui/{DESIGN,PRODUCT,EXECUTION,QA}.md`.
+- Commit on your branch. Do not push, merge or rebase onto `core/backend` unless the user says so. The repository is public.
 
-**Seen working** by driving the app's window from a script against that commit:
-project listed, Session created through the Conductor screen, read-only plan and
-acceptance contract saved and approved, local host started, launch prepared and
-shown with its consent box. The practice repository was registered through the
-backend command, so the macOS folder dialog was not exercised.
+## What you own, and what you do not
 
-**Not exercised:** Start from the app (no agent has ever run from it), permission
-buttons, stop, reconcile and restore against a real run, Evidence and Checks
-tabs, the folder dialog. The CLI has run Claude live; the app has not.
+You own `apps/desktop/**`, except these, which Claude is changing:
+
+- `apps/desktop/src/renderer/components/conductor-chat.tsx`
+- `apps/desktop/src/host/core-workspace.mts` (the list of backend operations)
+- the `.chat-*` rules in `apps/desktop/src/renderer/goal-workspace.css`
+- the `conductor-chat` step in `apps/desktop/src/host/native-capture.mts`
+- the `<ConductorChat …>` element and its props in `apps/desktop/src/renderer/projects.tsx`
+
+Do not edit `apps/cli/**`, `packages/**` or the root `tests/**`. If a screen needs data or a command that does not exist, add a contract gap row (next free `CG-` number) to `DESIGN-FIDELITY-AUDIT.md` and leave the control out or show it as unavailable. Do not add a second store, scheduler or provider loop.
 
 ## Work, in this order
 
-Write a failing test before each fix.
+Put each item in `TASKS.md` under its UIR ID with yourself as owner before you start it.
 
-1. **UI-BUG-055, the host outlives the app (reproduced).** Close the window:
-   `native-server.ts` and its `t3 serve` child keep running and
-   `t3/server.json` stays. Stop the host on quit. A run that is still live
-   depends on that host, so warn and ask before stopping it. From reading the
-   code, not reproduced: "Start local native host" answers "configured" whenever
-   `server.json` exists, so a stale file would block a restart. Check the host
-   is alive instead.
-2. **UI-BUG-056, real errors are hidden (reproduced).** The backend said
-   `Provider is auth_required: the native login is not authenticated`; the app
-   showed "The Session or contract is no longer current. (invalid_state)",
-   because `projects-fixture.mts` replaces every message by its code. Show the
-   backend's own bounded message for `run.*` commands, as plain text.
-3. **Status fields the app drops** (from code). Show `deadlineAt` (a request
-   left unanswered past it ends the run), `repositoryUnchanged` and
-   `worktreeUnreadable`. Disable Accept when `detailTruncated` is set (it is
-   already disabled when there is no detail). A file-change request's detail is
-   only the file name: say so beside Accept.
-4. **Launch form.** Provider instance and model start blank and the timeout
-   starts at 10. The backend accepts only Claude now (`claudeAgent`; tested with
-   `claude-sonnet-5-6`) and defaults to 30 minutes. Start from those, and show
-   `agentSettings` in the launch review.
-5. **Plan revision.** Replace the typed "Plan revision" number with `plan.heads`
-   `{projectId, seshId}`.
-6. **A write task.** The hand-written plan is read-only, so a write run cannot
-   be tried from the app. Staffing appears able to give a role write access to a
-   path; confirm that in the app, or add a way to author one write task. The
-   backend refuses a task that has dependencies.
-7. **Conductor advice.** The Conductor screen uses fixed routing only. Add
-   `conductor.advise.prepare/start/status/stop` with its own consent step (one
-   real model turn, needs the local host), then pass a `ready` result's
-   `propose` object to `conductor.propose` with an `idempotencyKey`.
-8. **Flaky window test.** In this worktree's `.cache`, 4 of about 20 recorded
-   `--smoke` runs failed, each on a different check (`resizePointerDrag`,
-   `resizeCollapsed`, `selectKeyboardChoice`, dialog focus). Find the cause. One
-   unproven lead: a window hidden behind others throttles its timers. Do not
-   weaken checks or retry until green.
+1. **Agents and Settings from Home** (F2-1, F5-1, F6-4). The user said they cannot find either. Add the Home "Agents" tile and a Settings screen opened by `⌘,` and from the app menu.
+   - Agents are stored per project (CG-03). Group the roster by project and record that difference. Do not fake a shared roster.
+   - Settings: providers and models from `agent.capabilities`, which needs a running host; say so plainly when there is none. Local folders are the ones the app really uses, supplied by the desktop host. Never show a secret or claim a sign-in the provider tool did not report.
+2. **Home updates** (F2-1, F6-5). List only stored things that need the user: a run waiting for a permission answer, a blocked or failed team run. Otherwise "Nothing needs you". Each row opens its Session.
+3. **See the states that have never been seen in the app**: F3-7 working, F3-9 to F3-11 permission, F3-12 repairing, F3-13 stopped, F3-20 needs you, F4-14, F4-15 (UIR-12, UIR-13, CG-04). Seed them in the capture harness with records clearly labelled as samples, compare with the references and fix.
+4. **Compare every core screen still marked "Not yet compared"** in the reference inventory of `DESIGN-FIDELITY-AUDIT.md` (start with F1-1 to F1-4, F1-6, F2-9, F2-10, F2-16, F2-17, F3-14) and fix the differences (UIR-05, UIR-07, UIR-17).
+5. **Behaviour the scripts do not cover** (UIR-16, UIR-17): keyboard only, focus return, reduced motion, long names and text, offline and error states, the Quit dialog, reopening from the Dock. Walk each flow forward, back and after a reload.
+6. **UI-BUG-085**: the restart step of `--projects-smoke` takes about 43 to 48 seconds against a 45-second limit. Find out why. Do not raise the limit without a reason you can show.
 
-## Limits
+Not yours: Memory screens and Memory V2 (the user deferred them), the Conductor chat and coordinator (CON-04, CON-05), task or bug cards and drag between lanes (no records), Overview, Branches, Changelog, attachments, per-message model or effort, release approval.
 
-- Edit frontend paths and shared records only. Never edit or run the backend's
-  working tree. If the backend needs a change, write it down as a request with a
-  reproduction.
-- Do not press Start or run advice (both use a real model) without the user's
-  explicit approval naming provider, model, repository and limit. Practice
-  repositories only.
-- Run status is not verification: keep `verified: false` visible. Show unknown
-  values as unknown. Render agent text as text.
-- Keep the existing visual style.
-- Do not commit or push unless the user asks.
+## Design rules
 
-## Before you report
+- Before changing a screen, open its image in `Docs/design/pods-ui/screens/` and note its F-screen and IX IDs. `DESIGN.md` wins over the image, the image over the prototype.
+- No invented screens, tabs or developer forms. Where no reference exists, record the gap and ask the user before building.
+- Show only real records. Never invent messages, activity, receipts or availability.
+- Capture before and after at 1440×900 and 1280×800 and look at the images.
 
-In `apps/desktop`: `pnpm run test`, `pnpm run typecheck`, `pnpm run test:scale`,
-`pnpm run build`, then `node scripts/launch.mjs` with `--smoke`,
-`--events-spike`, `--diff-spike` and `--projects-smoke`. The repository root in
-this worktree has no installed tools; say what you could not run. Update
-`BUGS.md`, `CHANGELOG.md`, `TASKS.md` and `Docs/engineering/SESSION-LOG.md`.
-Report what passed, what failed, what you did not try, and the commit you pinned.
+## Checks before you hand over
+
+From `apps/desktop`: `pnpm typecheck`, `pnpm test`, `pnpm capture`, then `PODS_BUILD_DIR=dist-capture node scripts/launch.mjs` with `--smoke`, `--projects-smoke` and `--core-smoke`. From the root: `pnpm lint` and `pnpm format:check` (`apps/desktop/pnpm-lock.yaml` already fails it). `pnpm capture` uses the committed backend, so commit first if a change reaches the host.
+
+Do not run `pnpm start`: it opens the user's saved data. Do not start the native host or any provider. A live run needs the user's consent for the provider, model, repository, time and number of agents (UIR-18).
+
+## Hand over
+
+Update `TASKS.md`, `BUGS.md`, `CHANGELOG.md`, `Docs/engineering/SESSION-LOG.md` and the audit matrix in the same commits. Mark work `IMPLEMENTED_UNVERIFIED` until someone else has checked it. Report: what changed, the commands and results, the captures folder, what you could not do and why, and the commit hashes.

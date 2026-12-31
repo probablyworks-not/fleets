@@ -863,3 +863,7 @@ User direction: the Conductor is an agent and the single point of contact; a new
 
 User asked to commit and push everything. Committed the backend, desktop and records on `core/backend` and pushed to `origin`, including the unapproved Memory V2 mockups. The repository is public. Before the commit: root typecheck and lint pass, 542 of 544 tests pass and 2 skipped; desktop typecheck and tests pass. No independent review.
 
+## 2026-12-31 — Codex prompt and split (Claude)
+
+User asked for a Codex prompt covering the pending frontend work, then to continue the coordinator. Wrote `CODEX-FRONTEND-PROMPT.md`, prepared the `core/desktop-ui` worktree and claimed CON-04.
+
