@@ -14,9 +14,14 @@ import type { PodsIconName } from "../../theme/icons";
 export function TabSet({
   items,
   defaultValue,
+  value,
   label,
   onValueChange,
+  renderList,
 }: {
+  /** Set to drive the selection from outside. */
+  value?: string;
+  renderList?: (list: ReactNode) => ReactNode;
   items: readonly {
     id: string;
     label: string;
@@ -27,29 +32,32 @@ export function TabSet({
   label: string;
   onValueChange?: (value: string) => void;
 }) {
+  const list = (
+    <Tabs.List data-slot="tabs-list" className="tab-list" aria-label={label}>
+      {items.map((item) => (
+        <Tabs.Tab
+          data-slot="tabs-trigger"
+          key={item.id}
+          value={item.id}
+          className="tab"
+        >
+          {item.label}
+          {item.count !== undefined && (
+            <span className="tab-count">{item.count}</span>
+          )}
+        </Tabs.Tab>
+      ))}
+    </Tabs.List>
+  );
   return (
     <Tabs.Root
       data-slot="tabs"
-      defaultValue={defaultValue}
+      {...(value === undefined ? { defaultValue } : { value })}
       onValueChange={(value) => {
         if (typeof value === "string") onValueChange?.(value);
       }}
     >
-      <Tabs.List data-slot="tabs-list" className="tab-list" aria-label={label}>
-        {items.map((item) => (
-          <Tabs.Tab
-            data-slot="tabs-trigger"
-            key={item.id}
-            value={item.id}
-            className="tab"
-          >
-            {item.label}
-            {item.count !== undefined && (
-              <span className="tab-count">{item.count}</span>
-            )}
-          </Tabs.Tab>
-        ))}
-      </Tabs.List>
+      {renderList ? renderList(list) : list}
       {items.map((item) => (
         <Tabs.Panel
           data-slot="tabs-content"

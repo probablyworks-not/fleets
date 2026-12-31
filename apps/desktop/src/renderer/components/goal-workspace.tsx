@@ -1,20 +1,29 @@
+import { SessionThread } from "./session-thread";
+import { TeamScreen } from "./team-screen";
+import { AgentMark } from "./session-parts";
+import { useSessionTeam, type SessionTeam } from "./use-session-team";
 import {
-  AgentsWorkspace,
-  TeamWorkspace,
-  ReviewWorkspace,
-} from "./core-workspace";
+  addressDraft,
+  planTeam,
+  readPlanTasks,
+  type CheckRow,
+} from "../session-records";
 import { MemoryWorkspace } from "./memory-workspace";
+import type { ArtifactView } from "../../host/contract-fixture.mts";
 import { AdviceWorkspace } from "./advice-workspace";
 import { WorkbenchLayout } from "./resizable";
-import { ExecutionWorkspace, EvidenceWorkspace } from "./execution-workspace";
-import { useEffect, useId, useRef, useState } from "react";
+import { PlanScreen, PlanStepper } from "./plan-screen";
+import { ChecksScreen, ReceiptPane } from "./checks-screen";
+export { PlanStepper };
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Modal } from "./overlays";
 import { RegistryTextarea } from "./ui/registry";
 import { Button, Icon, IconButton } from "./primitives";
 import { TabSet } from "./navigation";
 import { EmptyState } from "./surfaces";
 import {
   useContractWorkspace,
-  PlanControls,
   AcceptanceControls,
   DocumentControls,
   type ContractConnection,
@@ -34,20 +43,6 @@ export type RoutingPresentation = {
   matchedScope: readonly string[];
   contractImpact: string;
   stale: boolean;
-};
-export type PlanStepPresentation = {
-  id: string;
-  title: string;
-  state:
-    | "Waiting"
-    | "In progress"
-    | "Done"
-    | "Failed"
-    | "Blocked"
-    | "Not reported";
-  scope: readonly string[];
-  checks: readonly string[];
-  details?: string;
 };
 export type ContractPresentation = {
   revision: string;
@@ -70,22 +65,17 @@ export function GoalComposer({
 }: {
   value: string;
   onChange: (value: string) => void;
-  context: "Conductor" | "Session";
+  context: "Conductor";
   onSend?: () => void;
   pending?: boolean;
   locked?: boolean;
 }) {
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (context === "Conductor") textarea.current?.focus();
-  }, [context]);
-  const reason =
-    context === "Conductor"
-      ? onSend
-        ? "Review the proposal before confirming. No agent will run."
-        : "Conductor routing is not connected. Your draft stays in this window."
-      : "Send scoped agent messages from Team and tasks. This draft stays in this window.";
+  useEffect(() => textarea.current?.focus(), []);
+  const reason = onSend
+    ? "Review the proposal before confirming. No agent will run."
+    : "Conductor routing is not connected. Your draft stays in this window.";
   return (
     <div className="goal-composer">
       <label htmlFor={id} className="sr-only">
@@ -114,14 +104,10 @@ export function GoalComposer({
             onSend();
           }
         }}
-        placeholder={
-          context === "Conductor"
-            ? "What do you want to get done?"
-            : "Message the Session…"
-        }
+        placeholder="What do you want to get done?"
         aria-describedby={`${id}-reason`}
         rows={3}
-        maxLength={context === "Conductor" ? 2000 : undefined}
+        maxLength={2000}
         readOnly={locked || pending}
       />
       <div className="goal-composer-actions">
@@ -133,7 +119,7 @@ export function GoalComposer({
           disabled={!onSend || locked || !value.trim()}
           loading={pending}
           onClick={onSend}
-          aria-label={context === "Conductor" ? "Send goal" : "Send message"}
+          aria-label="Send goal"
           aria-describedby={`${id}-reason`}
         >
           <Icon name="arrowUp" />
@@ -150,7 +136,7 @@ export function RoutingCard({ proposal }: { proposal?: RoutingPresentation }) {
     <section className="goal-card routing-card" aria-labelledby={heading}>
       <div className="goal-card-heading">
         <h2 id={heading}>
-          <Icon name="route" /> Routing proposal
+          <Icon name="route" /> Proposed routing
         </h2>
         <span className="muted">
           {proposal ? proposal.target : "Unavailable"}
@@ -210,6 +196,11 @@ export type ConductorFlow = {
   requestIntent?: string;
   decisionAttempt?: { key: string; decision: "confirm" | "cancel" };
 };
+// The backend's word for a Session is internal.
+const inWords = (line: string) => {
+  const said = line.replace(/\bSesh\b/g, "Session");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
 type ConductorActions = {
   propose: () => void;
   refresh: () => void;
@@ -263,7 +254,7 @@ function ConnectedRoutingCard({
     <section className="goal-card routing-card" aria-label="Routing proposal">
       <div className="goal-card-heading">
         <h2>
-          <Icon name="route" /> Routing proposal
+          <Icon name="route" /> Proposed routing
         </h2>
         <span className="muted">
           {receipt
@@ -304,7 +295,7 @@ function ConnectedRoutingCard({
           </>
         ) : p ? (
           <>
-            <p>{p.reason}</p>
+            <p>{inWords(p.reason)}</p>
             <div className="routing-facts">
               <div>
                 <span>Goal to record</span>
@@ -341,7 +332,7 @@ function ConnectedRoutingCard({
               <strong>Assumptions and risks</strong>
               <ul>
                 {[...p.assumptions, ...p.risks].map((line, i) => (
-                  <li key={i}>{line}</li>
+                  <li key={i}>{inWords(line)}</li>
                 ))}
               </ul>
             </div>
@@ -403,15 +394,17 @@ function ConnectedRoutingCard({
             ) : (
               <p className="muted">No model advice was supplied.</p>
             )}
-            <p className="muted">
-              Proposal v{p.schemaVersion} · Proposal digest{" "}
-              <code>{p.digest}</code>
-            </p>
+            <details>
+              <summary>Proposal digest</summary>
+              <p className="muted">
+                Proposal v{p.schemaVersion} · <code>{p.digest}</code>
+              </p>
+            </details>
             <p className="muted">
               {expired
                 ? "Proposal expired."
                 : (p.blockedReason ??
-                  "Nothing is scheduled. Review the exact goal before confirming.")}
+                  "Deterministic routing. Nothing runs until you confirm.")}
             </p>
             <div className="goal-card-actions">
               <Button
@@ -475,8 +468,12 @@ export function ConductorWorkspace({
   actions,
   persistent = false,
   connection,
+  chat,
+  children,
 }: {
   connection?: ContractConnection;
+  /** The conversation with the Conductor, where a real engine can serve it. */
+  chat?: ReactNode;
   persistent?: boolean;
   project: ProjectView;
   draft: string;
@@ -484,150 +481,176 @@ export function ConductorWorkspace({
   onClose: () => void;
   flow?: ConductorFlow;
   actions?: ConductorActions;
+  /** The project board. It stays in view until a goal has been sent. */
+  children?: ReactNode;
 }) {
+  const [planning, setPlanning] = useState(false);
+  const sent = !!(flow?.proposal || flow?.receipt);
   return (
-    <section className="conductor-workspace" aria-label="Conductor">
-      <div className="conductor-thread">
-        <div className="conductor-intro">
-          <div className="goal-avatar">
-            <Icon name="bot" size={18} />
-          </div>
-          <div>
-            <h2>Conductor</h2>
-            <p className="muted">
-              Draft a goal for {project.name}. Routing checks for an existing
-              Session before anything is created.
-            </p>
+    <section
+      className="conductor-workspace"
+      aria-label={`Conductor for ${project.name}`}
+    >
+      {sent && flow && actions && (
+        <div className="conductor-thread">
+          {flow.proposal && (
+            <div className="conductor-message">
+              <span className="muted">You</span>
+              <p>{flow.proposal.intent}</p>
+            </div>
+          )}
+          <div className="conductor-message">
+            <span className="muted">
+              <Icon name="crown" size={12} /> Conductor
+            </span>
+            <ConnectedRoutingCard flow={flow} actions={actions} />
           </div>
         </div>
-        {connection && (
-          <AdviceWorkspace
-            connection={connection}
-            intent={draft}
-            onOpenSession={actions?.openSession}
-          />
-        )}
-        {flow && actions ? (
-          <ConnectedRoutingCard flow={flow} actions={actions} />
-        ) : (
-          <RoutingCard />
-        )}
+      )}
+      {/* Kept mounted so the project's tabs stay in the header. */}
+      <div className="conductor-board" hidden={!!(sent && flow && actions)}>
+        {children}
       </div>
       <aside className="conductor-dock" aria-label="Chat with the Conductor">
         <header className="goal-pane-header">
-          <Icon name="bot" size={18} />
+          <Icon name="crown" />
           <strong>Chat with the Conductor</strong>
+          {connection && !chat && (
+            <Modal
+              trigger="Plan with a model"
+              icon="ellipsis"
+              title="Plan with a model"
+              description="Asks a provider for planning advice. Nothing is sent to a provider until you review the context and consent."
+              open={planning}
+              onOpenChange={setPlanning}
+              dismissLabel="Close"
+            >
+              <AdviceWorkspace
+                connection={connection}
+                intent={draft}
+                onOpenSession={actions?.openSession}
+              />
+            </Modal>
+          )}
           <IconButton name="x" label="Close Conductor" onClick={onClose} />
         </header>
-        <div className="conductor-dock-body">
-          <div className="goal-unavailable" role="status">
-            <Icon name={actions ? "shield" : "circleAlert"} />
-            <div>
-              <strong>
-                {actions
-                  ? persistent
-                    ? "Local test routing · explicit confirmation"
-                    : "Fixture routing only"
-                  : "Conductor unavailable"}
-              </strong>
-              <p className="muted">
-                {actions
-                  ? "Deterministic routing through the local backend. No model invocation or scheduler dispatch."
-                  : "The backend proposal and confirmation commands are not connected."}
+        {chat ?? (
+          <div className="conductor-dock-body">
+            <div className="conductor-dock-messages">
+              <p className="conductor-bubble">
+                Tell me the outcome you want. I will check it against work
+                already in flight before anything is scheduled.
               </p>
+              {!actions ? (
+                <p className="muted" role="status">
+                  Conductor unavailable. The backend proposal and confirmation
+                  commands are not connected.
+                </p>
+              ) : (
+                !persistent && (
+                  <p className="muted" role="status">
+                    Fixture routing only
+                  </p>
+                )
+              )}
+              {!sent && flow?.pending && (
+                <p className="muted" role="status">
+                  Checking work already in flight…
+                </p>
+              )}
+              {!sent && flow?.error && actions && (
+                <div className="conductor-send-error" role="alert">
+                  <p className="field-error">
+                    Not sent. {flow.error.message} ({flow.error.code})
+                  </p>
+                  <Button onClick={actions.propose}>Retry</Button>
+                </div>
+              )}
             </div>
+            <GoalComposer
+              value={draft}
+              onChange={onDraftChange}
+              context="Conductor"
+              onSend={actions?.propose}
+              pending={flow?.pending}
+              locked={!!flow?.proposal}
+            />
           </div>
-          <GoalComposer
-            value={draft}
-            onChange={onDraftChange}
-            context="Conductor"
-            onSend={actions?.propose}
-            pending={flow?.pending}
-            locked={!!flow?.proposal}
-          />
-        </div>
+        )}
       </aside>
     </section>
   );
 }
 
-export function PlanStepper({
-  steps,
+/** F4.9: the Workbench view of one task's contract, and your decision on it. */
+function ContractPane({
+  flow,
+  team,
+  canWrite,
 }: {
-  steps?: readonly PlanStepPresentation[];
+  flow: ReturnType<typeof useContractWorkspace>;
+  team: SessionTeam;
+  canWrite: boolean;
 }) {
-  const [expanded, setExpanded] = useState<string>();
-  const id = useId();
+  const writers = readPlanTasks(team.heads).flatMap((task) =>
+    task.scope
+      .filter((s) => s.access === "write")
+      .map((s) => ({
+        path: s.path,
+        who:
+          team.members.find((m) =>
+            team.assignments.some(
+              (a) => a.taskId === task.id && a.agentId === m.agentId,
+            ),
+          )?.name ?? task.role,
+      })),
+  );
   return (
-    <section className="goal-card" aria-labelledby={id}>
-      <div className="goal-card-heading">
-        <h2 id={id}>
-          <Icon name="listTodo" /> Plan
-        </h2>
-        <span className="muted">
-          {steps ? `${steps.length} steps` : "Unavailable"}
-        </span>
-      </div>
-      <div className="goal-card-body">
-        {!steps ? (
-          <p className="muted">
-            The plan is not connected. Steps will appear when the contract is
-            drafted.
-          </p>
-        ) : !steps.length ? (
-          <p className="muted">
-            The plan appears when the contract is drafted.
-          </p>
-        ) : (
-          <ol className="plan-steps">
-            {steps.map((step, index) => {
-              const detailId = `${id}-${index}`;
-              return (
-                <li key={step.id}>
-                  <Button
-                    variant="ghost"
-                    className="plan-step-trigger"
-                    aria-expanded={expanded === step.id}
-                    aria-controls={detailId}
-                    onClick={() =>
-                      setExpanded(expanded === step.id ? undefined : step.id)
-                    }
-                  >
-                    <Icon
-                      name={
-                        expanded === step.id ? "chevronDown" : "chevronRight"
-                      }
-                    />
-                    <span>{step.title}</span>
-                    <span className="muted">{step.state}</span>
-                  </Button>
-                  <div
-                    id={detailId}
-                    hidden={expanded !== step.id}
-                    className="plan-step-detail"
-                  >
-                    {step.details && <p className="muted">{step.details}</p>}
-                    <strong>Task scope</strong>
-                    <ul>
-                      {step.scope.map((path, i) => (
-                        <li key={i}>
-                          <code>{path}</code>
-                        </li>
-                      ))}
-                    </ul>
-                    <strong>Required checks</strong>
-                    <ul>
-                      {step.checks.map((check, i) => (
-                        <li key={i}>{check}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </div>
+    <section className="contract-pane" aria-label="Contract">
+      <h3>
+        Contract{flow.plan && flow.taskId ? ` · task ${flow.taskId}` : ""}
+        {flow.contract ? ` · r${flow.contract.revision}` : ""}
+      </h3>
+      {flow.error && (
+        <p role="alert" className="field-error">
+          {flow.error}
+        </p>
+      )}
+      {flow.plan ? (
+        <>
+          <div className="contract-scope">
+            <p className="contract-label">
+              Write scope · one writer per overlapping path
+            </p>
+            {writers.length ? (
+              writers.map((w) => (
+                <p key={w.path + w.who} className="mono">
+                  <span>{w.path}</span>
+                  <span>{w.who} · write</span>
+                </p>
+              ))
+            ) : (
+              <p className="muted">No task may write.</p>
+            )}
+          </div>
+          <AcceptanceControls flow={flow} canWrite={canWrite} />
+        </>
+      ) : (
+        <p className="muted">The contract appears when a plan is drafted.</p>
+      )}
+      <ContractApproval
+        contract={
+          flow.contract
+            ? {
+                revision: String(flow.contract.revision),
+                digest: flow.contract.digest,
+                state: flow.contract.state,
+              }
+            : undefined
+        }
+        pending={flow.pending}
+        onDecide={canWrite ? flow.decide : undefined}
+      />
     </section>
   );
 }
@@ -646,7 +669,7 @@ export function ContractApproval({
     <section className="goal-card approval-card" aria-label="Contract approval">
       <div className="goal-card-heading">
         <h2>
-          <Icon name="shield" /> Contract approval
+          <Icon name="shield" /> Your decision
         </h2>
         <span className="muted">{contract?.state ?? "Unavailable"}</span>
       </div>
@@ -683,7 +706,11 @@ export function ContractApproval({
         <p className="muted" id={id}>
           {contract?.state === "Stale"
             ? "This revision is stale. Review the current contract."
-            : "Approval requires a current backend revision and digest."}
+            : contract?.state === "Draft"
+              ? "Approving binds to this exact revision. A later revision needs its own decision."
+              : contract
+                ? "This decision applies to this revision only."
+                : "Approval requires a current backend revision and digest."}
         </p>
       </div>
     </section>
@@ -731,7 +758,16 @@ export function SessionWorkspace({
   goalsError,
   retryGoals,
   connection,
+  headerSlot,
+  onOpenAgent,
+  projectName,
+  onBack,
 }: {
+  /** The shell's 40px header. Without it the header renders in place. */
+  headerSlot?: HTMLElement | null;
+  onOpenAgent?: (agentId?: string) => void;
+  projectName?: string;
+  onBack?: () => void;
   session: SessionView;
   draft: string;
   onDraftChange: (value: string) => void;
@@ -742,53 +778,127 @@ export function SessionWorkspace({
   connection?: ContractConnection;
 }) {
   const [documents, setDocuments] = useState(false);
+  const [tab, setTab] = useState("conversation");
+  const team = useSessionTeam(connection);
+  const current = planTeam(team.team, team.heads);
+  const teamTasks = Array.isArray(current?.tasks) ? current.tasks : [];
+  const verified = teamTasks.filter(
+    (t) =>
+      !!t && typeof t === "object" && "state" in t && t.state === "verified",
+  ).length;
+  function showTab(next: string) {
+    setTab(next);
+    setDocuments(false);
+    if (["conversation", "plan", "team"].includes(next)) void team.refresh();
+  }
   const workbenchToggle = useRef<HTMLButtonElement>(null);
   function closeDocuments() {
     setDocuments(false);
     requestAnimationFrame(() => workbenchToggle.current?.focus());
   }
   const flow = useContractWorkspace(connection);
+  // A saved plan or contract changes what the Plan and Team screens show.
+  useEffect(() => {
+    if (flow.saved) void team.refresh();
+  }, [flow.saved]);
+  // What the Workbench is showing above the documents.
+  const [receipt, setReceipt] = useState<CheckRow>();
+  const [fileOnly, setFileOnly] = useState(false);
+  function openFile(file: ArtifactView) {
+    flow.openDocument(file);
+    setReceipt(undefined);
+    setFileOnly(true);
+    setDocuments(true);
+  }
+  function openContract(taskId: string) {
+    setFileOnly(false);
+    flow.openContract(taskId);
+    setReceipt(undefined);
+    setDocuments(true);
+  }
+  function openCheck(row: CheckRow) {
+    if (!row.receipt) return openContract(row.taskId);
+    setFileOnly(false);
+    setReceipt(row);
+    setDocuments(true);
+  }
   const canWrite = session.status === "draft";
-  const review = flow.contract
-    ? {
-        revision: String(flow.contract.revision),
-        digest: flow.contract.digest,
-        state: flow.contract.state,
-      }
-    : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
   }, [session.id]);
+  const header = (tabs: ReactNode) => (
+    <div className="session-header">
+      {onBack && projectName && (
+        <>
+          <button
+            type="button"
+            className="crumb"
+            data-crumb="project"
+            onClick={onBack}
+          >
+            {projectName}
+          </button>
+          <span className="crumb-sep" aria-hidden="true">
+            /
+          </span>
+        </>
+      )}
+      <h2 ref={heading} tabIndex={-1} title={session.title}>
+        {session.title}
+      </h2>
+      {tabs}
+      <span className="session-header-status muted">
+        {teamTasks.length > 0 && (
+          <button
+            type="button"
+            className="crumb mono"
+            onClick={() => showTab("plan")}
+          >
+            {verified} of {teamTasks.length} verified
+          </button>
+        )}
+        {team.members.map((m) => (
+          <span key={m.agentId} title={`${m.name} · ${m.role}`}>
+            <AgentMark size={12} />
+          </span>
+        ))}
+        {session.status === "draft" ? "Draft" : "Canceled"}
+      </span>
+      <Button
+        ref={workbenchToggle}
+        aria-expanded={documents}
+        onClick={() => {
+          setFileOnly(false);
+          setDocuments(!documents);
+        }}
+      >
+        <Icon name="panel" /> Workbench
+      </Button>
+    </div>
+  );
   return (
     <section
       className="session-workspace"
       aria-label="Session workspace"
       data-session-id={session.id}
     >
-      <div className="session-workspace-head">
-        <div>
-          <h2 ref={heading} tabIndex={-1}>
-            {session.title}
-          </h2>
-          <span className="muted">
-            {session.status === "draft" ? "Draft" : "Canceled"}
-          </span>
-        </div>
-        <Button
-          ref={workbenchToggle}
-          aria-expanded={documents}
-          onClick={() => setDocuments(!documents)}
-        >
-          <Icon name="panel" /> Workbench
-        </Button>
-      </div>
       <WorkbenchLayout
         id={session.id}
         pane={
           documents ? (
             connection ? (
-              <DocumentControls flow={flow} onClose={closeDocuments} />
+              <DocumentControls
+                flow={flow}
+                onClose={closeDocuments}
+                contract={
+                  fileOnly ? undefined : receipt ? (
+                    <ReceiptPane row={receipt} flow={flow} />
+                  ) : (
+                    <ContractPane flow={flow} team={team} canWrite={canWrite} />
+                  )
+                }
+              />
             ) : (
               <DocumentViewer onClose={closeDocuments} />
             )
@@ -798,126 +908,87 @@ export function SessionWorkspace({
         <div className="session-content">
           <TabSet
             label="Session sections"
+            renderList={(list) =>
+              headerSlot ? (
+                createPortal(header(list), headerSlot)
+              ) : (
+                <div className="session-workspace-head">{header(list)}</div>
+              )
+            }
             defaultValue="conversation"
-            onValueChange={() => setDocuments(false)}
+            value={tab}
+            onValueChange={showTab}
             items={[
               {
                 id: "conversation",
                 label: "Conversation",
                 content: (
-                  <div className="session-conversation">
-                    <p className="muted">
-                      Conversation history is unavailable for this Session.
-                    </p>
-                    <section className="goal-card" aria-label="Session goals">
-                      <div className="goal-card-heading">
-                        <h2>
-                          <Icon name="flag" /> Goals
-                        </h2>
-                        <span className="muted">
-                          {goals ? goals.length : ""}
-                        </span>
-                      </div>
-                      <div className="goal-card-body">
-                        {goalsLoading ? (
-                          <p role="status" className="muted">
-                            Loading goals…
-                          </p>
-                        ) : goalsError ? (
-                          <>
-                            <p role="alert" className="field-error">
-                              {goalsError}
-                            </p>
-                            {retryGoals && (
-                              <Button onClick={retryGoals}>Retry goals</Button>
-                            )}
-                          </>
-                        ) : goals === undefined ? (
-                          <p className="muted">Goals unavailable.</p>
-                        ) : goals.length === 0 ? (
-                          <p className="muted">No goals recorded.</p>
-                        ) : (
-                          goals.map((goal) => (
-                            <div className="goal-record" key={goal.goalId}>
-                              <p>{goal.intent}</p>
-                              <p className="muted">
-                                Revision {goal.revision} · {goal.goalId}
-                              </p>
-                            </div>
-                          ))
-                        )}
-                        {goals?.length === 50 && (
-                          <p className="muted">Showing the first 50 goals.</p>
-                        )}
-                      </div>
-                    </section>
-                    {connection && (
-                      <PlanControls
-                        flow={flow}
-                        goals={goals}
-                        canWrite={canWrite}
-                      />
-                    )}
-                    <PlanStepper
-                      steps={flow.plan?.tasks.map((t) => ({
-                        id: t.id,
-                        title: t.expectedResult,
-                        state: "Not reported",
-                        details: `${t.id} · ${t.role} · risk ${t.risk} · goal r${t.goalRevision} · dependencies: ${t.dependsOn.join(", ") || "none"}`,
-                        scope: t.scope.map((s) => s.access + ": " + s.path),
-                        checks:
-                          flow.taskId === t.id && flow.contract
-                            ? flow.contract.criteria
-                                .filter((c) => c.required)
-                                .map((c) => c.expected)
-                            : [],
-                      }))}
-                    />
-                    {connection && (
-                      <AcceptanceControls flow={flow} canWrite={canWrite} />
-                    )}
-                    <ContractApproval
-                      contract={review}
-                      pending={flow.pending}
-                      onDecide={
-                        connection && canWrite ? flow.decide : undefined
-                      }
-                    />
-                    <GoalComposer
-                      context="Session"
-                      value={draft}
-                      onChange={onDraftChange}
-                    />
-                  </div>
+                  <SessionThread
+                    team={connection ? team : undefined}
+                    goals={goals}
+                    goalsLoading={goalsLoading}
+                    goalsError={goalsError}
+                    retryGoals={retryGoals}
+                    draft={draft}
+                    onDraftChange={onDraftChange}
+                    onOpenTeam={() => showTab("team")}
+                  />
                 ),
               },
               {
-                id: "agents",
-                label: "Agents",
+                id: "plan",
+                label: "Plan",
                 content: connection ? (
-                  <AgentsWorkspace
-                    key={connection.projectId + connection.sessionId}
+                  <PlanScreen
+                    team={team}
+                    flow={flow}
                     connection={connection}
+                    goals={goals}
+                    canWrite={canWrite}
+                    onOpenContract={openContract}
+                    onMessage={(name) => {
+                      onDraftChange(addressDraft(draft, name, team.members));
+                      showTab("conversation");
+                    }}
                   />
                 ) : (
-                  <EmptyState
-                    title="Agents unavailable"
-                    description="No scoped backend connection."
-                  />
+                  <PlanStepper />
                 ),
               },
               {
                 id: "team",
-                label: "Team and tasks",
+                label: "Team",
                 content: connection ? (
-                  <TeamWorkspace
-                    key={connection.projectId + connection.sessionId}
+                  <TeamScreen
+                    team={team}
                     connection={connection}
+                    onOpenAgent={onOpenAgent}
+                    onMessage={(name) => {
+                      onDraftChange(addressDraft(draft, name, team.members));
+                      showTab("conversation");
+                    }}
                   />
                 ) : (
                   <EmptyState
                     title="Team unavailable"
                     description="No scoped backend connection."
+                  />
+                ),
+              },
+              {
+                id: "checks",
+                label: "Checks",
+                content: connection ? (
+                  <ChecksScreen
+                    team={team}
+                    connection={connection}
+                    flow={flow}
+                    onOpenCheck={openCheck}
+                  />
+                ) : (
+                  <EmptyState
+                    title="Required checks unavailable"
+                    description="Check definitions appear when the acceptance contract is connected. No results are reported."
                   />
                 ),
               },
@@ -928,67 +999,13 @@ export function SessionWorkspace({
                   <MemoryWorkspace
                     key={connection.projectId + connection.sessionId}
                     connection={connection}
+                    sessions={[{ id: session.id, title: session.title }]}
+                    onOpenFile={openFile}
                   />
                 ) : (
                   <EmptyState
                     title="Memory unavailable"
                     description="No scoped backend connection."
-                  />
-                ),
-              },
-              {
-                id: "execution",
-                label: "Execution",
-                content: connection ? (
-                  <ExecutionWorkspace
-                    connection={connection}
-                    plan={flow.plan}
-                    taskId={flow.taskId}
-                    contract={flow.contract}
-                  />
-                ) : (
-                  <EmptyState
-                    title="Execution unavailable"
-                    description="No scoped backend connection."
-                  />
-                ),
-              },
-              {
-                id: "evidence",
-                label: "Evidence",
-                content: connection ? (
-                  <>
-                    <ReviewWorkspace connection={connection} />
-                    <EvidenceWorkspace
-                      key={`${connection.projectId}:${connection.sessionId}:${flow.plan?.revision}:${flow.taskId}`}
-                      connection={connection}
-                      plan={flow.plan}
-                      taskId={flow.taskId}
-                    />
-                  </>
-                ) : (
-                  <EmptyState
-                    title="Evidence unavailable"
-                    description="No scoped backend connection."
-                  />
-                ),
-              },
-              {
-                id: "checks",
-                label: "Checks",
-                content: connection ? (
-                  <>
-                    <AcceptanceControls flow={flow} canWrite={canWrite} />
-                    <ContractApproval
-                      contract={review}
-                      pending={flow.pending}
-                      onDecide={canWrite ? flow.decide : undefined}
-                    />
-                  </>
-                ) : (
-                  <EmptyState
-                    title="Required checks unavailable"
-                    description="Check definitions appear when the acceptance contract is connected. No results are reported."
                   />
                 ),
               },

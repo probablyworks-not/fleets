@@ -9,6 +9,10 @@ import { projectsStagePassed } from "./projects-smoke-contract.mts";
 
 // App-owned deterministic journey. The test launcher alone supplies the picker
 // result; actual macOS picker and Finder drag still require human QA.
+/** The host runs one command at a time, so a direct test call retries. */
+const listSessions = (projectId: string | null) =>
+  `(async()=>{for(let i=0;;i++){const r=await window.podsProjects.sessions(${JSON.stringify(projectId)});if(r.ok||r.error.code!=="busy"||i===50)return r;await new Promise(x=>setTimeout(x,100));}})()`;
+
 export async function runNativeProjects(
   window: BrowserWindow,
   fixture: string,
@@ -27,6 +31,11 @@ export async function runNativeProjects(
     }
     return false;
   }
+  // Home reads each project's Sessions, and the host takes one command at a time.
+  const homeRead = () =>
+    wait(
+      `!document.querySelector('.project-cards')?.innerText.includes('Reading Sessions')`,
+    );
   const button = (name: string, scope = "body") =>
     `(() => { const button = [...document.querySelectorAll(${JSON.stringify(scope + " button")})].find(b => b.textContent.trim() === ${JSON.stringify(name)} && !b.disabled && b.getClientRects().length); if (!button) return false; button.click(); return true; })()`;
   const checks: Record<string, boolean> = {};
@@ -100,6 +109,7 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector('.project-cards')?.innerText.includes('Captions') === true`,
         ));
+      await homeRead();
       const result = await script<{
         ok: boolean;
         result?: { id: string; name: string }[];
@@ -137,7 +147,7 @@ export async function runNativeProjects(
         const sessions = await script<{
           ok: boolean;
           result?: { id: string; title: string }[];
-        }>(`window.podsProjects.sessions(${JSON.stringify(projectId)})`);
+        }>(`${listSessions(projectId)}`);
         sessionId = sessions.ok
           ? (sessions.result?.find(
               (row) => row.title === "Restart fixture Session",
@@ -177,6 +187,7 @@ export async function runNativeProjects(
       checks.projectRestored = await wait(
         `document.querySelector('.project-cards')?.innerText.includes('Captions') === true`,
       );
+      await homeRead();
       const result = await script<{
         ok: boolean;
         result?: { id: string; name: string }[];
@@ -196,7 +207,7 @@ export async function runNativeProjects(
         const sessions = await script<{
           ok: boolean;
           result?: { id: string; title: string }[];
-        }>(`window.podsProjects.sessions(${JSON.stringify(projectId)})`);
+        }>(`${listSessions(projectId)}`);
         sessionId = sessions.ok
           ? (sessions.result?.find(
               (row) => row.title === "Restart fixture Session",
@@ -205,20 +216,16 @@ export async function runNativeProjects(
         checks.sameSessionIdentity =
           !!sessionId && sessionId === first.sessionId;
       }
-      checks.sidebarCollapse =
+      // The sidebar starts hidden (IX-F3.1-22), so it is opened, then closed.
+      const sidebarState = async (state: string) =>
         (await script<boolean>(
           `(() => { const b = document.querySelector('[data-sidebar-action=toggle]'); if (!b) return false; b.click(); return true; })()`,
         )) &&
         (await wait(
-          `document.querySelector('.projects-shell')?.getAttribute('data-sidebar-state') === 'collapsed'`,
+          `document.querySelector('.projects-shell')?.getAttribute('data-sidebar-state') === '${state}'`,
         ));
-      checks.sidebarRestore =
-        (await script<boolean>(
-          `(() => { const b = document.querySelector('[data-sidebar-action=toggle]'); if (!b) return false; b.click(); return true; })()`,
-        )) &&
-        (await wait(
-          `document.querySelector('.projects-shell')?.getAttribute('data-sidebar-state') === 'expanded'`,
-        ));
+      checks.sidebarRestore = await sidebarState("expanded");
+      checks.sidebarCollapse = await sidebarState("collapsed");
       // UI-2 real Conductor journey after the frozen UI-1 checks, only in
       // the disposable app fixture. No provider or scheduler dispatch.
       checks.conductorOpened =
@@ -259,7 +266,7 @@ export async function runNativeProjects(
         ));
       const beforeConfirmation = projectId
         ? await script<{ ok: boolean; result?: { id: string }[] }>(
-            `window.podsProjects.sessions(${JSON.stringify(projectId)})`,
+            `${listSessions(projectId)}`,
           )
         : undefined;
       checks.noPrematureSession =
@@ -296,7 +303,7 @@ export async function runNativeProjects(
         ? await script<{
             ok: boolean;
             result?: { id: string; title: string }[];
-          }>(`window.podsProjects.sessions(${JSON.stringify(projectId)})`)
+          }>(`${listSessions(projectId)}`)
         : undefined;
       const createdSession = afterConfirmation?.result?.find(
         (row) => row.title === draft,
@@ -309,16 +316,34 @@ export async function runNativeProjects(
       checks.sessionOpened =
         (await script<boolean>(button("Open Session"))) &&
         (await wait(
-          `document.querySelector('.session-workspace-head h2')?.textContent === ${JSON.stringify(draft)}`,
+          `document.querySelector('.session-header h2')?.textContent === ${JSON.stringify(draft)}`,
         ));
       checks.persistedGoalVisible = await wait(
         `document.querySelector('.goal-record')?.innerText.includes(${JSON.stringify(draft)}) === true`,
       );
-      checks.sessionGuards = await script<boolean>(`(() => {
+      // The composer is on Conversation; the approval controls are on Plan.
+      const sessionTab = (name: string) =>
+        script<boolean>(
+          `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent===${JSON.stringify(name)});if(!b)return false;b.click();return true;})()`,
+        );
+      const composerGuarded = await script<boolean>(`(() => {
+        const root=document.querySelector('.session-workspace');
+        return Boolean(root?.querySelector('textarea')?.value==="" && root.querySelector('button[aria-label="Send message"]')?.disabled);
+      })()`);
+      // Approval controls are in the Workbench's contract view.
+      const workbench = () =>
+        script<boolean>(
+          `(() => {const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="Workbench");if(!b)return false;b.click();return true;})()`,
+        );
+      checks.sessionGuards =
+        composerGuarded &&
+        (await sessionTab("Plan")) &&
+        (await workbench()) &&
+        (await wait(`(() => {
         const root=document.querySelector('.session-workspace');
         const decisions=[...root?.querySelectorAll('.approval-card button')??[]];
-        return Boolean(root?.querySelector('textarea')?.value==="" && decisions.length===2 && decisions.every(b=>b.disabled) && root.querySelector('button[aria-label="Send message"]')?.disabled && root.innerText.includes("Not reported"));
-      })()`);
+        return Boolean(decisions.length===2 && decisions.every(b=>b.disabled) && root.innerText.includes("Not reported"));
+      })()`));
       // Native UI authoring exercises the actual contract commands without a CLI
       // seed or fabricated planner result. The input is explicitly fixture-only.
       const field = (label: string, value: string, firstOption = false) =>
@@ -327,7 +352,16 @@ export async function runNativeProjects(
         `[...document.querySelectorAll("button")].some(b=>b.textContent.trim()===${JSON.stringify(name)}&&!b.disabled&&b.getClientRects().length)`;
       const click = async (name: string) =>
         (await wait(visible(name))) && (await script<boolean>(button(name)));
+      // Opens the only step of the plan and its contract in the Workbench.
+      const openContract = async (button: string) =>
+        (await wait(`!!document.querySelector('.plan-row')`)) &&
+        (await script<boolean>(
+          `(()=>{const r=document.querySelector('.plan-row');if(r.getAttribute('aria-expanded')!=='true')r.click();return true})()`,
+        )) &&
+        (await click(button));
+      await workbench(); // close the view opened for the guard check
       checks.initialPlanDraft =
+        (await click("Draft a plan")) &&
         (await click("Author fixture plan")) &&
         (await script<boolean>(field("Goal", "", true))) &&
         (await script<boolean>(
@@ -339,9 +373,12 @@ export async function runNativeProjects(
         (await click("Save initial fixture plan")) &&
         (await wait(
           `document.body.innerText.includes("Stored plan revision 1")`,
-        ));
+        )) &&
+        (await click("Close"));
       checks.definitionSaved =
-        (await script<boolean>(
+        (await openContract("Draft checks")) &&
+        // The Workbench has just opened, so wait for its field.
+        (await wait(
           field(
             "Check definition (manual instructions)",
             "Inspect exact fixture bytes. No checks executed.",
@@ -369,15 +406,20 @@ export async function runNativeProjects(
       const checksTab = await script<boolean>(
         `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==="Checks");if(!b)return false;b.click();return true;})()`,
       );
+      // A check with no result yet opens its contract in the Workbench.
       checks.requiredDefinitionVisible =
         checksTab &&
         (await wait(
           `document.querySelector('.session-content')?.innerText.includes("Exact fixture bytes reviewed") === true`,
         )) &&
+        (await script<boolean>(
+          `(()=>{const b=document.querySelector('.check-id');if(!b)return false;b.click();return true})()`,
+        )) &&
         (await click("Read check definition")) &&
         (await wait(
-          `document.querySelector('.session-content')?.innerText.includes("Inspect exact fixture bytes. No checks executed.") === true`,
+          `document.querySelector('.goal-document-pane')?.innerText.includes("Inspect exact fixture bytes. No checks executed.") === true`,
         ));
+      await click("Workbench"); // close it before the documents check reopens it
       const conversationTab = await script<boolean>(
         `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==="Conversation");if(!b)return false;b.click();return true;})()`,
       );
@@ -389,10 +431,15 @@ export async function runNativeProjects(
           `document.querySelector('.goal-document-pane')?.innerText.includes("check-definition:") === true`,
         ));
       checks.persistedContractReadback =
+        (await sessionTab("Plan")) &&
+        (await click("Plan records")) &&
         (await click("Load plan")) &&
         (await wait(
           `document.body.innerText.includes("Stored plan revision 1")`,
         )) &&
+        (await click("Close")) &&
+        (await openContract("Open contract")) &&
+        (await click("Task and revision")) &&
         (await click("Load contract")) &&
         (await wait(
           `[...document.querySelectorAll(".approval-card")].some(c=>c.getClientRects().length&&c.innerText.includes("Approved"))`,
@@ -400,7 +447,7 @@ export async function runNativeProjects(
       checks.sessionScreenshot = await captureUI2("ui2-session.png");
       const after = projectId
         ? await script<{ ok: boolean; result?: { id: string }[] }>(
-            `window.podsProjects.sessions(${JSON.stringify(projectId)})`,
+            `${listSessions(projectId)}`,
           )
         : undefined;
       checks.noAdditionalSessionCreated =
@@ -409,7 +456,9 @@ export async function runNativeProjects(
         after.result.some((row) => row.id === sessionId) &&
         after.result.some((row) => row.id === createdSession?.id);
       checks.backToSessions =
-        (await script<boolean>(button("Sessions"))) &&
+        (await script<boolean>(
+          `(() => {const b=document.querySelector('[data-crumb="project"]');if(!b)return false;b.click();return true;})()`,
+        )) &&
         (await wait(
           `document.querySelector('.session-rows')?.innerText.includes('Restart fixture Session') === true`,
         ));
@@ -420,7 +469,11 @@ export async function runNativeProjects(
         (await wait(
           `document.querySelector(".goal-record")?.innerText.includes("Review archival invoice naming")===true`,
         ));
+      await script(
+        `(() => {const b=[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==="Plan");b?.click();return !!b;})()`,
+      );
       checks.staffingSelection =
+        (await click("Draft a plan")) &&
         (await click("Staff fixture plan")) &&
         (await script<boolean>(field("Staffing goal", "", true))) &&
         (await script<boolean>(
@@ -454,7 +507,7 @@ export async function runNativeProjects(
       checks.staffingNoAdditionalSession =
         projectId !== null &&
         (await script<boolean>(
-          `window.podsProjects.sessions(${JSON.stringify(projectId)}).then(r=>r.ok&&r.result.length===2)`,
+          `${listSessions(projectId)}.then(r=>r.ok&&r.result.length===2)`,
         ));
     }
     const image = await contents.capturePage();

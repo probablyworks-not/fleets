@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  coreResultMatches,
   decodeCoreRequest,
   createCoreBridge,
 } from "../src/host/core-workspace.mts";
@@ -240,7 +241,6 @@ test("a valid project and Session cannot supervise a different Session's worker"
 });
 
 test("map and team schema mismatches are refused instead of projecting unsupported records", async () => {
-  const { coreResultMatches } = await import("../src/host/core-workspace.mts");
   assert.equal(
     coreResultMatches("team.status", { state: "pretend_done", tasks: [] }),
     false,
@@ -274,4 +274,60 @@ test("map and team schema mismatches are refused instead of projecting unsupport
     }),
     false,
   );
+});
+
+test("an empty optional atlas query is omitted before calling the backend", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const bridge = createCoreBridge(
+    async (_op, input) => {
+      sent.push(input as Record<string, unknown>);
+      return {
+        ok: true,
+        result: { lens: "places", results: [], truncated: false },
+      };
+    },
+    async () => ({ ok: true, result: null }),
+  );
+  assert.equal(
+    (
+      await bridge({
+        projectId,
+        operation: "atlas.search",
+        input: { lens: "places", query: "", limit: 50 },
+      })
+    ).ok,
+    true,
+  );
+  assert.equal(Object.hasOwn(sent[0], "query"), false);
+});
+
+test("the Conductor chat is scoped to a project and takes only its own fields", () => {
+  const request = {
+    projectId: "11111111-1111-4111-8111-111111111111",
+    operation: "conductor.chat.send",
+    input: {
+      text: "What is this project about?",
+      instanceId: "claudeAgent",
+      model: "claude-opus-5-6",
+      effort: "medium",
+      idempotencyKey: "k1",
+    },
+  };
+  assert.ok(decodeCoreRequest(request));
+  assert.equal(
+    decodeCoreRequest({
+      ...request,
+      input: { ...request.input, root: "/somewhere" },
+    }),
+    undefined,
+  );
+  assert.ok(
+    decodeCoreRequest({
+      ...request,
+      operation: "conductor.chat.ticket",
+      input: { turnKey: "abc", index: 0 },
+    }),
+  );
+  assert.ok(coreResultMatches("conductor.chat.get", { messages: [] }));
+  assert.ok(!coreResultMatches("conductor.chat.status", { active: null }));
 });

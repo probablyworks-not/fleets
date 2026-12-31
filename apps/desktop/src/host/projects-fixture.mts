@@ -93,7 +93,12 @@ export type ProposalView = {
   assumptions: string[];
   risks: string[];
 };
-export type GoalView = { goalId: string; revision: number; intent: string };
+export type GoalView = {
+  goalId: string;
+  revision: number;
+  intent: string;
+  createdAt?: string;
+};
 export type ConfirmationView = {
   proposalId: string;
   decision: "confirm" | "cancel";
@@ -134,6 +139,8 @@ export type ProjectsAPI = {
   workspaceInfo: () => Promise<
     Result<{
       persistent: boolean;
+      saved: boolean;
+      chat: boolean;
       commit: string | null;
       native: boolean;
       statePath: string;
@@ -470,6 +477,8 @@ export function createProjectsFixture(
   scaleTest = false,
   options: {
     persistent?: boolean;
+    /** The saved data folder, named by the launcher rather than temporary. */
+    saved?: boolean;
     commit?: string;
     path?: string;
     home?: string;
@@ -479,8 +488,9 @@ export function createProjectsFixture(
   const info = lstatSync(state);
   if (
     realpathSync(state) !== state ||
-    dirname(state) !== realpathSync(tmpdir()) ||
-    !/^pods-ui-fixture-[a-zA-Z0-9]+$/.test(basename(state)) ||
+    (!options.saved &&
+      (dirname(state) !== realpathSync(tmpdir()) ||
+        !/^pods-ui-fixture-[a-zA-Z0-9]+$/.test(basename(state)))) ||
     !info.isDirectory() ||
     info.uid !== process.getuid?.() ||
     (info.mode & 0o077) !== 0
@@ -691,6 +701,12 @@ export function createProjectsFixture(
   );
   const workspaceInfo = {
     persistent: Boolean(options.persistent),
+    saved: Boolean(options.saved),
+    // The Conductor chat needs a backend that has it; otherwise the routing
+    // card stays, as it does for fixtures.
+    chat:
+      Boolean(options.persistent) &&
+      existsSync(join(cwd, "apps/cli/src/conductor-chat.ts")),
     commit: options.commit ?? null,
     native,
     statePath: options.persistent ? state : "Disposable workspace",
@@ -882,6 +898,10 @@ export function createProjectsFixture(
         };
       }),
     workspaceInfo: async () => ({ ok: true as const, result: workspaceInfo }),
+    /** Screen capture only, never bridged: draw stored chat records. */
+    previewChat(shown: boolean) {
+      workspaceInfo.chat = shown;
+    },
     execution: (request: unknown) =>
       exclusive(async () => {
         const r = object(request);
@@ -995,6 +1015,7 @@ export function createProjectsFixture(
             goalId: row.goalId,
             revision: row.revision,
             intent: row.intent,
+            ...(text(row.createdAt, 64) ? { createdAt: row.createdAt } : {}),
           });
         }
         return { ok: true, result: goals };

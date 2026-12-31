@@ -5,6 +5,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { Toaster, toast } from "sonner";
 import { Button, Icon } from "./primitives";
+import type { PodsIconName } from "../../theme/icons";
 type Action = {
   id: string;
   label: string;
@@ -92,7 +93,15 @@ export function Modal({
   confirm,
   submitting = false,
   error,
+  icon,
+  hideTrigger = false,
+  quiet = false,
+  dismissLabel = "Cancel",
 }: {
+  icon?: PodsIconName;
+  hideTrigger?: boolean;
+  quiet?: boolean;
+  dismissLabel?: string;
   trigger: string;
   title: string;
   description: string;
@@ -116,12 +125,20 @@ export function Modal({
       }}
       disablePointerDismissal={submitting}
     >
-      <Dialog.Trigger
-        data-slot="dialog-trigger"
-        className="control button pods-variant-outline pods-size-28"
-      >
-        {trigger}
-      </Dialog.Trigger>
+      {!hideTrigger && (
+        <Dialog.Trigger
+          data-slot="dialog-trigger"
+          className={
+            icon
+              ? "control button pods-variant-ghost pods-size-28 icon-button"
+              : `control button pods-variant-${quiet ? "ghost" : "outline"} pods-size-28`
+          }
+          aria-label={icon ? trigger : undefined}
+          title={icon ? trigger : undefined}
+        >
+          {icon ? <Icon name={icon} /> : trigger}
+        </Dialog.Trigger>
+      )}
       <Dialog.Portal>
         <Dialog.Backdrop
           data-slot="dialog-overlay"
@@ -166,7 +183,7 @@ export function Modal({
               className="control button pods-variant-outline pods-size-28"
               disabled={submitting}
             >
-              Cancel
+              {dismissLabel}
             </Dialog.Close>
             {confirm && (
               <Button

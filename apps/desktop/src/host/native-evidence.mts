@@ -1,10 +1,18 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Only known desktop build outputs and launch/config files. Never traverse
 // the repo, node_modules, fixture database, user profile or arbitrary paths.
-export function fingerprintDesktopBuild(desktop: string) {
+// The build folder this module is running from; sources count as dist.
+const running = basename(
+  resolve(dirname(fileURLToPath(import.meta.url)), ".."),
+);
+export function fingerprintDesktopBuild(
+  desktop: string,
+  out = running.startsWith("dist") ? running : "dist",
+) {
   const root = realpathSync(desktop);
   const files: { path: string; sha256: string }[] = [];
   function visit(relative: string) {
@@ -33,8 +41,8 @@ export function fingerprintDesktopBuild(desktop: string) {
     "scripts/core-candidate.mjs",
     "scripts/core-launch.mjs",
     "scripts/fixture-read.ts",
-    "dist/host",
-    "dist/renderer",
+    `${out}/host`,
+    `${out}/renderer`,
   ])
     visit(relative);
   return {

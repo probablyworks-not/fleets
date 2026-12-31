@@ -10,32 +10,39 @@
 }
 .conductor-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-  gap: 24px;
-  align-items: start;
-  min-height: 580px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: stretch;
+  height: 100%;
 }
+.conductor-board,
 .conductor-thread {
   min-width: 0;
-  display: grid;
+  overflow: auto;
+}
+.conductor-board[hidden] {
+  display: none;
+}
+.conductor-board .projects-section {
+  max-width: 900px;
+}
+.conductor-thread {
+  width: 100%;
+  max-width: 720px;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
 }
-.conductor-intro {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.conductor-intro h2 {
-  margin-bottom: 4px;
-}
-.goal-avatar {
+.conductor-message {
   display: grid;
-  place-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.conductor-bubble {
+  padding: 10px 12px;
   background: var(--muted);
-  color: var(--foreground-2);
-  flex: 0 0 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
 }
 .goal-card-heading,
 .goal-pane-header {
@@ -81,8 +88,7 @@
 .routing-facts p {
   margin-top: 5px;
 }
-.routing-facts ul,
-.plan-step-detail ul {
+.routing-facts ul {
   list-style: none;
   padding: 0;
   margin: 4px 0;
@@ -93,10 +99,9 @@
   gap: 8px;
 }
 .conductor-dock {
-  min-height: 580px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--muted);
 }
 .goal-pane-header {
   background: var(--card);
@@ -109,23 +114,96 @@
 .conductor-dock-body {
   display: flex;
   flex: 1;
+  min-height: 0;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 12px;
 }
-.goal-unavailable {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
+.conductor-dock .goal-textarea {
+  resize: none;
 }
-.goal-unavailable > svg {
-  flex-shrink: 0;
-  margin-top: 3px;
+.conductor-dock-messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-mine {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--foreground);
+  color: var(--background);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.chat-who .muted {
+  font-weight: 400;
+}
+.chat-words {
+  white-space: pre-wrap;
+}
+.chat-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.chat-ticket ul {
+  padding-left: 16px;
+  list-style: disc;
   color: var(--muted-foreground);
 }
-.goal-unavailable p {
-  margin-top: 4px;
+.chat-ticket-foot,
+.chat-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-controls select {
+  min-width: 0;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  padding: 0 6px;
+}
+.chat-consent {
+  font-size: 12px;
+}
+.chat-warning {
+  display: flex;
+  gap: 6px;
+}
+.conductor-send-error {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
 }
 .goal-composer {
   padding: 10px;
@@ -158,15 +236,37 @@
   min-width: 0;
 }
 .session-workspace-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
   margin-bottom: 16px;
 }
-.session-workspace-head h2 {
-  font-size: 16px;
-  overflow-wrap: anywhere;
+.session-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+}
+.session-header h2 {
+  margin: 0;
+  font-size: 13.5px;
+  min-width: 80px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-header .tab-list {
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  margin-left: 16px;
+  border-bottom: 0;
+  white-space: nowrap;
+}
+.session-header .tab {
+  padding: 0 4px;
+}
+.session-header-status {
+  margin-left: auto;
 }
 .session-workspace-layout {
   display: grid;
@@ -178,18 +278,6 @@
 }
 .session-content {
   min-width: 0;
-}
-.session-conversation {
-  display: grid;
-  gap: 16px;
-  max-width: 860px;
-  margin: 0 auto;
-}
-.session-conversation > .muted {
-  padding: 12px 0;
-}
-.session-conversation > .goal-composer {
-  margin-top: 16px;
 }
 .contract-facts {
   margin: 0;
@@ -218,30 +306,6 @@
   margin: 12px 0 0;
   font-family: var(--font-mono);
 }
-.plan-steps {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.plan-step-trigger {
-  width: 100%;
-  justify-content: flex-start;
-  height: auto;
-  min-height: 28px;
-}
-.plan-step-trigger .button-content {
-  width: 100%;
-  justify-content: flex-start;
-  white-space: normal;
-}
-.plan-step-trigger .button-content > span:first-of-type {
-  flex: 1;
-  text-align: left;
-}
-.plan-step-detail {
-  padding: 10px 16px;
-  overflow-wrap: anywhere;
-}
 .projects-ui2-actions {
   display: flex;
   gap: 8px;
@@ -261,7 +325,7 @@ button.session-row:hover {
 @media (max-width: 1250px) {
   .conductor-workspace {
     gap: 12px;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+    grid-template-columns: minmax(0, 1fr) 320px;
   }
 }
 @media (max-width: 1050px) {
@@ -270,6 +334,7 @@ button.session-row:hover {
   }
   .conductor-workspace {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
   .conductor-dock {
     min-height: 300px;

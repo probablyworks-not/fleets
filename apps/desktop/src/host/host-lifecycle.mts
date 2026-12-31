@@ -34,6 +34,15 @@ export function readHealth(value: unknown): Health | undefined {
     return;
   return r as Health;
 }
+/**
+ * MAC-07: closing the window keeps runs going, so on a Mac it only hides the
+ * window. Quit is the one way out, and it checks the host first.
+ */
+export const closeHidesWindow = (
+  persistent: boolean,
+  quitAllowed: boolean,
+  platform: string,
+) => persistent && !quitAllowed && platform === "darwin";
 export async function safelyQuitHost(deps: {
   status: () => Promise<Result<unknown>>;
   shutdown: (id: string, interrupt: boolean) => Promise<Result<unknown>>;

@@ -49,6 +49,11 @@ export const coreFields = {
   "message.list": "afterSequence limit",
   "message.send": "agentId body kind replyTo idempotencyKey",
   "context.delivery.list": "runKey adviceKey limit",
+  "conductor.chat.get": "",
+  "conductor.chat.send": "text instanceId model effort idempotencyKey",
+  "conductor.chat.status": "",
+  "conductor.chat.stop": "",
+  "conductor.chat.ticket": "turnKey index",
   "conductor.context": "",
   "conductor.propose":
     "intent examples exclusions title contextId contextDigest advice authorizedScope idempotencyKey",
@@ -186,6 +191,8 @@ export function coreResultMatches(
       array(value.efforts, 20) &&
       array(value.permissions, 20)
     );
+  if (operation.startsWith("conductor.chat."))
+    return array(value.messages, 100);
   if (operation === "agent.list") return array(value.agents, 2000);
   if (operation === "session.member.list") return array(value.members, 2000);
   if (operation === "message.list")
@@ -291,6 +298,12 @@ export function createCoreBridge(
           },
         };
     }
+    if (
+      request.operation === "atlas.search" &&
+      typeof input.query === "string" &&
+      !input.query.trim()
+    )
+      delete input.query;
     const response = await command(request.operation, input);
     if (!response.ok) return response;
     if (

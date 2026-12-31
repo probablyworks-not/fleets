@@ -10,6 +10,7 @@ import {
   mkdirSync,
   lstatSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
   realpathSync,
@@ -25,9 +26,23 @@ const eventsSpike = args.length === 1 && args[0] === "--events-spike";
 const diffSpike = args.length === 1 && args[0] === "--diff-spike";
 const smoke = args.length === 1 && args[0] === "--smoke";
 const automated = smoke || eventsSpike || diffSpike;
-const persistent =
-  (args[0] === "--test-workspace" || coreSmoke) &&
+// A capture may name the committed backend it draws, like the test workspace.
+const capture =
+  args[0] === "--capture" &&
   (args.length === 1 || (args.length === 4 && args[1] === "--backend"));
+// Real work: data kept in Application Support across backend versions.
+const durable =
+  args[0] === "--workspace" &&
+  (args.length === 1 || (args.length === 4 && args[1] === "--backend"));
+const persistent =
+  durable ||
+  capture ||
+  ((args[0] === "--test-workspace" || coreSmoke) &&
+    (args.length === 1 || (args.length === 4 && args[1] === "--backend")));
+// A separate build leaves alone the files a running app loads from dist/.
+const separate = capture || process.env.PODS_BUILD_DIR === "dist-capture";
+const output = join(desktop, separate ? "dist-capture" : "dist");
+const entry = separate ? join(output, "host/main.mjs") : desktop;
 const projectsSmoke = args.length === 1 && args[0] === "--projects-smoke";
 const evidenceName = diffSpike
   ? "diff-spike"
@@ -50,11 +65,11 @@ if (
   process.exit(1);
 }
 if (
-  !existsSync(join(desktop, "dist/host/main.mjs")) ||
+  !existsSync(join(output, "host/main.mjs")) ||
   !existsSync(
     join(
-      desktop,
-      "dist/renderer",
+      output,
+      "renderer",
       diffSpike
         ? "diff-spike.html"
         : eventsSpike
@@ -69,6 +84,10 @@ if (
   process.exit(1);
 }
 prepareFixtureLinks();
+const home = durable
+  ? (process.env.PODS_HOME ??
+    join(process.env.HOME, "Library", "Application Support", "Pods"))
+  : undefined;
 const defaultBackend =
   persistent && !args[2]
     ? defaultBackendCandidate(resolve(desktop, "../.."))
@@ -78,6 +97,7 @@ const profile = persistent
       desktop,
       args[2] ?? defaultBackend?.root,
       args[3] ?? defaultBackend?.commit,
+      { ephemeral: capture || coreSmoke, durable: home },
     )
   : null;
 const fixture =
@@ -87,7 +107,9 @@ const node = realpathSync(process.execPath);
 const backendRoot = profile?.backend ?? resolve(desktop, "../..");
 const cli = join(backendRoot, "apps/cli/src/main.ts");
 const cleanup = () => {
-  if (!persistent) rmSync(fixture, { recursive: true, force: true });
+  // Tests seed records, so they never run in the saved test workspace.
+  if (!persistent || capture || coreSmoke)
+    rmSync(fixture, { recursive: true, force: true });
 };
 const init = spawnSync(
   node,
@@ -104,7 +126,10 @@ if (init.status !== 0) {
   console.error("Could not initialize the isolated fixture.");
   process.exit(1);
 }
-if (!automated) {
+if (durable)
+  mkdirSync(join(fixture, "repositories"), { mode: 0o700, recursive: true });
+// Practice projects belong to the test workspace only.
+else if (!automated) {
   const repositories = join(fixture, "repositories");
   mkdirSync(repositories, { mode: 0o700, recursive: true });
   for (const name of ["Captions", "Upstarts", "Notlinear"]) {
@@ -178,7 +203,11 @@ if (!automated) {
     }
   }
 }
-if (persistent)
+if (durable)
+  console.log(
+    `Saved data: ${fixture}\nBackend pin: ${profile?.commit ?? "none"}`,
+  );
+else if (persistent)
   console.log(
     `Core/local test workspace: ${fixture}\nBackend pin: ${profile?.commit ?? "none"}\nProtected practice checks: ${join(fixture, "protected-checks")}`,
   );
@@ -189,7 +218,9 @@ const env = {
   TZ: "UTC",
   PODS_UI0_NODE: node,
   PODS_CORE_SMOKE: coreSmoke ? "1" : "0",
+  PODS_CAPTURE: capture ? "1" : "0",
   PODS_DESKTOP_TEST: persistent ? "1" : "0",
+  PODS_DESKTOP_SAVED: durable ? fixture : "",
   PODS_DESKTOP_BACKEND: backendRoot,
   PODS_DESKTOP_COMMIT: profile?.commit ?? "",
   PODS_DESKTOP_SNAPSHOT: profile?.snapshot ?? "",
@@ -203,7 +234,7 @@ if (projectsSmoke) {
   let passed = false;
   try {
     const run = (stage) =>
-      spawnSync(binary, [desktop], {
+      spawnSync(binary, [entry], {
         cwd: desktop,
         env: { ...env, PODS_UI1_SMOKE: stage },
         stdio: "inherit",
@@ -271,12 +302,17 @@ if (projectsSmoke) {
 }
 if (automated)
   console.log("[native-smoke] fixture initialized; starting Electron");
-const child = spawn(binary, [desktop], { cwd: desktop, env, stdio: "inherit" });
-const smokeTimer = automated
+const child = spawn(binary, [entry], {
+  cwd: desktop,
+  env,
+  stdio: "inherit",
+});
+const limit = automated ? 30 : capture || coreSmoke ? 240 : 0;
+const smokeTimer = limit
   ? setTimeout(() => {
-      console.error("Native smoke exceeded 30 seconds.");
+      console.error(`Native run exceeded ${limit} seconds.`);
       child.kill("SIGKILL");
-    }, 30000)
+    }, limit * 1000)
   : undefined;
 child.once("error", (error) => {
   clearTimeout(smokeTimer);
@@ -293,7 +329,36 @@ child.once("exit", (code, signal) => {
       `Electron exited: code=${code ?? "none"} signal=${signal ?? "none"}`,
     );
   try {
-    if (automated && existsSync(join(fixture, evidenceName + ".json"))) {
+    if (capture) {
+      const cache = join(desktop, ".cache");
+      if (realpathSync(cache) !== cache || !lstatSync(cache).isDirectory())
+        throw new Error("Capture cache is aliased");
+      const evidence = mkdtempSync(join(cache, "capture-"));
+      const source = join(fixture, "capture");
+      if (existsSync(source))
+        for (const name of readdirSync(source))
+          copyFileSync(join(source, name), join(evidence, name));
+      console.log(`Capture evidence: ${evidence}`);
+      process.exitCode = code ?? 1;
+    } else if (coreSmoke) {
+      // Exit 0 alone is not a pass: a second app instance exits 0 at once.
+      const report = join(fixture, "core-smoke.json");
+      if (!existsSync(report))
+        throw new Error("Core smoke produced no report; it did not run");
+      const cache = join(desktop, ".cache");
+      if (!existsSync(cache)) mkdirSync(cache, { mode: 0o700 });
+      if (realpathSync(cache) !== cache || !lstatSync(cache).isDirectory())
+        throw new Error("Core smoke cache is aliased");
+      const evidence = mkdtempSync(join(cache, "core-smoke-"));
+      for (const name of readdirSync(fixture))
+        if (name === "core-smoke.json" || /^core-.*\.png$/.test(name))
+          copyFileSync(join(fixture, name), join(evidence, name));
+      console.log(`Core smoke evidence: ${evidence}`);
+      process.exitCode =
+        JSON.parse(readFileSync(report, "utf8")).passed === true
+          ? (code ?? 1)
+          : 1;
+    } else if (automated && existsSync(join(fixture, evidenceName + ".json"))) {
       const cache = join(desktop, ".cache");
       if (!existsSync(cache)) mkdirSync(cache, { mode: 0o700 });
       if (realpathSync(cache) !== cache || !lstatSync(cache).isDirectory())

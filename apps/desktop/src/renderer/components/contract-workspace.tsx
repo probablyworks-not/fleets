@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   GoalView,
   ProjectsAPI,
@@ -14,8 +14,9 @@ import type {
   ContextInspection,
 } from "../../host/contract-fixture.mts";
 import { Button, IconButton } from "./primitives";
-import { PanelTabs, closePanelTab } from "./navigation";
+import { Disclosure, PanelTabs, closePanelTab } from "./navigation";
 import { CheckField, InputField, TextareaField } from "./forms";
+import { useKept } from "../drafts";
 
 export type ContractConnection = {
   projectId: string;
@@ -39,6 +40,12 @@ export function useContractWorkspace(
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const guard = useRef(false);
+  // The last record asked for while another was loading. Dropping it would
+  // open the pane on whatever was there before.
+  const later = useRef<() => void>(undefined);
+  // Counts stored changes, so other views of the same records can reread them.
+  const [saved, setSaved] = useState(0);
+  const stored = () => setSaved((n) => n + 1);
   async function perform<T>(
     action: (api: ProjectsAPI, p: string, s: string) => Promise<Result<T>>,
     apply: (v: T) => void,
@@ -58,6 +65,9 @@ export function useContractWorkspace(
     } finally {
       guard.current = false;
       setPending(false);
+      const next = later.current;
+      later.current = undefined;
+      next?.();
     }
   }
   const applyPlan = (p: PlanView) => {
@@ -135,6 +145,36 @@ export function useContractWorkspace(
           );
         }, setContract);
     },
+    saved,
+    /** Shows one task's current contract, or none when it has none yet. */
+    /** Drafts typed in this Workbench are kept under this key. */
+    scopeKey: `${connection?.projectId}:${connection?.sessionId}`,
+    openContract: function openContract(task: string) {
+      if (guard.current) {
+        later.current = () => openContract(task);
+        return;
+      }
+      setTaskId(task);
+      setContract(undefined);
+      void perform<ContractView | undefined>(async (api, p, s) => {
+        const current = await api.currentPlan(p, s);
+        if (!current.ok) return current;
+        setHeads(current.result);
+        if (current.result.plan) setPlan(current.result.plan);
+        const acceptance = current.result.tasks.find(
+          (t) => t.taskId === task,
+        )?.acceptance;
+        if (!current.result.plan || !acceptance)
+          return { ok: true as const, result: undefined };
+        return api.readContract(
+          p,
+          s,
+          current.result.plan.revision,
+          task,
+          acceptance.revision,
+        );
+      }, setContract);
+    },
     heads,
     plan,
     briefs,
@@ -145,6 +185,7 @@ export function useContractWorkspace(
         (v) => {
           applyPlan(v.plan);
           setBriefs(v.briefs);
+          stored();
         },
       ),
     loadBriefs: () => {
@@ -191,7 +232,10 @@ export function useContractWorkspace(
       void perform(
         (api, p, s) =>
           api.draftPlan(p, s, g.goalId, g.revision, path, expected),
-        applyPlan,
+        (v) => {
+          applyPlan(v);
+          stored();
+        },
       ),
     loadContract: (revision: number) => {
       if (plan && taskId && !guard.current) {
@@ -217,7 +261,10 @@ export function useContractWorkspace(
               definition.revision,
               definition.digest,
             ),
-          setContract,
+          (v) => {
+            setContract(v);
+            stored();
+          },
         );
     },
     decide: (decision: "approved" | "declined") => {
@@ -235,7 +282,10 @@ export function useContractWorkspace(
               contract.digest,
               decision,
             ),
-          setContract,
+          (v) => {
+            setContract(v);
+            stored();
+          },
         );
       }
     },
@@ -245,17 +295,19 @@ export function useContractWorkspace(
         void perform((api, p, s) => api.listDocuments(p, s), setDocuments);
       }
     },
-    openDocument: (
+    openDocument: function openDocument(
       a: Pick<ArtifactView, "artifactId" | "revision" | "digest">,
-    ) => {
-      if (!guard.current) {
-        setDocument(undefined);
-        void perform(
-          (api, p, s) =>
-            api.openDocument(p, s, a.artifactId, a.revision, a.digest),
-          setDocument,
-        );
+    ) {
+      if (guard.current) {
+        later.current = () => openDocument(a);
+        return;
       }
+      setDocument(undefined);
+      void perform(
+        (api, p, s) =>
+          api.openDocument(p, s, a.artifactId, a.revision, a.digest),
+        setDocument,
+      );
     },
     writeDefinition: (id: string, body: string) =>
       void perform(
@@ -298,8 +350,8 @@ export function PlanControls({
 }) {
   const [revision, setRevision] = useState("1");
   const [goalId, setGoalId] = useState("");
-  const [path, setPath] = useState("");
-  const [expected, setExpected] = useState("");
+  const [path, setPath] = useKept(`${flow.scopeKey}:plan:path`);
+  const [expected, setExpected] = useKept(`${flow.scopeKey}:plan:expected`);
   const [author, setAuthor] = useState(false);
   const selected = goals?.find((g) => g.goalId === goalId);
   return (
@@ -310,8 +362,8 @@ export function PlanControls({
       <div className="goal-card-body contract-fields">
         <p className="muted">
           Inspect an existing revision, select roles to generate a deterministic
-          plan, or author an initial read-only fixture task. Use the project
-          Conductor for consented model advice.
+          plan, or author an initial read-only fixture task. For model advice,
+          open the project Conductor and choose Plan with a model.
         </p>
         <Button disabled={flow.pending} onClick={flow.loadCurrent}>
           Load current plan head
@@ -632,11 +684,12 @@ export function AcceptanceControls({
   canWrite: boolean;
 }) {
   const [revision, setRevision] = useState("1");
-  const [expected, setExpected] = useState("");
-  const [body, setBody] = useState("");
-  const [checkEntry, setCheckEntry] = useState("check.test.ts"),
-    [checkPaths, setCheckPaths] = useState("check.test.ts"),
-    [checkTests, setCheckTests] = useState(""),
+  const slot = (field: string) => `${flow.scopeKey}:${flow.taskId}:${field}`;
+  const [expected, setExpected] = useKept(slot("expected"));
+  const [body, setBody] = useKept(slot("definition"));
+  const [checkEntry, setCheckEntry] = useKept(slot("entry"), "check.test.ts"),
+    [checkPaths, setCheckPaths] = useKept(slot("paths"), "check.test.ts"),
+    [checkTests, setCheckTests] = useKept(slot("tests")),
     [checkConsent, setCheckConsent] = useState(false);
   const [definitionId, setDefinitionId] = useState("");
   const [artifactKey, setArtifactKey] = useState("");
@@ -655,47 +708,49 @@ export function AcceptanceControls({
         <h2>Acceptance criteria</h2>
       </div>
       <div className="goal-card-body contract-fields">
-        <label>
-          Task{" "}
-          <select
-            className="contract-input"
-            value={flow.taskId}
-            disabled={flow.pending}
-            onChange={(e) => flow.selectTask(e.target.value)}
+        <Disclosure label="Task and revision">
+          <label>
+            Task{" "}
+            <select
+              className="contract-input"
+              value={flow.taskId}
+              disabled={flow.pending}
+              onChange={(e) => flow.selectTask(e.target.value)}
+            >
+              {flow.plan.tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.id} · {t.role}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            disabled={flow.pending || !flow.taskId}
+            onClick={flow.loadCurrentContract}
           >
-            {flow.plan.tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.id} · {t.role}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button
-          disabled={flow.pending || !flow.taskId}
-          onClick={flow.loadCurrentContract}
-        >
-          Load current acceptance head
-        </Button>
-        <InputField
-          label="Contract revision"
-          type="number"
-          min="1"
-          max="1000000"
-          value={revision}
-          onChange={(e) => setRevision(e.target.value)}
-          disabled={flow.pending}
-        />
-        <Button
-          disabled={
-            flow.pending ||
-            !flow.taskId ||
-            !Number.isSafeInteger(Number(revision)) ||
-            Number(revision) < 1
-          }
-          onClick={() => flow.loadContract(Number(revision))}
-        >
-          Load contract
-        </Button>
+            Load current acceptance head
+          </Button>
+          <InputField
+            label="Contract revision"
+            type="number"
+            min="1"
+            max="1000000"
+            value={revision}
+            onChange={(e) => setRevision(e.target.value)}
+            disabled={flow.pending}
+          />
+          <Button
+            disabled={
+              flow.pending ||
+              !flow.taskId ||
+              !Number.isSafeInteger(Number(revision)) ||
+              Number(revision) < 1
+            }
+            onClick={() => flow.loadContract(Number(revision))}
+          >
+            Load contract
+          </Button>
+        </Disclosure>
         {flow.contract ? (
           <ul className="contract-criteria">
             {flow.contract.criteria.map((c) => (
@@ -865,9 +920,12 @@ export function AcceptanceControls({
 export function DocumentControls({
   flow,
   onClose,
+  contract,
 }: {
   flow: Flow;
   onClose: () => void;
+  /** The contract view, shown above the documents. */
+  contract?: ReactNode;
 }) {
   const [documents, setDocuments] = useState<DocumentView[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -911,7 +969,7 @@ export function DocumentControls({
       tabIndex={-1}
     >
       <header className="goal-pane-header">
-        <strong>Documents</strong>
+        <strong>Workbench</strong>
         <div className="execution-actions">
           <Button
             size={24}
@@ -932,6 +990,8 @@ export function DocumentControls({
         </div>
       </header>
       <div className="goal-document-body contract-fields">
+        {contract}
+        <h3>Documents</h3>
         <Button disabled={flow.pending} onClick={flow.refreshDocuments}>
           Load documents
         </Button>

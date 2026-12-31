@@ -14,34 +14,139 @@ import { Button } from "./primitives";
 import { InputField, SelectField, TextareaField, CheckField } from "./forms";
 import { TabSet, Disclosure } from "./navigation";
 import { EmptyState } from "./surfaces";
+import { Modal } from "./overlays";
+import {
+  FilesSection,
+  InstructionsSection,
+  LearningsSection,
+  useFiles,
+  useNotes,
+  type MemorySession,
+} from "./memory-sections";
+import { sortNotes, type Level } from "../memory-records";
+import type { ArtifactView } from "../../host/contract-fixture.mts";
 const key = () => crypto.randomUUID();
 export function MemoryWorkspace({
   connection,
+  sessions,
+  onOpenFile,
 }: {
   connection: ContractConnection;
+  /** Sessions whose stored files belong to this page. */
+  sessions?: readonly MemorySession[];
+  onOpenFile?: (file: ArtifactView) => void;
 }) {
+  const home: Level = connection.sessionId ? "sesh" : "project";
+  const [section, setSection] = useState("files");
+  const [ruleLevel, setRuleLevel] = useState<Level>(home);
+  const [author, setAuthor] = useState("all");
+  const [records, setRecords] = useState(false);
+  const files = useFiles(
+    connection,
+    sessions ??
+      (connection.sessionId
+        ? [{ id: connection.sessionId, title: "This Session" }]
+        : []),
+  );
+  const notes = useNotes(connection, home);
+  const rules = useNotes(connection, ruleLevel);
+  const own = notes.notes && sortNotes(notes.notes, home);
+  const authors = own
+    ? [...new Set([...own.waiting, ...own.used].map((n) => n.author))].sort()
+    : [];
   return (
-    <TabSet
-      label="Memory workspace"
-      defaultValue="map"
-      items={[
-        {
-          id: "map",
-          label: "Map",
-          content: <AtlasWorkspace connection={connection} />,
-        },
-        {
-          id: "knowledge",
-          label: "Knowledge",
-          content: <KnowledgeWorkspace connection={connection} />,
-        },
-        {
-          id: "delivery",
-          label: "Context delivery",
-          content: <DeliveryWorkspace connection={connection} />,
-        },
-      ]}
-    />
+    <div className="memory">
+      <TabSet
+        label="Memory sections"
+        defaultValue="files"
+        value={section}
+        onValueChange={(next) => {
+          setSection(next);
+          // Agents and other screens add records, so a section reads again.
+          if (next === "files") void files.reload();
+          if (next === "learnings") void notes.reload();
+          if (next === "instructions") void rules.reload();
+        }}
+        renderList={(list) => (
+          <div className="memory-bar">
+            {list}
+            <span className="memory-bar-space" />
+            {section === "learnings" && authors.length > 1 && (
+              <SelectField
+                label="Agent"
+                value={author}
+                onChange={setAuthor}
+                options={[
+                  { value: "all", label: "All agents" },
+                  ...authors.map((a) => ({ value: a, label: a })),
+                ]}
+              />
+            )}
+            <Button variant="ghost" onClick={() => setRecords(true)}>
+              Knowledge records
+            </Button>
+          </div>
+        )}
+        items={[
+          {
+            id: "files",
+            label: "Files",
+            count: files.files?.length,
+            content: (
+              <FilesSection
+                connection={connection}
+                data={files}
+                showSession={!connection.sessionId}
+                onOpenFile={onOpenFile}
+              />
+            ),
+          },
+          {
+            id: "learnings",
+            label: "Learnings",
+            count: own && own.waiting.length + own.used.length,
+            content: (
+              <LearningsSection data={notes} level={home} author={author} />
+            ),
+          },
+          {
+            id: "instructions",
+            label: "Instructions",
+            count: own?.rules.length,
+            content: (
+              <InstructionsSection
+                data={rules}
+                level={ruleLevel}
+                onLevel={setRuleLevel}
+                home={home}
+                scope={`${connection.projectId}:${connection.sessionId}`}
+              />
+            ),
+          },
+          {
+            id: "map",
+            label: "Map",
+            content: <AtlasWorkspace connection={connection} />,
+          },
+          {
+            id: "delivery",
+            label: "Context delivery",
+            content: <DeliveryWorkspace connection={connection} />,
+          },
+        ]}
+      />
+      <Modal
+        hideTrigger
+        trigger="Knowledge records"
+        title="Knowledge records"
+        description="Every stored record with its source, history and lifecycle."
+        open={records}
+        onOpenChange={setRecords}
+        dismissLabel="Close"
+      >
+        <KnowledgeWorkspace connection={connection} />
+      </Modal>
+    </div>
   );
 }
 export function KnowledgeWorkspace({
@@ -258,7 +363,9 @@ export function KnowledgeWorkspace({
           options={[
             { value: "global", label: "Global" },
             { value: "project", label: "Project" },
-            { value: "sesh", label: "This Session" },
+            ...(connection.sessionId
+              ? [{ value: "sesh", label: "This Session" }]
+              : []),
             { value: "agent", label: "Agent or role" },
           ]}
         />
@@ -538,7 +645,7 @@ export function AtlasWorkspace({
       "atlas.search",
       {
         lens,
-        query,
+        ...(query.trim() ? { query: query.trim() } : {}),
         limit: 50,
         ...(!["places", "decisions", "history"].includes(lens)
           ? { status: entryStatus }

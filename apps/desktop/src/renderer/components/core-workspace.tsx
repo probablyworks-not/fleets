@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { CoreOperation, Json } from "../../host/core-workspace.mts";
 import type { ContractConnection } from "./contract-workspace";
 import { Button } from "./primitives";
-import { InputField, SelectField, TextareaField, CheckField } from "./forms";
-import { Disclosure } from "./navigation";
+import { SelectField, CheckField } from "./forms";
 import { EmptyState } from "./surfaces";
-import { readRunView } from "../../host/run-view.mts";
 import "../core-workspace.css";
 export const record = (v: unknown): Record<string, Json> =>
   v !== null && typeof v === "object" && !Array.isArray(v)
@@ -20,12 +18,15 @@ export const text = (v: unknown, fallback = "Unknown") =>
 export const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 const key = () => crypto.randomUUID();
-export function useCore(connection: ContractConnection, scopeKey = "") {
+export function useCore(
+  connection: ContractConnection | undefined,
+  scopeKey = "",
+) {
   const [pending, setPending] = useState(false),
     [error, setError] = useState<string>();
   const [errorCode, setErrorCode] = useState<string>();
   const failedOperation = useRef<CoreOperation | undefined>(undefined);
-  const scopeIdentity = `${connection.projectId}:${connection.sessionId}:${scopeKey}`;
+  const scopeIdentity = `${connection?.projectId}:${connection?.sessionId}:${scopeKey}`;
   const currentIdentity = useRef(scopeIdentity);
   currentIdentity.current = scopeIdentity;
   const busy = useRef(false),
@@ -35,13 +36,13 @@ export function useCore(connection: ContractConnection, scopeKey = "") {
     return () => {
       generation.current++;
     };
-  }, [connection.projectId, connection.sessionId]);
+  }, [connection?.projectId, connection?.sessionId]);
   async function call(
     operation: CoreOperation,
     input: Record<string, Json> = {},
     projectOnly = false,
   ): Promise<Json | undefined> {
-    if (busy.current) return;
+    if (busy.current || !connection) return;
     const g = generation.current,
       requestedIdentity = scopeIdentity;
     busy.current = true;
@@ -50,7 +51,10 @@ export function useCore(connection: ContractConnection, scopeKey = "") {
       const result = await connection.run((api) =>
         api.core({
           projectId: connection.projectId,
-          ...(!projectOnly ? { sessionId: connection.sessionId } : {}),
+          // A project page has no Session; never send an empty one.
+          ...(!projectOnly && connection.sessionId
+            ? { sessionId: connection.sessionId }
+            : {}),
           operation,
           input,
         }),
@@ -123,23 +127,19 @@ export function CoreError({ error }: { error?: string }) {
 }
 export function AgentsWorkspace({
   connection,
+  onOpenAgent,
 }: {
   connection: ContractConnection;
+  /** Agents are made and edited on their own pages (F5-2, F5-6). */
+  onOpenAgent?: (agentId?: string) => void;
 }) {
   const api = useCore(connection);
   const [agents, setAgents] = useState<Record<string, Json>[]>(),
     [cap, setCap] = useState<Record<string, Json>>(),
     [members, setMembers] = useState<string[]>([]),
     [heads, setHeads] = useState<Record<string, Json>>();
-  const [selected, setSelected] = useState<Record<string, Json>>(),
-    [name, setName] = useState(""),
-    [role, setRole] = useState("backend"),
-    [instance, setInstance] = useState(""),
-    [model, setModel] = useState(""),
-    [effort, setEffort] = useState("medium"),
-    [permission, setPermission] = useState("read"),
+  const [selected, setSelected] = useState(""),
     [task, setTask] = useState("");
-  const [intentKey, setIntentKey] = useState(key);
   async function refresh() {
     const a = await api.call("agent.list", {}, true);
     if (a !== undefined) setAgents(rows(record(a).agents));
@@ -154,71 +154,26 @@ export function AgentsWorkspace({
   useEffect(() => {
     void refresh();
   }, []);
-  const providers = rows(cap?.providers),
-    provider = providers.find((p) => p.instanceId === instance),
-    roles = rows(cap?.roles),
-    models = strings(provider?.models);
-  function edit(a?: Record<string, Json>) {
-    setSelected(a);
-    setName(a ? text(a.name, "") : "");
-    setRole(a ? text(a.role) : "backend");
-    setInstance(a ? text(a.instanceId, "") : "");
-    setModel(a ? text(a.model, "") : "");
-    setEffort(a ? text(a.effort) : "medium");
-    setPermission(a ? text(a.permission) : "read");
-    setIntentKey(key());
-  }
-  async function save() {
-    const config = {
-      name,
-      role,
-      provider: provider?.provider ?? "",
-      instanceId: instance,
-      model,
-      effort,
-      permission,
-      idempotencyKey: intentKey,
-    };
-    const result = await api.call(
-      selected ? "agent.update" : "agent.create",
-      {
-        ...config,
-        ...(selected
-          ? { agentId: selected.agentId, expectedRevision: selected.revision }
-          : {}),
-      },
-      true,
-    );
-    if (result !== undefined) {
-      edit(record(result));
-      await refresh();
-    }
-  }
+  const assignable = (agents ?? []).filter((a) =>
+    members.includes(text(a.agentId)),
+  );
   return (
     <section className="core-workspace" aria-label="Project agents">
       <h3>Project agents</h3>
-      <p>Creating an agent saves its identity. It starts no worker.</p>
-      <Button disabled={api.pending} onClick={() => void refresh()}>
-        Refresh agents and capabilities
-      </Button>
+      <div className="core-actions">
+        <Button disabled={api.pending} onClick={() => void refresh()}>
+          Refresh agents and capabilities
+        </Button>
+        {onOpenAgent && (
+          <Button onClick={() => onOpenAgent()}>New agent</Button>
+        )}
+      </div>
       <CoreError error={api.error} />
       {cap && (
         <p>
           Host: {text(cap.host)} ·{" "}
           {text(cap.reason, "Capabilities reported by the local host.")}
         </p>
-      )}
-      {record(cap?.codexSignIn).codexHome && (
-        <Disclosure label="Codex sign-in">
-          <p>
-            Run this yourself in a terminal. The desktop does not sign in or
-            read credentials.
-          </p>
-          <pre>
-            CODEX_HOME={JSON.stringify(record(cap?.codexSignIn).codexHome)}{" "}
-            codex login
-          </pre>
-        </Disclosure>
       )}
       {agents === undefined ? (
         <p role="status">Loading agents…</p>
@@ -231,157 +186,54 @@ export function AgentsWorkspace({
         <ul className="core-records">
           {agents.map((a) => (
             <li key={text(a.agentId)}>
-              <Button onClick={() => edit(a)}>
-                {text(a.name)} · {text(a.role)} · {text(a.provider)}
-              </Button>
               <p>
-                {text(a.status)} · revision {text(a.revision)} ·{" "}
-                {text(a.agentId)}
+                <strong>{text(a.name)}</strong> · {text(a.role)} ·{" "}
+                {text(a.provider)} · {text(a.model)} · {text(a.permission)}
+                {a.status !== "active" ? " · disabled" : ""}
               </p>
-              <p>
-                {text(a.model)} · {text(a.permission)} ·{" "}
-                {members.includes(text(a.agentId))
-                  ? "Session member"
-                  : "Not in this Session"}
-              </p>
-              <Button
-                disabled={api.pending || a.status !== "active"}
-                onClick={() =>
-                  void api
-                    .call(
-                      members.includes(text(a.agentId))
-                        ? "session.member.remove"
-                        : "session.member.add",
-                      { agentId: a.agentId, idempotencyKey: key() },
-                    )
-                    .then(refresh)
-                }
-              >
-                {members.includes(text(a.agentId))
-                  ? "Remove from Session"
-                  : "Add to Session"}
-              </Button>
+              <div className="core-actions">
+                <Button
+                  disabled={api.pending || a.status !== "active"}
+                  onClick={() =>
+                    void api
+                      .call(
+                        members.includes(text(a.agentId))
+                          ? "session.member.remove"
+                          : "session.member.add",
+                        { agentId: a.agentId, idempotencyKey: key() },
+                      )
+                      .then(refresh)
+                  }
+                >
+                  {members.includes(text(a.agentId))
+                    ? "Remove from Session"
+                    : "Add to Session"}
+                </Button>
+                {onOpenAgent && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => onOpenAgent(text(a.agentId))}
+                  >
+                    Open profile
+                  </Button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
-      <h4>{selected ? "Edit agent" : "Create named agent"}</h4>
-      <div className="core-form">
-        <InputField
-          label="Agent name"
-          value={name}
-          maxLength={64}
-          onChange={(e) => {
-            setName(e.target.value);
-            setIntentKey(key());
-          }}
-        />
-        <SelectField
-          label="Role"
-          value={role}
-          onChange={(v) => {
-            setRole(v);
-            setPermission("read");
-            setIntentKey(key());
-          }}
-          options={roles.map((r) => ({
-            value: text(r.id),
-            label: text(r.title),
-          }))}
-        />
-        <SelectField
-          label="Provider instance"
-          value={instance}
-          onChange={(v) => {
-            setInstance(v);
-            setModel("");
-            setIntentKey(key());
-          }}
-          options={providers.map((p) => ({
-            value: text(p.instanceId),
-            label: `${text(p.provider)} · ${text(p.instanceId)}${p.launchable !== true ? " · launch unavailable" : ""}`,
-          }))}
-        />
-        <SelectField
-          label="Supported model"
-          value={model}
-          onChange={(v) => {
-            setModel(v);
-            setIntentKey(key());
-          }}
-          options={models.map((m) => ({ value: m, label: m }))}
-        />
-        <SelectField
-          label="Effort"
-          value={effort}
-          onChange={(v) => {
-            setEffort(v);
-            setIntentKey(key());
-          }}
-          options={strings(cap?.efforts).map((v) => ({ value: v, label: v }))}
-        />
-        <SelectField
-          label="Permission scope"
-          value={permission}
-          onChange={(v) => {
-            setPermission(v);
-            setIntentKey(key());
-          }}
-          options={[
-            { value: "read", label: "Read scoped task files" },
-            {
-              value: "write",
-              label: "Write scoped task files",
-              disabled: roles.find((r) => r.id === role)?.mayWrite !== true,
-            },
-          ]}
-        />
-      </div>
-      {provider && (
-        <p>
-          Launch availability:{" "}
-          {provider.launchable === true ? "Available" : "Unavailable"} ·{" "}
-          {text(provider.reason, "No refusal reported")}
-        </p>
-      )}
-      <Button
-        disabled={
-          api.pending ||
-          !name.trim() ||
-          !models.includes(model) ||
-          !roles.some((r) => r.id === role)
-        }
-        onClick={() => void save()}
-      >
-        {selected ? "Save agent revision" : "Create agent"}
-      </Button>{" "}
-      <Button onClick={() => edit()}>New agent</Button>
-      {selected && (
+      {assignable.length > 0 && (
         <>
-          <Button
-            disabled={api.pending || selected.status !== "active"}
-            onClick={() =>
-              void api
-                .call(
-                  "agent.disable",
-                  {
-                    agentId: selected.agentId,
-                    expectedRevision: selected.revision,
-                    idempotencyKey: key(),
-                  },
-                  true,
-                )
-                .then(async (r) => {
-                  if (r !== undefined) {
-                    edit(record(r));
-                    await refresh();
-                  }
-                })
-            }
-          >
-            Disable agent
-          </Button>
           <h4>Task assignment</h4>
+          <SelectField
+            label="Agent"
+            value={selected}
+            onChange={setSelected}
+            options={assignable.map((a) => ({
+              value: text(a.agentId),
+              label: text(a.name),
+            }))}
+          />
           <SelectField
             label="Current task"
             value={task}
@@ -395,15 +247,13 @@ export function AgentsWorkspace({
             }))}
           />
           <Button
-            disabled={
-              api.pending || !task || !members.includes(text(selected.agentId))
-            }
+            disabled={api.pending || !task || !members.includes(selected)}
             onClick={() =>
               void api
                 .call("task.assign", {
                   taskId: task,
                   planRevision: record(heads?.plan).revision,
-                  agentId: selected.agentId,
+                  agentId: selected,
                   idempotencyKey: key(),
                 })
                 .then(refresh)
@@ -416,7 +266,6 @@ export function AgentsWorkspace({
     </section>
   );
 }
-
 export function TaskStateList({
   tasks,
   onSelectRun,
@@ -451,509 +300,6 @@ export function TaskStateList({
         </li>
       ))}
     </ul>
-  );
-}
-
-export function TeamWorkspace({
-  connection,
-}: {
-  connection: ContractConnection;
-}) {
-  const api = useCore(connection);
-  const [messageCursor, setMessageCursor] = useState<number | null>(null),
-    [moreMessages, setMoreMessages] = useState(false);
-  const [view, setView] = useState<Record<string, Json>>(),
-    [prepared, setPrepared] = useState<Record<string, Json>>(),
-    [consent, setConsent] = useState(false),
-    [auto, setAuto] = useState(false),
-    [minutes, setMinutes] = useState("30"),
-    [repairs, setRepairs] = useState("1"),
-    [heads, setHeads] = useState<Record<string, Json>>(),
-    [assignments, setAssignments] = useState<Record<string, Json>>(),
-    [messages, setMessages] = useState<Record<string, Json>[]>([]),
-    [members, setMembers] = useState<Record<string, Json>[]>([]),
-    [recipient, setRecipient] = useState(""),
-    [body, setBody] = useState(""),
-    [kind, setKind] = useState("note"),
-    [replyTo, setReplyTo] = useState(""),
-    [run, setRun] = useState<Record<string, Json>>(),
-    [notice, setNotice] = useState("");
-  const [messageKey, setMessageKey] = useState(key);
-  useEffect(() => {
-    setMessageKey(key());
-  }, [recipient, body, kind, replyTo]);
-  const grant = record(prepared?.grant),
-    [grantId, setGrantId] = useState<string>(),
-    [intentKey, setIntentKey] = useState(key);
-  const current = useRef(true),
-    advancing = useRef(false);
-  async function refresh() {
-    const h = await api.call("plan.heads");
-    if (h !== undefined) setHeads(record(h));
-    const a = await api.call("task.assignments");
-    if (a !== undefined) setAssignments(record(a));
-    const t = await api.call("team.status", grantId ? { grantId } : {});
-    if (t !== undefined) setView(record(t));
-    const m = await api.call("message.list", { limit: 200 });
-    if (m !== undefined) {
-      const r = record(m);
-      setMessages(rows(r.messages));
-      setMessageCursor(
-        typeof r.nextAfterSequence === "number" ? r.nextAfterSequence : null,
-      );
-      setMoreMessages(rows(r.messages).length === 200);
-    }
-    const members = await api.call("session.member.list");
-    if (members !== undefined) setMembers(rows(record(members).members));
-  }
-  useEffect(() => {
-    current.current = true;
-    void refresh();
-    return () => {
-      current.current = false;
-    };
-  }, []);
-  async function advance() {
-    if (advancing.current) return;
-    advancing.current = true;
-    try {
-      const r = await api.call("team.advance", grantId ? { grantId } : {});
-      if (!current.current) return;
-      if (r === undefined) {
-        setAuto(false);
-        return;
-      }
-      const result = record(r);
-      setNotice(
-        `Conductor: ${text(result.state)}${result.detail ? " · " + text(result.detail) : ""}`,
-      );
-      if (typeof result.runKey === "string") {
-        const status = await api.call("run.status", { runKey: result.runKey });
-        if (status !== undefined) setRun(record(status));
-      }
-      if (!["started", "running", "busy"].includes(text(result.state)))
-        setAuto(false);
-      const v = await api.call("team.status", grantId ? { grantId } : {});
-      if (v !== undefined) setView(record(v));
-    } finally {
-      advancing.current = false;
-    }
-  }
-  useEffect(() => {
-    if (!auto) return;
-    const timer = setInterval(() => void advance(), 3000);
-    return () => clearInterval(timer);
-  }, [auto, grantId]);
-  const options = {
-    planRevision: record(heads?.plan).revision ?? 0,
-    executeCandidateChecks: true,
-    timeoutMinutes: Number(minutes),
-    maxRepairs: Number(repairs),
-  };
-  const permissions =
-    run && typeof run.runKey === "string"
-      ? (readRunView(run, run.runKey)?.approvals ?? [])
-      : [];
-  return (
-    <section className="core-workspace" aria-label="Conductor team">
-      <h3>Team and tasks</h3>
-      <p>
-        Agents execute sequentially. Dependency checks, reviewer verdicts,
-        bounded repairs and protected checks are handled by Flock. Verified work
-        remains on the worker branch; it is not merged into your checkout.
-      </p>
-      <Button disabled={api.pending} onClick={() => void refresh()}>
-        Refresh current team
-      </Button>
-      <CoreError error={api.error} />
-      {notice && <p role="status">{notice}</p>}
-      <h4>Current plan</h4>
-      {heads ? (
-        <>
-          <p>
-            Revision {text(record(heads.plan).revision)} ·{" "}
-            {text(record(heads.plan).digest)}
-          </p>
-          <ul>
-            {rows(record(record(heads.plan).contract).tasks).map((t) => (
-              <li key={text(t.id)}>
-                <strong>
-                  {text(t.id)} · {text(t.role)}
-                </strong>
-                <p>
-                  {text(t.expectedResult)} · depends on{" "}
-                  {strings(t.dependsOn).join(", ") || "none"}
-                </p>
-                <p>
-                  Agent:{" "}
-                  {text(
-                    rows(assignments?.assignments).find(
-                      (a) => a.taskId === t.id,
-                    )?.agentId,
-                    "Unassigned",
-                  )}
-                </p>
-                <RecordDetails
-                  value={rows(heads.tasks).find((h) => h.taskId === t.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p>Current plan unavailable. Refresh after staffing.</p>
-      )}
-      <div className="core-form">
-        <InputField
-          label="Team timeout minutes"
-          type="number"
-          min={1}
-          max={60}
-          value={minutes}
-          onChange={(e) => {
-            setMinutes(e.target.value);
-            setPrepared(undefined);
-            setConsent(false);
-          }}
-        />
-        <InputField
-          label="Maximum repairs per task"
-          type="number"
-          min={0}
-          max={2}
-          value={repairs}
-          onChange={(e) => {
-            setRepairs(e.target.value);
-            setPrepared(undefined);
-            setConsent(false);
-          }}
-        />
-      </div>
-      <Button
-        disabled={api.pending || !record(heads?.plan).revision || auto}
-        onClick={() =>
-          void api.call("team.prepare", options).then((r) => {
-            if (r !== undefined) {
-              setPrepared(record(r));
-              setConsent(false);
-              setIntentKey(key());
-            }
-          })
-        }
-      >
-        Prepare team consent
-      </Button>
-      {prepared && (
-        <section className="execution-permission">
-          <h4>Exact team authorization</h4>
-          <p>Digest: {text(prepared.digest)}</p>
-          <ul>
-            {strings(prepared.covers).map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-          <RecordDetails value={grant} />
-          <p>
-            Protected checks execute agent-written code without an OS sandbox.
-            Authorize only for the displayed disposable repository and bounded
-            team.
-          </p>
-          <CheckField
-            label="I authorize this exact team, provider models, task scopes and protected checks"
-            checked={consent}
-            onChange={setConsent}
-          />
-          <Button
-            disabled={api.pending || !consent || auto}
-            onClick={() =>
-              void api
-                .call("team.authorize", {
-                  ...options,
-                  approvedDigest: prepared.digest,
-                  idempotencyKey: intentKey,
-                })
-                .then((r) => {
-                  if (r !== undefined) {
-                    setGrantId(text(record(r).grantId));
-                    setPrepared(undefined);
-                    setConsent(false);
-                    setNotice(
-                      "Team authorized. Choose Run ready tasks to begin.",
-                    );
-                  }
-                })
-            }
-          >
-            Authorize team
-          </Button>
-        </section>
-      )}
-      <div className="core-actions">
-        <Button
-          disabled={api.pending || auto || (!grantId && !view?.grantId)}
-          onClick={() => {
-            setGrantId(grantId ?? text(view?.grantId));
-            setAuto(true);
-            void advance();
-          }}
-        >
-          Run ready tasks
-        </Button>
-        <Button
-          disabled={!auto}
-          onClick={() => {
-            setAuto(false);
-            setNotice(
-              "Automatic advancement stopped. A running worker continues until Stop team is acknowledged.",
-            );
-          }}
-        >
-          Stop advancement
-        </Button>
-        <Button
-          disabled={api.pending || !view?.grantId}
-          onClick={() => {
-            setAuto(false);
-            void api
-              .call("team.stop", { grantId: view?.grantId ?? null })
-              .then((r) => {
-                if (r !== undefined) {
-                  setView(record(r));
-                  setNotice(
-                    "Stop requested. Reconcile any unsettled run before a new grant.",
-                  );
-                }
-              });
-          }}
-        >
-          Stop team
-        </Button>
-      </div>
-      {view?.planRevision !== undefined &&
-        view.planRevision !== record(heads?.plan).revision && (
-          <p role="alert">
-            Historical grant for plan r{text(view.planRevision)}. Its evidence
-            does not apply to the current plan. Prepare new consent.
-          </p>
-        )}
-      <p>
-        Team state: {text(view?.state, "Not loaded")} {text(view?.reason, "")}
-      </p>
-      <TaskStateList
-        tasks={view?.tasks}
-        onSelectRun={(runKey) =>
-          void api.call("run.status", { runKey }).then((r) => {
-            if (r !== undefined) setRun(record(r));
-          })
-        }
-      />
-      <Disclosure label="Team events and repair history">
-        <RecordDetails value={view?.events} />
-      </Disclosure>
-      {run && (
-        <section>
-          <h4>Current worker supervision</h4>
-          <p>
-            {text(run.runKey)} · {text(run.stage)} · deadline{" "}
-            {text(run.deadlineAt)}
-          </p>
-          <p>{text(run.detail, "")}</p>
-          <p>
-            Requested model {text(record(run.requested).model)} · observed model{" "}
-            {text(record(run.thread).model)} · isolated settings{" "}
-            {text(record(run.requested).agentSettings)} · worktree{" "}
-            {text(run.worktreePath)}
-          </p>
-          <p>
-            Repository unchanged: {text(run.repositoryUnchanged)} · worktree
-            unreadable: {text(run.worktreeUnreadable)}
-          </p>
-          <pre>{text(run.reply, "No final reply observed")}</pre>
-          <Disclosure label="Observed usage and changed paths">
-            <RecordDetails value={run.usage} />
-            <RecordDetails value={run.changed} />
-            <RecordDetails value={run.outOfScope} />
-          </Disclosure>
-          {permissions.map((a) => (
-            <section className="execution-permission" key={a.id}>
-              <h4>{a.kind}</h4>
-              <pre>{a.detail ?? "Details unavailable; decline only."}</pre>
-              <p>Expires: {a.expiresAt ?? "Unknown"}</p>
-              <Button
-                disabled={
-                  api.pending ||
-                  !a.acceptable ||
-                  !a.expiresAt ||
-                  Date.parse(a.expiresAt) <= Date.now()
-                }
-                onClick={() =>
-                  void api
-                    .call("run.respond", {
-                      runKey: run.runKey,
-                      requestId: a.id,
-                      decision: "accept",
-                    })
-                    .then(() => advance())
-                }
-              >
-                Allow request
-              </Button>
-              <Button
-                disabled={api.pending}
-                onClick={() =>
-                  void api
-                    .call("run.respond", {
-                      runKey: run.runKey,
-                      requestId: a.id,
-                      decision: "decline",
-                    })
-                    .then(() => advance())
-                }
-              >
-                Decline request
-              </Button>
-            </section>
-          ))}
-          <Button
-            disabled={api.pending}
-            onClick={() =>
-              void api
-                .call("run.reconcile", { runKey: run.runKey })
-                .then((r) => {
-                  if (r !== undefined) setRun(record(r));
-                })
-            }
-          >
-            Reconcile worker
-          </Button>
-        </section>
-      )}
-      <h4>Messages and handoffs</h4>
-      <p>
-        Messages are delivered in the recipient's next run. Delivery is not
-        acknowledgement or proof.
-      </p>
-      <SelectField
-        label="Recipient"
-        value={recipient}
-        onChange={setRecipient}
-        options={members.map((m) => ({
-          value: text(m.agentId),
-          label: text(m.name),
-        }))}
-      />
-      <SelectField
-        label="Message kind"
-        value={kind}
-        onChange={setKind}
-        options={["note", "question", "answer"].map((v) => ({
-          value: v,
-          label: v,
-        }))}
-      />
-      <TextareaField
-        label="Message"
-        value={body}
-        maxLength={kind === "answer" ? 8000 : 2000}
-        onChange={(e) => setBody(e.target.value)}
-      />
-      {replyTo && (
-        <p>
-          Reply to {replyTo}{" "}
-          <Button onClick={() => setReplyTo("")}>Clear reply</Button>
-        </p>
-      )}
-      <Button
-        disabled={api.pending || !recipient || !body.trim()}
-        onClick={() =>
-          void api
-            .call("message.send", {
-              agentId: recipient,
-              body,
-              kind,
-              ...(replyTo ? { replyTo } : {}),
-              idempotencyKey: messageKey,
-            })
-            .then(async (r) => {
-              if (r !== undefined) {
-                setBody("");
-                setReplyTo("");
-                await refresh();
-              }
-            })
-        }
-      >
-        Send message
-      </Button>
-      <ul className="core-records">
-        {messages.map((m) => (
-          <li key={text(m.messageId)}>
-            <p>
-              {text(m.kind)} · {text(m.senderId)} → {text(m.recipientId)} ·{" "}
-              {m.expired === true
-                ? "Expired"
-                : rows(m.deliveries).length
-                  ? "Delivered"
-                  : "Not delivered"}
-            </p>
-            <pre>{text(m.body, "")}</pre>
-            <p>
-              {text(m.messageId)} · task {text(m.taskId)} · source run{" "}
-              {text(m.sourceRunKey)}
-            </p>
-            <Button
-              disabled={m.expired === true || Number(m.depth) >= 3}
-              onClick={() => {
-                setReplyTo(text(m.messageId));
-                setRecipient(
-                  text(m.senderKind === "agent" ? m.senderId : m.recipientId),
-                );
-                setKind("answer");
-              }}
-            >
-              Reply
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {moreMessages && messageCursor !== null && (
-        <Button
-          disabled={api.pending || messages.length >= 2000}
-          onClick={() =>
-            void api
-              .call("message.list", {
-                afterSequence: messageCursor,
-                limit: 200,
-              })
-              .then((r) => {
-                if (r !== undefined) {
-                  const page = record(r);
-                  setMessages((previous) => [
-                    ...previous,
-                    ...rows(page.messages).filter(
-                      (m) => !previous.some((p) => p.messageId === m.messageId),
-                    ),
-                  ]);
-                  setMessageCursor(
-                    typeof page.nextAfterSequence === "number"
-                      ? page.nextAfterSequence
-                      : null,
-                  );
-                  setMoreMessages(rows(page.messages).length === 200);
-                }
-              })
-          }
-        >
-          Load next messages
-        </Button>
-      )}
-      {messages.length >= 2000 && (
-        <p>
-          Showing the first 2,000 messages. Additional messages remain in
-          durable backend history.
-        </p>
-      )}
-    </section>
   );
 }
 

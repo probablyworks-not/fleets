@@ -605,7 +605,10 @@ import {
   TaskStateList,
   RecordDetails,
 } from "../src/renderer/components/core-workspace";
-import { MemoryWorkspace } from "../src/renderer/components/memory-workspace";
+import {
+  AtlasWorkspace,
+  MemoryWorkspace,
+} from "../src/renderer/components/memory-workspace";
 import { AdviceWorkspace } from "../src/renderer/components/advice-workspace";
 const coreConnection = {
   projectId: "11111111-1111-1111-1111-111111111111",
@@ -650,10 +653,14 @@ test("core team projection distinguishes pending dependencies, current failures 
   assert.doesNotMatch(html, /Done|Verified/);
 });
 test("memory workspace preserves Map, Knowledge and Context delivery navigation and exposes unsupported topology", () => {
-  const html = renderToStaticMarkup(
-    <MemoryWorkspace connection={coreConnection} />,
-  );
+  // Memory opens on Files (F2.7), so the map's own text is read from its view.
+  const html =
+    renderToStaticMarkup(<MemoryWorkspace connection={coreConnection} />) +
+    renderToStaticMarkup(<AtlasWorkspace connection={coreConnection} />);
   for (const label of [
+    "Files",
+    "Learnings",
+    "Instructions",
     "Map",
     "Knowledge",
     "Context delivery",

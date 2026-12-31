@@ -1,0 +1,1297 @@
+/* F3.1 conversation and F3.3 Team. DESIGN.md §3 tokens and sizes only. */
+
+/* An open Session owns the whole pane; its panels scroll, the page does not. */
+.projects-main:has(.session-workspace) {
+  padding: 0;
+  overflow: hidden;
+}
+.projects-main:has(.session-workspace) > .projects-section {
+  max-width: none;
+  height: 100%;
+}
+.session-workspace,
+.session-workspace .workbench-layout,
+.session-workspace .session-content,
+.session-content > [data-slot="tabs"] {
+  height: 100%;
+  min-height: 0;
+}
+/* Without stretch the panels take their content's height and push the composer out. */
+.session-workspace .workbench-layout {
+  align-items: stretch;
+}
+.session-workspace .goal-document-pane {
+  max-height: 100%;
+}
+.session-content > [data-slot="tabs"] > .tab-panel {
+  height: 100%;
+  overflow: auto;
+  padding: 16px 24px;
+}
+.session-content > [data-slot="tabs"] > .tab-panel:has(.thread-page) {
+  padding: 0;
+  overflow: hidden;
+}
+.session-column {
+  display: grid;
+  gap: 16px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+/* The title takes focus on open so it is announced; it is not a control. */
+.session-header h2:focus {
+  outline: none;
+}
+
+.agent-mark {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  color: var(--g12);
+}
+
+/* Thread */
+.thread-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.thread-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 908px;
+  margin: 0 auto;
+  padding: 16px 24px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.thread p,
+.thread h3 {
+  margin: 0;
+}
+.thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  text-align: center;
+}
+.thread-divider::before,
+.thread-divider::after {
+  content: "";
+  flex: 1;
+  min-width: 16px;
+  border-top: 1px solid var(--border);
+}
+.thread-divider span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 70%;
+}
+.thread-divider svg {
+  flex-shrink: 0;
+}
+.thread-divider[data-tone="attention"] {
+  color: var(--state-attn);
+}
+.thread-goal {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+.thread-goal > .thread-divider {
+  justify-self: stretch;
+  margin-bottom: 4px;
+}
+.thread p.thread-bubble {
+  max-width: 76%;
+  padding: 8px 12px;
+  border-radius: 12px 4px 12px 12px;
+  background: var(--you);
+  color: var(--you-ink);
+  white-space: pre-wrap;
+}
+.thread-turn {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+}
+.thread-turn-body {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.thread-turn-body > header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  justify-self: stretch;
+}
+.thread-turn-body > header time {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.thread-turn-body > .run-detail,
+.thread-turn-body > .thread-message {
+  justify-self: stretch;
+}
+.thread-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  text-align: left;
+}
+.thread-line:hover {
+  color: var(--foreground);
+}
+.thread-line .mono {
+  font-size: 11.5px;
+}
+.thread-message {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.thread-prose {
+  white-space: pre-wrap;
+}
+.thread-prose code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.thread-message-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+.thread-message-meta .muted {
+  font-size: 11.5px;
+}
+.thread-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+}
+.thread-message:hover .thread-actions,
+.thread-actions:focus-within {
+  opacity: 1;
+}
+.thread-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.thread-state[data-tone="pass"] {
+  color: var(--state-pass);
+}
+.thread-state[data-tone="fail"] {
+  color: var(--state-fail);
+}
+.thread-state[data-tone="attn"] {
+  color: var(--state-attn);
+}
+.thread-state[data-tone="run"] {
+  color: var(--state-run);
+}
+.thread-note {
+  text-align: center;
+}
+.thread-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  translate: -50% 0;
+  background: var(--popover);
+}
+
+/* Decisions: team consent and permission requests */
+.decision-card,
+.permission-card {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.decision-card {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+.decision-card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.decision-card h3 {
+  font-size: 13.5px;
+}
+.decision-card > header .muted {
+  margin-left: auto;
+}
+.decision-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.decision-consent {
+  display: grid;
+  gap: 8px;
+}
+.decision-consent ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.decision-actions,
+.permission-actions,
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.permission-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+}
+.permission-card > div:nth-child(2) {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.permission-card pre,
+.run-detail pre {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.run-detail {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.run-detail p {
+  margin: 0;
+}
+
+/* Composer */
+.session-composer-area {
+  width: 100%;
+  max-width: 908px;
+  margin: 0 auto;
+  padding: 0 24px 2px;
+}
+.session-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 44px;
+  padding: 6px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-sunken);
+}
+.session-composer:focus-within {
+  border-color: var(--g9);
+}
+.composer-button,
+.composer-send {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.composer-button:not(:disabled):hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.composer-button:disabled {
+  opacity: 0.4;
+}
+.composer-send {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.composer-send:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.session-composer textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+}
+.composer-model {
+  align-self: center;
+  padding: 0 8px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.composer-reason {
+  height: 16px;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.composer-reason[data-show],
+.session-composer-area:focus-within .composer-reason {
+  visibility: visible;
+}
+.menu-item .muted {
+  margin-left: auto;
+}
+
+/* Team */
+.team-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  align-content: center;
+  align-items: center;
+  gap: 24px;
+  max-width: 900px;
+  min-height: 100%;
+  margin: 0 auto;
+  color: var(--foreground);
+}
+.team-error {
+  grid-column: 1 / -1;
+}
+.team-map {
+  position: relative;
+  height: min(560px, calc(100vh - 140px));
+  min-height: 420px;
+}
+.team-node {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 132px;
+  padding: 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--foreground);
+  text-align: center;
+}
+.team-node:hover {
+  background: var(--card);
+}
+.team-node[aria-pressed="true"] {
+  border-bottom-color: var(--primary);
+}
+.team-node strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-node .muted {
+  font-size: 11.5px;
+}
+.team-node .agent-mark {
+  width: 48px;
+  height: 48px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+}
+.team-node[data-presence="Working"] .agent-mark {
+  border-color: var(--g10);
+}
+.team-node[data-presence="Needs you"] .agent-mark {
+  border-color: var(--state-attn);
+}
+.team-presence {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.team-node[data-presence="Working"] .team-presence,
+.team-presence[data-presence="Working"] {
+  color: var(--foreground);
+}
+.team-node[data-presence="Needs you"] .team-presence,
+.team-presence[data-presence="Needs you"] {
+  color: var(--state-attn);
+}
+.agent-panel {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.agent-panel > header .agent-mark {
+  width: 36px;
+  height: 36px;
+}
+.agent-panel h3,
+.agent-panel p {
+  margin: 0;
+}
+.agent-panel h3 {
+  font-size: 18px;
+}
+.agent-panel > hr {
+  justify-self: stretch;
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px 0 0;
+}
+.agent-panel ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-task {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.agent-scope {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  white-space: pre-line;
+}
+.agent-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.agent-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+}
+.agent-facts dt {
+  color: var(--muted-foreground);
+}
+.agent-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.session-header-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+@media (max-width: 1050px) {
+  .team-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* F3.2 / F3.18 Plan: one column, one list. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.plan-screen {
+  max-width: 720px;
+  margin: 12px auto 0;
+}
+.plan-progress {
+  display: flex;
+  gap: 4px;
+}
+.plan-progress span {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--g4);
+}
+.plan-progress span[data-state="Done"] {
+  background: var(--state-pass);
+}
+.plan-progress span[data-state="In progress"] {
+  background: var(--g11);
+}
+.plan-progress span:is([data-state="Failed"], [data-state="Blocked"]) {
+  background: var(--state-fail);
+}
+.plan-counts {
+  display: flex;
+  gap: 18px;
+  margin: 12px 0 32px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.plan-counts b {
+  color: var(--foreground);
+}
+.plan-counts [data-state="Done"] b {
+  color: var(--state-pass);
+}
+.plan-counts :is([data-state="Failed"], [data-state="Blocked"]) b {
+  color: var(--state-fail);
+}
+.plan-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.plan-list li {
+  position: relative;
+  padding-bottom: 6px;
+}
+/* The line that joins one step's mark to the next. */
+.plan-list li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 20px;
+  top: 38px;
+  bottom: -8px;
+  width: 1px;
+  background: var(--border);
+}
+.plan-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 160px 84px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px 8px 7px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.plan-row:hover,
+.plan-row[aria-expanded="true"] {
+  background: var(--card);
+}
+.plan-mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.plan-list li[data-state="Done"] .plan-mark {
+  color: var(--state-pass);
+}
+.plan-list li:is([data-state="Failed"], [data-state="Blocked"]) .plan-mark {
+  color: var(--state-fail);
+}
+.plan-title {
+  display: grid;
+  min-width: 0;
+}
+.plan-title strong {
+  font-size: 13.5px;
+}
+.plan-title > span,
+.plan-owner,
+.plan-state {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.plan-list li[data-state="Waiting"] .plan-title strong {
+  font-weight: 500;
+}
+.plan-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.plan-state {
+  text-align: right;
+  font-weight: 600;
+}
+.plan-list li[data-state="Done"] .plan-state {
+  color: var(--state-pass);
+}
+.plan-list li:is([data-state="Failed"], [data-state="Blocked"]) .plan-state {
+  color: var(--state-fail);
+}
+.plan-list li[data-state="In progress"] .plan-state {
+  color: var(--foreground);
+}
+.plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px 47px;
+  padding: 3px 10px;
+  min-height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+.plan-chip:hover {
+  color: var(--foreground);
+}
+.plan-detail {
+  margin: 6px 0 10px 47px;
+}
+.plan-facts {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 6px 0;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+}
+.plan-facts dt {
+  color: var(--muted-foreground);
+}
+.plan-facts dd {
+  margin: 0;
+}
+.plan-facts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plan-footer {
+  margin: 24px 0 0 47px;
+}
+.plan-empty + .plan-footer,
+section:has(.plan-empty) + .plan-footer {
+  margin-left: 0;
+}
+.plan-warning {
+  color: var(--state-attn);
+  font-size: 12.5px;
+}
+
+/* F4.9 the contract view in the Workbench. */
+.contract-pane {
+  display: grid;
+  gap: 12px;
+}
+.contract-scope {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.contract-scope p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0;
+}
+.contract-scope .contract-label {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.contract-pane .contract-criteria {
+  list-style: none;
+  padding: 0;
+}
+.contract-pane .contract-criteria p {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.contract-pane .contract-facts code {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* F3.4 Checks: tiles, one table, one gate. */
+.checks-screen {
+  max-width: 860px;
+  margin: 0 auto;
+}
+.check-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.check-tiles li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.check-tiles li > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+.check-tiles li[data-result="Passed"] > span,
+.check-result[data-result="Passed"] {
+  color: var(--state-pass);
+}
+.check-tiles li[data-result="Failed"] > span,
+.check-result[data-result="Failed"] {
+  color: var(--state-fail);
+}
+.check-result[data-result="Stale"] {
+  color: var(--state-attn);
+}
+.check-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.check-table {
+  overflow-x: auto;
+}
+.check-table table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.check-table thead {
+  background: var(--card);
+}
+.check-table thead th {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.check-table :is(th, td) {
+  padding: 8px 9px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+/* The ID stays put while a narrow window scrolls the table sideways. */
+.check-table :is(thead th:first-child, tbody th) {
+  position: sticky;
+  left: 0;
+  background: var(--background);
+}
+.check-table thead th:first-child {
+  background: var(--card);
+}
+.check-table td > span {
+  display: block;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.check-table td > .check-result {
+  display: inline-flex;
+  margin-top: 0;
+}
+.check-table td > span.check-result[data-result="Passed"] {
+  color: var(--state-pass);
+}
+.check-table td > span.check-result[data-result="Failed"] {
+  color: var(--state-fail);
+}
+.check-table td > span.mono {
+  font-size: 11.5px;
+}
+.check-id {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+}
+.check-id:hover {
+  text-decoration: underline;
+}
+.gate-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--state-fail);
+  border-radius: 10px;
+}
+.gate-card[data-met="true"] {
+  border-color: var(--state-pass);
+}
+.gate-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13.5px;
+}
+.gate-card > span {
+  font-size: 12.5px;
+}
+.gate-card p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.checks-footer {
+  margin-top: 16px;
+}
+
+/* F4.8 one receipt. */
+.receipt-pane {
+  display: grid;
+  gap: 10px;
+}
+.receipt-pane dl {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.receipt-pane dl > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.receipt-pane dl > div:last-child {
+  border-bottom: 0;
+}
+.receipt-pane dt {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.receipt-pane dd {
+  margin: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* F2.7, F2.13, F2.14: Memory. */
+.memory {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+}
+.memory-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.memory-bar .tab-list {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar);
+}
+.memory-bar .tab {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.memory-bar .tab[data-active] {
+  background: var(--g4);
+}
+.memory-bar-space {
+  flex: 1;
+}
+.memory .tab-panel {
+  padding: 0;
+}
+.memory h3 {
+  margin: 16px 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.memory section > p {
+  margin: 0 0 10px;
+}
+.memory-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  margin: 16px 0 8px;
+}
+.memory .memory-head h3 {
+  margin: 0;
+}
+.memory-filters {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.memory-filters > .field {
+  width: 200px;
+}
+.memory-filters label,
+.memory-filters > .field > span:first-child,
+.memory-bar > .field > span:first-child,
+.rule-rows .field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.memory-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.memory-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.memory-rows > li + li {
+  border-top: 1px solid var(--border);
+}
+.memory-rows > li:has(> .file-row) {
+  padding: 0;
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.file-row:not(:disabled):hover {
+  background: var(--g4);
+}
+.file-row svg {
+  flex-shrink: 0;
+}
+.memory-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.memory-main > .muted {
+  font-size: 12px;
+}
+.memory-main textarea {
+  min-height: 130px;
+}
+.memory-body {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.memory-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.rule-rows > li > .field {
+  flex: 1;
+}
+.inherited-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted-foreground);
+}
+.inherited-rules li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.memory-file {
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+
+/* F5.1, F5.2, F5.3, F5.6: agents. */
+.agent-roster,
+.agent-page {
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.agent-cards .content-card {
+  width: 100%;
+  min-width: 0;
+}
+.agent-cards .content-card > .muted {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.agent-host {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.agent-host p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.agent-host svg {
+  flex-shrink: 0;
+}
+.agent-reason {
+  margin: -6px 0 0;
+  text-align: center;
+}
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-actions [aria-pressed="true"] {
+  border-color: var(--primary);
+}
+.agent-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.agent-title h2,
+.agent-title p {
+  margin: 0;
+}
+.agent-title h2 {
+  font-size: 18px;
+}
+.agent-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 36px;
+  align-items: start;
+}
+.agent-columns h3 {
+  margin: 20px 0 8px;
+  font-size: 13.5px;
+}
+.agent-columns > div > h3:first-child {
+  margin-top: 0;
+}
+.agent-can {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-can li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.agent-settings {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.agent-settings-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.agent-settings .agent-settings-head h3 {
+  margin: 0;
+}
+.agent-settings h4 {
+  margin: 18px 0 6px;
+  font-size: 13.5px;
+}
+.agent-settings p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.agent-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.agent-edit > p {
+  font-size: 12px;
+}
+.agent-edit .agent-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+}
+/* The settings column is narrow: the notice has no box of its own there. */
+.agent-edit .agent-host {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.agent-edit .agent-host p {
+  align-items: flex-start;
+}
+.agent-edit .agent-host svg {
+  margin-top: 3px;
+}
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+}
+.agent-form > .agent-mark {
+  align-self: center;
+}
+.agent-options {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.agent-options > .field,
+.agent-option {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.agent-options > .field > :not(:first-child) {
+  flex: none;
+  width: 260px;
+}
+.agent-options > p {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.agent-submit {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.agent-presets h3 {
+  margin: 8px 0;
+  font-size: 13.5px;
+}
+.agent-presets .agent-cards {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}

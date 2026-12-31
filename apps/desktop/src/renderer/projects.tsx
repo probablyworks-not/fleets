@@ -1,12 +1,30 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button, Icon } from "./components/primitives";
-import { SidebarNav } from "./components/navigation";
+import { TabSet } from "./components/navigation";
 import { createSerialQueue, folderDropError } from "./interaction-contract";
-import { SearchInput } from "./components/forms";
 import { Modal, ToastHost, notifyInfo } from "./components/overlays";
-import { Card, EmptyState, Skeleton } from "./components/surfaces";
+import { EmptyState, Skeleton } from "./components/surfaces";
+import { SessionSidebar } from "./components/session-sidebar";
+import {
+  Home,
+  ProjectRuns,
+  SessionBoard,
+  useTeamRecords,
+} from "./components/project-pages";
+import { MemoryWorkspace } from "./components/memory-workspace";
+import type { ContractConnection } from "./components/contract-workspace";
+import { record } from "./components/core-workspace";
+import { readTeam } from "./session-records";
+import {
+  AgentForm,
+  AgentPage,
+  AgentRoster,
+  type AgentView,
+} from "./components/agents-pages";
+import { ConductorChat } from "./components/conductor-chat";
 import {
   ConductorWorkspace,
   SessionWorkspace,
@@ -33,6 +51,7 @@ const unavailable = {
   code: "backend_unavailable",
   message: "Could not read the fixture. Try again.",
 };
+const none: readonly SessionView[] = [];
 async function request<T>(
   action: () => Promise<Result<T>> | undefined,
 ): Promise<Result<T>> {
@@ -45,6 +64,8 @@ async function request<T>(
 function ProjectsApp() {
   const [workspace, setWorkspace] = useState<{
     persistent: boolean;
+    saved: boolean;
+    chat: boolean;
     commit: string | null;
     reason: string;
     native: boolean;
@@ -68,8 +89,17 @@ function ProjectsApp() {
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [projectTab, setProjectTab] = useState("session");
+  const [agentView, setAgentView] = useState<AgentView>();
+  const [summaries, setSummaries] = useState<
+    Record<string, SessionView[] | null>
+  >({});
+  const [searchWanted, setSearchWanted] = useState(false);
+  const searchBox = useRef<HTMLDivElement>(null);
   const [conductorOpen, setConductorOpen] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const conductorToggle = useRef<HTMLButtonElement>(null);
   const [selectedSession, setSelectedSession] = useState<SessionView>();
   const [goalRows, setGoalRows] = useState<GoalView[]>();
@@ -205,6 +235,8 @@ function ProjectsApp() {
     setDrafts((previous) => ({ ...previous, [key]: value }));
   }
   function returnToSessions() {
+    setAgentView(undefined);
+    setSidebarOpen(false);
     setConductorOpen(false);
     setSelectedSession(undefined);
     if (active) void loadSessions(active);
@@ -271,14 +303,49 @@ function ProjectsApp() {
     } else setSessionError(`${result.error.message} (${result.error.code})`);
     setSessionLoading(false);
   }
+  /** A ticket the Conductor made, opened as its Session. */
+  async function openTicket(project: ProjectView, seshId: string) {
+    let after: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const result = await queue.current.run(() =>
+        request(() => window.podsProjects?.sessions(project.id, after)),
+      );
+      if (!result.ok) return setSessionError(result.error.message);
+      const session = result.result.find((entry) => entry.id === seshId);
+      if (session) {
+        setConductorOpen(false);
+        setSelectedSession(session);
+        return void loadSessions(project);
+      }
+      after = result.result.at(-1)?.id;
+      if (result.result.length < 50) return;
+    }
+  }
   function showProject(project: ProjectView) {
     setConductorOpen(false);
     setSelectedSession(undefined);
     setActive(project);
+    setAgentView(undefined);
+    setProjectTab("session");
     setQuery("");
     void loadSessions(project);
   }
+  function showSession(project: ProjectView, session: SessionView) {
+    if (project.id !== active?.id) showProject(project);
+    else setConductorOpen(false);
+    setSidebarOpen(false);
+    setAgentView(undefined);
+    setSelectedSession(session);
+  }
+  function openAgents(view: AgentView) {
+    setConductorOpen(false);
+    setSidebarOpen(false);
+    setSelectedSession(undefined);
+    setAgentView(view);
+  }
   function home() {
+    setAgentView(undefined);
+    setSidebarOpen(false);
     setConductorOpen(false);
     setSelectedSession(undefined);
     sessionGeneration.current++;
@@ -332,226 +399,452 @@ function ProjectsApp() {
         if (pending || open) return;
         if (action === "home") home();
         else if (action === "new-project") changeOpen(true);
-        else if (action === "toggle-sidebar") setCollapsed((value) => !value);
-        else if (action === "search")
-          document
-            .querySelector<HTMLInputElement>(
-              ".projects-section input[type=search]",
-            )
-            ?.focus();
+        else if (action === "toggle-sidebar")
+          setSidebarOpen((value) => !!active && !value);
+        else if (action === "search") {
+          // Search lives on Home, so ⌘K goes there first.
+          if (active) home();
+          setSearchWanted(true);
+        }
       }),
-    [pending, open, selected],
+    [pending, open, selected, active],
   );
-  const matches = (value: string) =>
-    value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  useEffect(() => {
+    if (!searchWanted || active) return;
+    const input = searchBox.current?.querySelector("input");
+    if (!input) return;
+    input.focus();
+    setSearchWanted(false);
+  }, [searchWanted, active, projects.length, loading]);
+  // Home says what is open in each project, from that project's own records.
+  useEffect(() => {
+    if (active) return;
+    let current = true;
+    void (async () => {
+      for (const project of projects) {
+        const result = await queue.current.latest(
+          () => current,
+          () => request(() => window.podsProjects?.sessions(project.id)),
+        );
+        if (!current) return;
+        if (result)
+          setSummaries((previous) => ({
+            ...previous,
+            [project.id]: result.ok
+              ? result.result
+              : (previous[project.id] ?? null),
+          }));
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [active?.id, projects]);
+  const onBoard =
+    !!active && !selectedSession && !agentView && projectTab === "session";
+  const teams = useTeamRecords(
+    onBoard ? sessions : none,
+    async (sessionId) => {
+      const projectId = active?.id;
+      if (!projectId) return;
+      const read = (operation: "team.status" | "plan.heads") =>
+        queue.current.run(() =>
+          request(() =>
+            window.podsProjects?.core({
+              projectId,
+              sessionId,
+              operation,
+              input: {},
+            }),
+          ),
+        );
+      const result = await read("team.status");
+      if (!result.ok) return;
+      const team = readTeam(record(result.result));
+      // A run that names a plan revision is compared with the plan as it is.
+      if (typeof team.planRevision !== "number") return team;
+      const heads = await read("plan.heads");
+      const revision = heads.ok
+        ? record(record(heads.result).plan).revision
+        : undefined;
+      return typeof revision === "number"
+        ? { ...team, currentPlanRevision: revision }
+        : team;
+    },
+    active?.id ?? "",
+  );
+  const sessionBoard = active && (
+    <section className="projects-section">
+      {sessionLoading && !sessions.length ? (
+        <Skeleton label="Loading Sessions" />
+      ) : sessionError ? (
+        <div role="alert" className="project-error">
+          {sessionError}
+          <Button onClick={() => void loadSessions(active)}>Retry</Button>
+        </div>
+      ) : !sessions.length ? (
+        <EmptyState
+          title="No sessions yet"
+          description="Tell the Conductor the outcome you want to start one."
+        />
+      ) : (
+        <>
+          <SessionBoard
+            sessions={sessions}
+            teams={teams}
+            onOpen={setSelectedSession}
+          />
+          {more && (
+            <Button
+              disabled={sessionLoading}
+              onClick={() => void loadSessions(active, sessions.at(-1)?.id)}
+            >
+              Load more
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+  const projectConnection: ContractConnection | undefined = active && {
+    projectId: active.id,
+    sessionId: "",
+    run: (action) => queue.current.run(() => action(window.podsProjects!)),
+  };
+  const projectPage = active && projectConnection && (
+    <TabSet
+      key={active.id}
+      label="Project"
+      defaultValue="session"
+      value={projectTab}
+      onValueChange={(tab) => {
+        setProjectTab(tab);
+        // A proposal covers the page; choosing a tab goes back to the page.
+        // The proposal is kept and returns with the Conductor.
+        if (flows[active.id]?.proposal || flows[active.id]?.receipt)
+          setConductorOpen(false);
+      }}
+      renderList={(list) =>
+        headerSlot ? createPortal(list, headerSlot) : list
+      }
+      items={[
+        {
+          id: "session",
+          label: "Session",
+          count: sessions.length
+            ? sessions.filter((s) => s.status === "draft").length
+            : undefined,
+          content: sessionBoard,
+        },
+        {
+          id: "runs",
+          label: "Runs",
+          content: (
+            <section className="projects-section">
+              <ProjectRuns
+                connection={projectConnection}
+                sessions={sessions}
+                onOpen={setSelectedSession}
+              />
+            </section>
+          ),
+        },
+        {
+          id: "memory",
+          label: "Memory",
+          content: (
+            <section className="projects-section">
+              <MemoryWorkspace
+                connection={projectConnection}
+                sessions={sessions}
+              />
+            </section>
+          ),
+        },
+      ]}
+    />
+  );
   return (
     <Tooltip.Provider>
       <div
         className="projects-shell"
-        data-sidebar-state={collapsed ? "collapsed" : "expanded"}
+        data-sidebar-state={sidebarOpen ? "expanded" : "collapsed"}
       >
         <header className="titlebar">
-          <div className="titlebar-left">
-            <strong>Pods</strong>
-            <span className="muted">
-              {workspace?.persistent
-                ? "Local backend test workspace"
-                : "Fixture workspace"}
-            </span>
-          </div>
-        </header>
-        <SidebarNav
-          label="Workspace"
-          activeId={active?.id ?? "home"}
-          collapsed={collapsed}
-          onCollapsedChange={setCollapsed}
-          items={[
-            { id: "home", title: "Home", icon: "layoutGrid" },
-            ...projects.map((project) => ({
-              id: project.id,
-              title: project.name,
-              icon: "folder" as const,
-            })),
-          ]}
-          onSelect={(id) => {
-            if (id === "home") home();
-            else {
-              const project = projects.find((row) => row.id === id);
-              if (project) showProject(project);
-            }
-          }}
-        />
-        <main className="projects-main">
-          {workspace?.persistent && (
-            <section
-              className="test-workspace-banner"
-              aria-label="Backend connection"
-            >
-              <strong>Local test workspace · data retained on close</strong>
-              <p>{workspace.reason}</p>
-              <p>
-                Backend:{" "}
-                <code>
-                  {workspace.commit ?? "Frontend baseline; no native commands"}
-                </code>
-              </p>
-              <p>
-                State: <code>{workspace.statePath}</code>
-              </p>
-              {workspace.native && (
-                <>
-                  <Button
-                    onClick={() =>
-                      void window.podsProjects
-                        ?.startNativeHost()
-                        .then((r) =>
-                          notifyInfo(r.ok ? r.result : r.error.message),
-                        )
-                    }
-                  >
-                    Start local native host
-                  </Button>
-                  <p>
-                    No agent starts with this button. Prepare and approve a
-                    launch in a Session separately.
-                  </p>
-                </>
-              )}
-            </section>
-          )}
-
-          <div className="projects-header">
-            <div>
+          {!selectedSession && (
+            <nav className="crumbs" aria-label="Breadcrumb">
               {active ? (
                 <>
-                  <Button size={24} variant="ghost" onClick={home}>
-                    <Icon name="chevronLeft" />
+                  <button
+                    type="button"
+                    className="crumb"
+                    data-crumb="home"
+                    onClick={home}
+                  >
                     Home
-                  </Button>
-                  <h1>{active.name}</h1>
-                  {(conductorOpen || selectedSession) && (
-                    <Button
-                      size={24}
-                      variant="ghost"
-                      onClick={returnToSessions}
-                    >
-                      <Icon name="chevronLeft" /> Sessions
-                    </Button>
+                  </button>
+                  <span className="crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  {agentView ? (
+                    <>
+                      <button
+                        type="button"
+                        className="crumb"
+                        data-crumb="project"
+                        onClick={returnToSessions}
+                      >
+                        {active.name}
+                      </button>
+                      <span className="crumb-sep" aria-hidden="true">
+                        /
+                      </span>
+                      {agentView.page === "roster" ? (
+                        <h1>Agents</h1>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="crumb"
+                            onClick={() => openAgents({ page: "roster" })}
+                          >
+                            Agents
+                          </button>
+                          <span className="crumb-sep" aria-hidden="true">
+                            /
+                          </span>
+                          <h1>
+                            {agentView.page === "new"
+                              ? "New agent"
+                              : (agentView.name ?? "Profile")}
+                          </h1>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <h1>{active.name}</h1>
                   )}
                 </>
               ) : (
                 <h1>Home</h1>
               )}
-            </div>
-            <div className="projects-ui2-actions">
-              {active && !selectedSession && (
-                <Button
-                  ref={conductorToggle}
-                  variant={conductorOpen ? "default" : "outline"}
-                  aria-expanded={conductorOpen}
-                  onClick={() => {
-                    if (conductorOpen) void loadSessions(active);
-                    setConductorOpen((value) => !value);
-                  }}
-                >
-                  <Icon name="crown" /> Conductor
-                </Button>
-              )}
-              <Modal
-                trigger="+ New project"
-                title="New project"
-                description={
-                  workspace?.persistent
-                    ? "Choose a local Git repository for explicit backend testing. Records persist; an agent requires separate launch consent."
-                    : "Register a disposable Git checkout in this fixture workspace."
-                }
-                open={open}
-                onOpenChange={changeOpen}
-                submitting={pending}
-                error={formError}
-                confirm={{
-                  label: "Create project",
-                  disabled: !selected,
-                  shortcut: true,
-                  onClick: () => {
-                    void register();
-                  },
+            </nav>
+          )}
+          <div className="header-slot" ref={setHeaderSlot} />
+          <div className="projects-ui2-actions">
+            {active && !selectedSession && agentView?.page === "roster" && (
+              <Button
+                variant="default"
+                onClick={() => openAgents({ page: "new" })}
+              >
+                <Icon name="plus" /> New agent
+              </Button>
+            )}
+            {active && !selectedSession && !agentView && (
+              <Button
+                variant="ghost"
+                onClick={() => openAgents({ page: "roster" })}
+              >
+                <Icon name="users" /> Agents
+              </Button>
+            )}
+            {active && !selectedSession && !agentView && (
+              <Button variant="ghost" onClick={() => setConductorOpen(true)}>
+                <Icon name="plus" /> New session
+              </Button>
+            )}
+            {active && !selectedSession && !agentView && (
+              <Button
+                ref={conductorToggle}
+                variant={conductorOpen ? "default" : "outline"}
+                aria-expanded={conductorOpen}
+                onClick={() => {
+                  if (conductorOpen) void loadSessions(active);
+                  setConductorOpen((value) => !value);
                 }}
               >
-                <div
-                  className="project-folder"
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = pending ? "none" : "copy";
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    if (pending) return;
-                    const files = event.dataTransfer.files;
-                    const item = Array.from(event.dataTransfer.items).find(
-                      (item) => item.kind === "file",
-                    );
-                    const error = folderDropError(
-                      files.length,
-                      item?.webkitGetAsEntry()?.isFile === true,
-                    );
-                    if (error) {
-                      setFormError(error);
-                      return;
-                    }
-                    // Capture the File before leaving the synchronous drop event.
-                    const file = files[0];
-                    void selectFolder(() => window.podsProjects?.drop(file));
-                  }}
-                >
-                  {selected ? (
-                    <>
-                      <Icon name="folderOpen" size={18} />
-                      <div>
-                        <strong>{selected.name}</strong>
-                        <p className="muted">
-                          {workspace?.persistent
+                <Icon name="crown" /> Conductor
+              </Button>
+            )}
+            <Modal
+              trigger="+ New project"
+              hideTrigger={!!active}
+              title="New project"
+              description={
+                workspace?.saved
+                  ? "Choose a project folder that uses Git. Agents work on separate branches and nothing is merged into your checkout."
+                  : workspace?.persistent
+                    ? "Choose a local Git repository for explicit backend testing. Records persist; an agent requires separate launch consent."
+                    : "Register a disposable Git checkout in this fixture workspace."
+              }
+              open={open}
+              onOpenChange={changeOpen}
+              submitting={pending}
+              error={formError}
+              confirm={{
+                label: "Create project",
+                disabled: !selected,
+                shortcut: true,
+                onClick: () => {
+                  void register();
+                },
+              }}
+            >
+              <div
+                className="project-folder"
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = pending ? "none" : "copy";
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (pending) return;
+                  const files = event.dataTransfer.files;
+                  const item = Array.from(event.dataTransfer.items).find(
+                    (item) => item.kind === "file",
+                  );
+                  const error = folderDropError(
+                    files.length,
+                    item?.webkitGetAsEntry()?.isFile === true,
+                  );
+                  if (error) {
+                    setFormError(error);
+                    return;
+                  }
+                  // Capture the File before leaving the synchronous drop event.
+                  const file = files[0];
+                  void selectFolder(() => window.podsProjects?.drop(file));
+                }}
+              >
+                {selected ? (
+                  <>
+                    <Icon name="folderOpen" size={18} />
+                    <div>
+                      <strong>{selected.name}</strong>
+                      <p className="muted">
+                        {workspace?.saved
+                          ? "Git repository on this Mac"
+                          : workspace?.persistent
                             ? "Local Git repository · selected for testing"
                             : "Disposable Git repository"}
-                        </p>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        onClick={discardSelection}
-                        disabled={pending}
-                        aria-label="Remove folder"
-                      >
-                        <Icon name="x" />
-                      </Button>
-                    </>
-                  ) : (
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      onClick={discardSelection}
+                      disabled={pending}
+                      aria-label="Remove folder"
+                    >
+                      <Icon name="x" />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Icon name="folder" size={20} />
+                    <span className="muted">
+                      {workspace?.persistent
+                        ? "Choose or drop a local Git repository"
+                        : "Choose or drop a fixture repository"}
+                    </span>
+                  </>
+                )}
+              </div>
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  void selectFolder(() => window.podsProjects?.choose());
+                }}
+              >
+                <Icon name="folderOpen" />
+                {selected ? "Choose another folder" : "Choose a folder"}
+              </Button>
+            </Modal>
+            {workspace?.persistent && (
+              <Modal
+                trigger={workspace.saved ? "Saved data" : "Test workspace"}
+                quiet
+                title={workspace.saved ? "Saved data" : "Local test workspace"}
+                description={
+                  workspace.saved
+                    ? "Kept when the app closes and across new builds."
+                    : "Records are kept when the app closes."
+                }
+                open={workspaceOpen}
+                onOpenChange={setWorkspaceOpen}
+                dismissLabel="Close"
+              >
+                <div className="workspace-info">
+                  <p>{workspace.reason}</p>
+                  <p>
+                    Backend:{" "}
+                    <code>
+                      {workspace.commit ??
+                        "Frontend baseline; no native commands"}
+                    </code>
+                  </p>
+                  <p>
+                    State: <code>{workspace.statePath}</code>
+                  </p>
+                  {workspace.native && (
                     <>
-                      <Icon name="folder" size={20} />
-                      <span className="muted">
-                        {workspace?.persistent
-                          ? "Choose or drop a local Git repository"
-                          : "Choose or drop a fixture repository"}
-                      </span>
+                      <Button
+                        onClick={() =>
+                          // Queued so it cannot collide with a running command.
+                          void queue.current
+                            .run(() =>
+                              request(() =>
+                                window.podsProjects?.startNativeHost(),
+                              ),
+                            )
+                            .then((r) =>
+                              notifyInfo(r.ok ? r.result : r.error.message),
+                            )
+                        }
+                      >
+                        Start local native host
+                      </Button>
+                      <p className="muted">
+                        No agent starts with this button. Prepare and approve a
+                        launch in a Session separately.
+                      </p>
                     </>
                   )}
                 </div>
-                <Button
-                  disabled={pending}
-                  onClick={() => {
-                    void selectFolder(() => window.podsProjects?.choose());
-                  }}
-                >
-                  <Icon name="folderOpen" />
-                  {selected ? "Choose another folder" : "Choose a folder"}
-                </Button>
               </Modal>
-            </div>
+            )}
           </div>
+        </header>
+        {active && (
+          <SessionSidebar
+            projectName={active.name}
+            sessions={sessions}
+            activeId={selectedSession?.id}
+            open={sidebarOpen}
+            onOpenChange={setSidebarOpen}
+            onHome={home}
+            onProject={returnToSessions}
+            onOpen={(session) => showSession(active, session)}
+          />
+        )}
+        <main
+          className="projects-main"
+          data-dock={
+            active && conductorOpen && !selectedSession ? "open" : undefined
+          }
+        >
           {active && selectedSession ? (
             <section className="projects-section">
               <SessionWorkspace
                 key={active.id + ":" + selectedSession.id}
                 session={selectedSession}
+                headerSlot={headerSlot}
+                onOpenAgent={(agentId) =>
+                  openAgents(
+                    agentId ? { page: "agent", agentId } : { page: "new" },
+                  )
+                }
+                projectName={active.name}
+                onBack={returnToSessions}
                 connection={{
                   projectId: active.id,
                   sessionId: selectedSession.id,
@@ -590,15 +883,56 @@ function ProjectsApp() {
                 }
               />
             </section>
+          ) : active && agentView && projectConnection ? (
+            <section className="projects-section">
+              {agentView.page === "roster" ? (
+                <AgentRoster
+                  connection={projectConnection}
+                  projectName={active.name}
+                  onView={openAgents}
+                />
+              ) : agentView.page === "agent" ? (
+                <AgentPage
+                  key={agentView.agentId}
+                  connection={projectConnection}
+                  agentId={agentView.agentId}
+                  sessions={sessions}
+                  onView={openAgents}
+                  onOpenSession={(session) => showSession(active, session)}
+                />
+              ) : (
+                <AgentForm
+                  key={active.id}
+                  connection={projectConnection}
+                  projectName={active.name}
+                  onView={openAgents}
+                />
+              )}
+            </section>
           ) : active && conductorOpen ? (
             <section className="projects-section">
               <ConductorWorkspace
                 key={active.id}
                 persistent={workspace?.persistent}
+                chat={
+                  workspace?.chat && projectConnection ? (
+                    <ConductorChat
+                      connection={projectConnection}
+                      projectName={active.name}
+                      draft={drafts[`conductor:${active.id}`] ?? ""}
+                      onDraftChange={(value) =>
+                        writeDraft(`conductor:${active.id}`, value)
+                      }
+                      onTicket={() => void loadSessions(active)}
+                      onOpenTicket={(seshId) => void openTicket(active, seshId)}
+                    />
+                  ) : undefined
+                }
                 connection={{
                   projectId: active.id,
                   sessionId: "",
-                  run: (action) => action(window.podsProjects!),
+                  run: (action) =>
+                    queue.current.run(() => action(window.podsProjects!)),
                 }}
                 project={active}
                 flow={flows[active.id] ?? {}}
@@ -622,69 +956,12 @@ function ProjectsApp() {
                   void loadSessions(active);
                   conductorToggle.current?.focus();
                 }}
-              />
+              >
+                {projectPage}
+              </ConductorWorkspace>
             </section>
           ) : active ? (
-            <section className="projects-section">
-              <div className="projects-section-head">
-                <h2>Sessions</h2>
-                <SearchInput
-                  label="Search loaded Sessions"
-                  placeholder="Search Sessions"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
-              {sessionLoading && !sessions.length ? (
-                <Skeleton label="Loading Sessions" />
-              ) : sessionError ? (
-                <div role="alert" className="project-error">
-                  {sessionError}
-                  <Button onClick={() => void loadSessions(active)}>
-                    Retry
-                  </Button>
-                </div>
-              ) : !sessions.length ? (
-                <EmptyState
-                  title="No sessions yet"
-                  description="This repository has no registered Sessions."
-                />
-              ) : (
-                <div className="session-rows">
-                  {sessions
-                    .filter((row) => matches(row.title))
-                    .map((row) => (
-                      <button
-                        type="button"
-                        className="session-row"
-                        data-session-id={row.id}
-                        key={row.id}
-                        onClick={() => setSelectedSession(row)}
-                      >
-                        <Icon name="message" />
-                        <strong>{row.title}</strong>
-                        <span className="muted">
-                          {row.status === "draft" ? "Draft" : "Canceled"}
-                        </span>
-                        <Icon name="chevronRight" />
-                      </button>
-                    ))}
-                  {!sessions.some((row) => matches(row.title)) && (
-                    <p className="muted">Nothing matches your search.</p>
-                  )}
-                  {more && (
-                    <Button
-                      disabled={sessionLoading}
-                      onClick={() =>
-                        void loadSessions(active, sessions.at(-1)?.id)
-                      }
-                    >
-                      Load more
-                    </Button>
-                  )}
-                </div>
-              )}
-            </section>
+            projectPage
           ) : (
             <section className="projects-section">
               {loading ? (
@@ -699,8 +976,9 @@ function ProjectsApp() {
                   <Icon name="folder" size={28} />
                   <h2>Point Pods at a checkout</h2>
                   <p className="muted">
-                    Start by registering a disposable Git repository. Nothing
-                    runs or changes in your real projects.
+                    {workspace?.saved
+                      ? "Start by adding a project folder that uses Git. Adding it changes nothing in it."
+                      : "Start by registering a disposable Git repository. Nothing runs or changes in your real projects."}
                   </p>
                   <Button variant="default" onClick={() => changeOpen(true)}>
                     <Icon name="folderOpen" />
@@ -708,33 +986,15 @@ function ProjectsApp() {
                   </Button>
                 </div>
               ) : (
-                <>
-                  <div className="projects-section-head">
-                    <h2>Projects</h2>
-                    <SearchInput
-                      label="Search projects"
-                      placeholder="Search projects"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                  </div>
-                  <div className="project-cards">
-                    {projects
-                      .filter((project) => matches(project.name))
-                      .map((project) => (
-                        <Card
-                          title={project.name}
-                          key={project.id}
-                          onClick={() => showProject(project)}
-                        >
-                          <Icon name="folder" /> Disposable repository
-                        </Card>
-                      ))}
-                  </div>
-                  {!projects.some((project) => matches(project.name)) && (
-                    <p className="muted">Nothing matches your search.</p>
-                  )}
-                </>
+                <Home
+                  projects={projects}
+                  summaries={summaries}
+                  query={query}
+                  onQuery={setQuery}
+                  searchRef={searchBox}
+                  onProject={showProject}
+                  onSession={showSession}
+                />
               )}
             </section>
           )}

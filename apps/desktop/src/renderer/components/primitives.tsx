@@ -60,10 +60,12 @@ export function IconButton({
   name,
   label,
   onClick,
+  disabled,
 }: {
   name: PodsIconName;
   label: string;
   onClick?: () => void;
+  disabled?: boolean;
 }) {
   return (
     <Tooltip.Root>
@@ -75,6 +77,7 @@ export function IconButton({
             aria-label={label}
             className="icon-button"
             onClick={onClick}
+            disabled={disabled}
           />
         }
       >

@@ -1,4 +1,4 @@
-import { safelyQuitHost } from "./host-lifecycle.mjs";
+import { closeHidesWindow, safelyQuitHost } from "./host-lifecycle.mjs";
 import {
   app,
   BrowserWindow,
@@ -10,8 +10,8 @@ import {
 } from "electron";
 import { execFile } from "node:child_process";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 const coreSmoke = process.env.PODS_CORE_SMOKE === "1";
@@ -34,7 +34,9 @@ function trace(stage: string) {
 trace("main entry loaded");
 const here = dirname(fileURLToPath(import.meta.url));
 const desktop = resolve(here, "../..");
-const renderer = resolve(desktop, "dist/renderer");
+// Resolved from this file so a build written elsewhere loads its own renderer.
+const renderer = resolve(here, "../renderer");
+const captureMode = process.env.PODS_CAPTURE === "1";
 const page = pathToFileURL(
   join(
     renderer,
@@ -58,10 +60,12 @@ if (
   !fixture ||
   !node ||
   realpathSync(fixture) !== fixture ||
-  dirname(fixture) !== realpathSync(tmpdir()) ||
-  !/^pods-ui-fixture-[a-zA-Z0-9]+$/.test(
-    fixture.slice(dirname(fixture).length + 1),
-  ) ||
+  // A temporary fixture, or the saved data folder the launcher named.
+  (fixture !== process.env.PODS_DESKTOP_SAVED &&
+    (dirname(fixture) !== realpathSync(tmpdir()) ||
+      !/^pods-ui-fixture-[a-zA-Z0-9]+$/.test(
+        fixture.slice(dirname(fixture).length + 1),
+      ))) ||
   !lstatSync(fixture).isDirectory() ||
   lstatSync(fixture).uid !== process.getuid?.() ||
   (lstatSync(fixture).mode & 0o077) !== 0 ||
@@ -149,6 +153,9 @@ async function start() {
       webSecurity: true,
       webviewTag: false,
       devTools: true,
+      // A closed window keeps a team run advancing; a throttled timer would
+      // slow each hand-off to about a minute.
+      backgroundThrottling: false,
     },
   });
   trace("window created");
@@ -216,6 +223,7 @@ async function start() {
     }
   });
   let runCoreSmoke: (() => Promise<boolean>) | undefined;
+  let runCapture: (() => Promise<boolean>) | undefined;
   if (projectsMode) {
     const { createProjectsFixture } = await import("./projects-fixture.mjs");
     const projects = createProjectsFixture(
@@ -226,6 +234,7 @@ async function start() {
       false,
       {
         persistent: persistentTest,
+        saved: process.env.PODS_DESKTOP_SAVED === fixturePath,
         commit: process.env.PODS_DESKTOP_COMMIT || undefined,
         snapshot: process.env.PODS_DESKTOP_SNAPSHOT || undefined,
         home: process.env.HOME,
@@ -246,11 +255,11 @@ async function start() {
           confirm: async (active) => {
             const decision = await dialog.showMessageBox({
               type: "warning",
-              title: "Interrupt active work?",
+              title: "Stop active work?",
               message:
                 "Quitting stops the local host and interrupts unsettled work.",
               detail: active.join("\n"),
-              buttons: ["Keep working", "Interrupt and quit"],
+              buttons: ["Cancel", "Stop and quit"],
               defaultId: 0,
               cancelId: 0,
             });
@@ -278,6 +287,15 @@ async function start() {
           projects,
           fixturePath,
           desktop,
+        );
+    if (captureMode)
+      runCapture = async () =>
+        (await import("./native-capture.mjs")).runNativeCapture(
+          window!,
+          projects,
+          fixturePath,
+          desktop,
+          basename(resolve(here, "..")),
         );
     const allowed = (event: Electron.IpcMainInvokeEvent) =>
       event.sender === contents &&
@@ -343,8 +361,12 @@ async function start() {
               return join(projects.pickerRoot, "Captions");
             if (!window) return null;
             const result = await dialog.showOpenDialog(window, {
-              title: "Choose a disposable project",
-              defaultPath: projects.pickerRoot,
+              ...(process.env.PODS_DESKTOP_SAVED
+                ? { title: "Choose a project folder", defaultPath: homedir() }
+                : {
+                    title: "Choose a disposable project",
+                    defaultPath: projects.pickerRoot,
+                  }),
               properties: ["openDirectory"],
             });
             return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -364,7 +386,10 @@ async function start() {
         : denied,
     );
     const send = (action: string) => {
-      if (!contents.isDestroyed()) contents.send("pods:projects-menu", action);
+      if (contents.isDestroyed()) return;
+      // A menu command acts on a window the person can see.
+      if (window && !window.isVisible()) window.show();
+      contents.send("pods:projects-menu", action);
     };
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
@@ -525,13 +550,24 @@ async function start() {
         : denied,
     );
   }
-  window.once("ready-to-show", () => window?.show());
+  // Capture must not take focus away from whatever the person is doing.
+  window.once("ready-to-show", () =>
+    captureMode ? window?.showInactive() : window?.show(),
+  );
   window.on("close", (event) => {
-    if (persistentTest && !quitAllowed) {
+    if (closeHidesWindow(persistentTest, quitAllowed, process.platform)) {
+      event.preventDefault();
+      // Hiding a full-screen window leaves an empty Space behind.
+      if (window?.isFullScreen()) {
+        window.once("leave-full-screen", () => window?.hide());
+        window.setFullScreen(false);
+      } else window?.hide();
+    } else if (persistentTest && !quitAllowed) {
       event.preventDefault();
       app.quit();
     }
   });
+  app.on("activate", () => window?.show());
   window.on("closed", () => {
     window = undefined;
   });
@@ -540,7 +576,10 @@ async function start() {
   await window.loadURL(page);
   trace("renderer load completed");
 
-  if (coreSmoke && runCoreSmoke) {
+  if (runCapture) {
+    const passed = await runCapture();
+    app.exit(passed ? 0 : 1);
+  } else if (coreSmoke && runCoreSmoke) {
     const passed = await runCoreSmoke();
     app.exit(passed ? 0 : 1);
   } else if (projectStage) {

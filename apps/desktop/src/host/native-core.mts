@@ -7,10 +7,24 @@ import { fingerprintDesktopBuild } from "./native-evidence.mts";
 // Opt-in native test. All records are real disposable CLI records; no provider is started.
 export async function runNativeCore(
   window: BrowserWindow,
-  api: ReturnType<typeof createProjectsFixture>,
+  host: ReturnType<typeof createProjectsFixture>,
   fixture: string,
   desktop: string,
 ) {
+  // The host runs one command at a time and the screen on show is loading too.
+  const api = new Proxy(host, {
+    get(target, key) {
+      const member = Reflect.get(target, key);
+      if (typeof member !== "function") return member;
+      return async (...args: unknown[]) => {
+        for (let i = 0; ; i++) {
+          const reply = await member(...args);
+          if (reply?.error?.code !== "busy" || i === 50) return reply;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      };
+    },
+  });
   const checks: Record<string, boolean> = {},
     build = fingerprintDesktopBuild(desktop);
   let failure: string | undefined;
@@ -33,7 +47,13 @@ export async function runNativeCore(
     if (!value) throw Error(name);
   };
   async function capture(name: string) {
-    const image = await window.webContents.capturePage();
+    await new Promise((r) => setTimeout(r, 300)); // let the change paint
+    // A window covered by another app is not painting, so the first request
+    // can fail with UnknownVizError; asking wakes it. One retry, no more.
+    const image = await window.webContents.capturePage().catch(async () => {
+      await new Promise((r) => setTimeout(r, 700));
+      return window.webContents.capturePage();
+    });
     const bytes = image.toPNG();
     writeFileSync(join(fixture, name + ".png"), bytes);
     evidence[name] = {
@@ -125,7 +145,12 @@ export async function runNativeCore(
         `document.querySelector('.project-cards')?.innerText.includes('Captions')===true`,
       ),
     );
-    assert("openProject", await click("Captions"));
+    assert(
+      "openProject",
+      await script<boolean>(
+        `(()=>{const b=[...document.querySelectorAll('.project-cards button')].find(b=>b.textContent.startsWith('Captions'));if(!b)return false;b.click();return true;})()`,
+      ),
+    );
     assert(
       "sessionVisible",
       await wait(
@@ -142,7 +167,21 @@ export async function runNativeCore(
       "sessionWorkspace",
       await wait(`!!document.querySelector('.session-workspace')`),
     );
-    assert("agentsTab", await click("Agents"));
+    // Agent management is a dialog opened from the Team screen.
+    // Opening a Session reads its records one command at a time, so on a busy
+    // machine the team takes longer than a single ten second wait to appear.
+    const teamShown = async () => {
+      for (let i = 0; i < 3; i++)
+        if (await wait(`document.body.innerText.includes('Add agents')`))
+          return true;
+      return false;
+    };
+    assert(
+      "agentsTab",
+      (await click("Team")) &&
+        (await teamShown()) &&
+        (await click("Add agents")),
+    );
     assert(
       "agentsLoadingSettled",
       await wait(`document.body.innerText.includes('No project agents')`),
@@ -152,21 +191,25 @@ export async function runNativeCore(
       await wait(`document.body.innerText.includes('Host: unavailable')`),
     );
     await capture("core-agents");
-    assert("teamTab", await click("Team and tasks"));
+    assert("teamTab", (await click("Close")) && (await click("Team")));
     assert(
       "teamPlanCurrent",
       await wait(
         `document.body.innerText.includes('src/math.ts')||document.body.innerText.includes('Current plan')`,
       ),
     );
+    await capture("core-team");
+    // Consent to run the team is a decision in the conversation.
+    await click("Conversation");
     assert(
       "teamConsentExplicit",
       await script<boolean>(
         `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Run ready tasks');return !!b&&b.disabled;})()`,
       ),
     );
-    await capture("core-team");
+    await capture("core-conversation");
     assert("memoryTab", await click("Memory"));
+    assert("mapSection", await click("Map"));
     assert(
       "atlasSnapshot",
       await wait(`document.body.innerText.includes('Current topology')`),
@@ -176,7 +219,7 @@ export async function runNativeCore(
       await wait(`document.body.innerText.includes('src/math.ts')`),
     );
     await capture("core-memory");
-    assert("knowledgeTab", await click("Knowledge"));
+    assert("knowledgeTab", await click("Knowledge records"));
     assert(
       "knowledgeScope",
       await wait(`document.body.innerText.includes('Shared knowledge')`),
@@ -189,6 +232,14 @@ export async function runNativeCore(
         `document.documentElement.scrollWidth<=window.innerWidth`,
       ),
     );
+    // MAC-07: Close window must leave the app and its work running.
+    window.close();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert(
+      "closeKeepsAppRunning",
+      !window.isDestroyed() && !window.isVisible(),
+    );
+    window.show();
     assert(
       "buildStable",
       fingerprintDesktopBuild(desktop).sha256 === build.sha256,

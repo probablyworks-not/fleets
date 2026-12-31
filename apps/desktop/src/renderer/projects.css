@@ -1,45 +1,16 @@
 .projects-shell {
   height: 100vh;
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr);
-}
-.projects-shell[data-sidebar-state="collapsed"] {
-  grid-template-columns: 44px minmax(0, 1fr);
-}
-.projects-shell .sidebar-item-title,
-.sidebar-peek .sidebar-item-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.projects-shell .sidebar svg,
-.sidebar-peek svg {
-  flex-shrink: 0;
 }
 .projects-main {
   overflow: auto;
-  padding: 32px 40px;
-}
-.projects-header {
-  max-width: 1100px;
-  margin: 0 auto 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
+  padding: 24px 40px;
 }
 .projects-section {
   max-width: 1100px;
   margin: 0 auto;
-}
-.projects-section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  gap: 12px;
 }
 .project-empty {
   min-height: 252px;
@@ -73,14 +44,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.project-cards .muted {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.projects-section-head .field {
-  width: 220px;
 }
 .project-error {
   display: flex;
@@ -121,14 +84,56 @@
   white-space: nowrap;
 }
 
-.test-workspace-banner {
-  max-width: 1100px;
-  margin: 0 auto 24px;
-  padding: 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--card);
+.projects-shell .titlebar {
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.projects-shell .titlebar button {
+  -webkit-app-region: no-drag;
+}
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.crumbs h1 {
+  margin: 0;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumb {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.crumb:hover {
+  color: var(--foreground);
+}
+.crumb-sep {
+  color: var(--muted-foreground);
+}
+.header-slot {
+  flex: 1;
+  min-width: 0;
+}
+.workspace-info {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
   overflow-wrap: anywhere;
+}
+.projects-main[data-dock="open"] {
+  padding: 16px 12px 12px 24px;
+}
+.projects-main[data-dock="open"] > .projects-section {
+  max-width: none;
+  height: 100%;
 }
 .execution-grid {
   display: grid;
@@ -171,4 +176,298 @@
   .execution-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* IX-F3.1-22: the sidebar waits at the left edge and slides over the page. */
+.side-edge {
+  position: fixed;
+  top: 40px;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  z-index: 20;
+}
+.side-edge:focus-visible {
+  width: 32px;
+  opacity: 1;
+  background: var(--sidebar);
+}
+.side-panel {
+  position: fixed;
+  top: 40px;
+  bottom: 0;
+  left: 0;
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding: 12px 8px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  box-shadow: 8px 0 24px rgb(0 0 0 / 0.35);
+  z-index: 30;
+  animation: side-in 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes side-in {
+  from {
+    transform: translateX(-16px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-panel {
+    animation: none;
+  }
+}
+.side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px 8px;
+}
+.side-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.side-row:hover,
+.side-row[aria-current="location"] {
+  background: var(--g4);
+}
+.side-row svg {
+  flex-shrink: 0;
+}
+.side-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-label {
+  margin: 12px 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+summary.side-label {
+  cursor: default;
+}
+
+/* F2.2: three lanes, one card per Session. */
+.session-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar);
+  min-width: 0;
+}
+.lane > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 4px;
+  color: var(--muted-foreground);
+}
+.lane h2 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.lane > header span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lane-empty {
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+.session-board button.work-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+}
+.session-board button.work-card:hover {
+  background: var(--g4);
+  border-color: var(--border-strong);
+}
+.work-card strong {
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.work-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.work-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.work-state[data-tone="pass"] {
+  color: var(--state-pass);
+}
+.work-state[data-tone="attention"] {
+  color: var(--state-attn);
+}
+
+.run-rows,
+.result-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.run-rows li + li,
+.result-rows li + li {
+  border-top: 1px solid var(--border);
+}
+.run-rows button,
+.result-rows button {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.run-rows button {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto 88px 32px;
+}
+.result-rows button {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.result-main {
+  display: grid;
+  min-width: 0;
+}
+.result-main > span {
+  font-size: 12px;
+}
+.run-rows button:not(:disabled):hover,
+.result-rows button:hover {
+  background: var(--g4);
+}
+.run-rows strong,
+.run-rows span,
+.result-rows strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* F2.1 Home. */
+.home {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.home-search {
+  max-width: 360px;
+}
+.home-search > .field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.home section[aria-label="Results"] .home-head {
+  justify-content: space-between;
+}
+.home-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.home-head h2 {
+  margin: 0;
+  font-size: 13.5px;
+}
+.project-cards .content-card > .muted {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+.project-cards .content-card {
+  position: relative;
+  min-height: 92px;
+}
+.project-cards .content-card strong {
+  padding-right: 64px;
+}
+.project-cards .content-card > .muted > span:first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.project-cards .card-count {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* F2.2: the project's tabs sit in the header beside its name. */
+.header-slot:has(> .tab-list) {
+  display: flex;
+  align-self: stretch;
+}
+.header-slot > .tab-list {
+  border-bottom: 0;
+  margin-left: 16px;
+}
+.header-slot > .tab-list > .tab {
+  -webkit-app-region: no-drag;
+  padding: 0 4px;
 }
