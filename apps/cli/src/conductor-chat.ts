@@ -6,6 +6,10 @@
  * Conductor uses no tool: it is told about the project, may ask once for
  * tracked files, and its suggestions change nothing until the person creates a
  * ticket from one.
+ *
+ * For a ticket it may also propose who does the work and how it is checked
+ * (CON-04). That is one more turn of the same kind; only the person's approval
+ * of what they read records and starts anything.
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -17,7 +21,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { seshService } from "@flock/domain";
+import { evidenceDigest, seshService } from "@flock/domain";
 import { trackedFiles } from "@flock/integrations";
 import {
   chatPrompt,
@@ -27,18 +31,35 @@ import {
   isTerminal,
   maxChatMessage,
   parseChatReply,
+  parseTeamReply,
   t3WorkflowScheduler,
+  teamPrompt,
 } from "@flock/runtime";
-import type { ChatBrief, ChatTicket, ProviderDriver } from "@flock/runtime";
+import type {
+  ChatBrief,
+  ChatTicket,
+  ProviderDriver,
+  TeamPlan,
+} from "@flock/runtime";
 import {
   immediateTransaction,
   sqliteCommandJournal,
+  sqliteAcceptance,
   sqliteConductorLog,
   sqliteProjects,
   sqliteSeshes,
 } from "@flock/store";
 import type { ConductorEvent } from "@flock/store";
 import { agentsOf } from "./agents.ts";
+import {
+  liveGrant,
+  repairsPerTask,
+  runMinutes,
+  startTeam,
+  teamRun,
+  teamStep,
+} from "./conductor-team.ts";
+import type { TeamContext } from "./conductor-team.ts";
 import { choice, CliError, integer, string } from "./inputs.ts";
 import { agentThread, fitProvider } from "./native-agent.ts";
 import { nativeHost } from "./native-host.ts";
@@ -50,6 +71,10 @@ export const conductorChatCommands = [
   "conductor.chat.status",
   "conductor.chat.stop",
   "conductor.chat.ticket",
+  "conductor.team.propose",
+  "conductor.team.start",
+  "conductor.team.advance",
+  "conductor.team.stop",
 ] as const;
 export type ConductorChatCommand = (typeof conductorChatCommands)[number];
 
@@ -65,13 +90,26 @@ type Started = Choice &
     actor: string;
     environmentId: string;
     workdir: string;
+    /** Set on a turn that plans the team for one ticket. */
+    seshId?: string;
   }>;
+type Proposal = Readonly<{
+  seshId: string;
+  planRevision: number;
+  goalId: string;
+  goalRevision: number;
+  plan: TeamPlan | null;
+  problem: string | null;
+  digest: string;
+}>;
+type Teamed = Readonly<{ seshId: string; grantId: string }>;
 type Read = Readonly<{ paths: readonly string[]; workdir: string }>;
 type Reply = Readonly<{
   reply: string;
   tickets: readonly ChatTicket[];
   dropped: number;
   model: string;
+  team?: Proposal;
 }>;
 
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -137,6 +175,19 @@ export async function conductorChatDispatch(
           ...ticket,
           seshId: created.find((c) => c.index === index)?.seshId,
         })),
+        ...(started.seshId ? { seshId: started.seshId } : {}),
+        ...(reply?.team
+          ? {
+              team: {
+                digest: reply.team.digest,
+                problem: reply.team.problem,
+                plan: reply.team.plan,
+                runMinutes,
+                repairs: repairsPerTask,
+                grantId: find<Teamed>(events, "team.started")?.grantId,
+              },
+            }
+          : {}),
       };
     });
     // Older turns stay in the log; only what fits one reply is sent back.
@@ -176,11 +227,23 @@ export async function conductorChatDispatch(
     }
   }
 
+  /** What the person asked for on a ticket, with the goal it came from. */
+  function ticketOf(seshId: string) {
+    const sesh = seshes.get(projectId, seshId);
+    if (sesh.status !== "draft")
+      throw new CliError("invalid_state", "That ticket is canceled");
+    const goal = seshes.listGoals(projectId, seshId, "", 1)[0];
+    if (!goal)
+      throw new CliError("invalid_state", "That ticket has no goal yet");
+    return { sesh, goal };
+  }
+
   function brief(
     turnKey: string,
     message: string,
     wanted: readonly string[],
     mayRead: boolean,
+    seshId?: string,
   ): { prompt: string; opened: string[] } {
     const all = trackedFiles(root).filter((path) => !isSecretPath(path));
     const tracked = new Set(all);
@@ -206,6 +269,28 @@ export async function conductorChatDispatch(
         readTracked(path, tracked, 12_000) ??
         "(not available: not a tracked text file that may be read)",
     }));
+    const about = {
+      projectName: basename(root),
+      files,
+      filesOmitted: all.length - files.length,
+      documents,
+      opened,
+      mayRead,
+    };
+    if (seshId) {
+      const { sesh, goal } = ticketOf(seshId);
+      return {
+        opened: opened.map((doc) => doc.path),
+        prompt: teamPrompt({
+          ...about,
+          ticket: {
+            title: sesh.title,
+            goal: goal.intent,
+            doneWhen: goal.examples ?? [],
+          },
+        }),
+      };
+    }
     const tickets = seshes.list(projectId, "", 100).map((sesh) => {
       const goal = seshes.listGoals(projectId, sesh.id, "", 1)[0];
       const team = log.lastTeamEvent(projectId, sesh.id);
@@ -244,18 +329,13 @@ export async function conductorChatDispatch(
     return {
       opened: opened.map((doc) => doc.path),
       prompt: chatPrompt({
-        projectName: basename(root),
-        files,
-        filesOmitted: all.length - files.length,
-        documents,
+        ...about,
         tickets,
         agents: agentsOf(db, clock)
           .list(projectId)
           .filter((agent) => agent.status === "active")
           .map(({ name, role, model }) => ({ name, role, model })),
         history,
-        opened,
-        mayRead,
         message,
       }),
     };
@@ -279,7 +359,7 @@ export async function conductorChatDispatch(
 
   const fail = (turnKey: string, reason: string) => {
     record(turnKey, "turn.failed", { reason });
-    return view();
+    return withRuns();
   };
 
   /** Sends one step. An unknown outcome is looked up later, never resent. */
@@ -301,7 +381,9 @@ export async function conductorChatDispatch(
       workdir,
     ]);
     if (added.exitCode !== 0) {
-      fail(turnKey, "The agent engine refused the folder; nothing was sent");
+      record(turnKey, "turn.failed", {
+        reason: "The agent engine refused the folder; nothing was sent",
+      });
       return;
     }
     try {
@@ -326,13 +408,96 @@ export async function conductorChatDispatch(
     }
   }
 
-  if (command === "conductor.chat.get") return view();
+  const context: TeamContext = {
+    db,
+    stateDirectory,
+    actor,
+    projectId,
+    root,
+    hostFactory,
+    clock,
+  };
 
-  if (command === "conductor.chat.send") {
+  /** The view with what each started team has done since. */
+  async function withRuns(waiting: Record<string, number> = {}) {
+    const seen = view();
+    const messages = await Promise.all(
+      seen.messages.map(async (message) => {
+        const team = "team" in message ? message.team : undefined;
+        if (!team?.grantId || !message.seshId) return message;
+        const run = await teamRun(context, message.seshId, team.grantId);
+        return {
+          ...message,
+          team: { ...team, run, waiting: waiting[team.grantId] ?? 0 },
+        };
+      }),
+    );
+    return { ...seen, messages };
+  }
+
+  if (command === "conductor.chat.get") return withRuns();
+
+  if (
+    command === "conductor.team.start" ||
+    command === "conductor.team.advance" ||
+    command === "conductor.team.stop"
+  ) {
+    const turnKey = string(input.turnKey);
+    const events = log.turn(projectId, turnKey);
+    const reply = find<Reply>(events, "turn.reply");
+    const proposal = reply?.team;
+    if (!proposal?.plan)
+      throw new CliError("not_found", "The Conductor proposed no team there");
+    let grantId = find<Teamed>(events, "team.started")?.grantId;
+    if (command === "conductor.team.start") {
+      if (string(input.digest) !== proposal.digest)
+        throw new CliError(
+          "stale_revision",
+          "That is not the proposal you were shown",
+        );
+      if (!grantId) {
+        const started = find<Started>(events, "turn.started")!;
+        ({ grantId } = await startTeam(context, {
+          turnKey,
+          seshId: proposal.seshId,
+          planRevision: proposal.planRevision,
+          goalId: proposal.goalId,
+          goalRevision: proposal.goalRevision,
+          instanceId: started.instanceId,
+          model: started.model,
+          effort: started.effort,
+          plan: proposal.plan,
+        }));
+        record(turnKey, "team.started", {
+          seshId: proposal.seshId,
+          grantId,
+          actor,
+        });
+      }
+      return withRuns();
+    }
+    if (!grantId)
+      throw new CliError("invalid_state", "That team has not been started");
+    const result = await teamStep(
+      context,
+      command === "conductor.team.stop" ? "team.stop" : "team.advance",
+      { seshId: proposal.seshId, grantId },
+    );
+    return withRuns({ [grantId]: result.approvals?.length ?? 0 });
+  }
+
+  if (
+    command === "conductor.chat.send" ||
+    command === "conductor.team.propose"
+  ) {
+    const seshId =
+      command === "conductor.team.propose" ? string(input.seshId) : undefined;
     const key = string(input.idempotencyKey);
     if (!keyPattern.test(key))
       throw new CliError("invalid_input", "Invalid message key");
-    const text = string(input.text).trim();
+    const text = seshId
+      ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
+      : string(input.text).trim();
     if (!text || text.length > maxChatMessage)
       throw new CliError(
         "invalid_input",
@@ -341,13 +506,18 @@ export async function conductorChatDispatch(
     const turnKey = sha(JSON.stringify([projectId, key])).slice(0, 24);
     const before = find<Started>(log.turn(projectId, turnKey), "turn.started");
     if (before) {
-      if (before.text !== text)
+      if (before.text !== text || before.seshId !== seshId)
         throw new CliError(
           "invalid_state",
           "That message key was used for another message",
         );
-      return view();
+      return withRuns();
     }
+    if (seshId && liveGrant(context, seshId))
+      throw new CliError(
+        "invalid_state",
+        "This ticket already has a team run; stop it first",
+      );
     const busy = () => {
       if (active() !== null)
         throw new CliError(
@@ -368,7 +538,7 @@ export async function conductorChatDispatch(
         now(),
       ),
     };
-    const { prompt } = brief(turnKey, text, [], true);
+    const { prompt } = brief(turnKey, text, [], true, seshId);
     const workdir = folder(turnKey, 1);
     immediateTransaction(db, () => {
       busy();
@@ -379,10 +549,11 @@ export async function conductorChatDispatch(
         environmentId: host.environmentId,
         workdir,
         payloadDigest: sha(prompt),
+        ...(seshId ? { seshId } : {}),
       });
     });
     await dispatch(host, turnKey, 1, chosen, workdir, prompt);
-    return view();
+    return withRuns();
   }
 
   if (command === "conductor.chat.ticket") {
@@ -397,7 +568,7 @@ export async function conductorChatDispatch(
         e.type === "ticket.created" &&
         (e.payload as { index: number }).index === index,
     );
-    if (made) return view();
+    if (made) return withRuns();
     const commandKey = `ticket-${turnKey}-${index}`;
     // Replayable: a repeat registers nothing new and adds no second goal.
     const { event } = sqliteCommandJournal(db, clock, randomUUID).execute({
@@ -414,11 +585,11 @@ export async function conductorChatDispatch(
         examples: ticket.doneWhen,
       });
     record(turnKey, "ticket.created", { index, seshId: event.seshId, actor });
-    return view();
+    return withRuns();
   }
 
   const turnKey = active();
-  if (turnKey === null) return view();
+  if (turnKey === null) return withRuns();
   const events = log.turn(projectId, turnKey);
   const started = find<Started>(events, "turn.started")!;
   const read = find<Read>(events, "turn.read");
@@ -461,7 +632,7 @@ export async function conductorChatDispatch(
     return discard("The Conductor's folder could not be inspected");
   }
   if (written.length) return discard("The Conductor wrote a file");
-  if (!isTerminal(stage)) return view();
+  if (!isTerminal(stage)) return withRuns();
   if (stage !== "completed")
     return fail(turnKey, `The model's turn ${stage}. Send your message again`);
   const model = thread.snapshot?.model;
@@ -472,10 +643,19 @@ export async function conductorChatDispatch(
       ? thread.step.result
       : thread.step?.said;
   if (typeof said !== "string") return fail(turnKey, "No answer came back");
-  const parsed = parseChatReply(said);
+  const planned = started.seshId ? parseTeamReply(said) : undefined;
+  const parsed = planned
+    ? { reply: planned.reply, tickets: [], read: planned.read, dropped: 0 }
+    : parseChatReply(said);
 
   if (parsed.read.length && step === 1) {
-    const next = brief(turnKey, started.text, parsed.read, false);
+    const next = brief(
+      turnKey,
+      started.text,
+      parsed.read,
+      false,
+      started.seshId,
+    );
     const nextDir = folder(turnKey, 2);
     // Recorded first: two readers of this status cannot send the step twice.
     record(turnKey, "turn.read", {
@@ -484,13 +664,38 @@ export async function conductorChatDispatch(
       payloadDigest: sha(next.prompt),
     });
     await dispatch(host, turnKey, 2, started, nextDir, next.prompt);
-    return view();
+    return withRuns();
+  }
+  let team: Proposal | undefined;
+  if (planned && started.seshId) {
+    const { goal } = ticketOf(started.seshId);
+    const proposed = {
+      seshId: started.seshId,
+      planRevision:
+        sqliteAcceptance(db).latestPlan(started.seshId)?.revision ?? 0,
+      goalId: goal.goalId,
+      goalRevision: goal.revision,
+      plan: planned.plan,
+      problem: planned.problem,
+    };
+    team = {
+      ...proposed,
+      digest: evidenceDigest({
+        ...proposed,
+        instanceId: started.instanceId,
+        model: started.model,
+        effort: started.effort,
+        runMinutes,
+        repairsPerTask,
+      }),
+    };
   }
   record(turnKey, "turn.reply", {
     reply: parsed.reply || "(The Conductor sent no words.)",
     tickets: parsed.tickets,
     dropped: parsed.dropped,
     model,
+    ...(team ? { team } : {}),
   });
-  return view();
+  return withRuns();
 }

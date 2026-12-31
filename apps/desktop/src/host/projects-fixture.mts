@@ -611,7 +611,12 @@ export function createProjectsFixture(
               : {}),
           },
           encoding: "utf8",
-          timeout: operation === "team.advance" ? 90000 : 45000,
+          // Starting and advancing a team run agents' checks, which take longer.
+          timeout:
+            operation === "team.advance" ||
+            operation.startsWith("conductor.team.")
+              ? 90000
+              : 45000,
           maxBuffer: 1024 * 1024,
         },
       );

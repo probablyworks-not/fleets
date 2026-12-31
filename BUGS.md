@@ -599,3 +599,6 @@ Reproduction: start a team run from the app and leave a permission request unans
 ## UI-BUG-085 — the restart step of the projects smoke runs close to its 45-second limit (2026-12-31, open)
 
 Reproduction: `PODS_BUILD_DIR=dist-capture node scripts/launch.mjs --projects-smoke` on this Mac at load 4.6. Actual: it failed twice with a missing `projects-reopen.json` (the step is killed at 45 s), then the step took 48 s with the limit temporarily raised and passed every check, and a third run with the limit unchanged passed. An earlier run the same day passed. Not established: why the step is slow, or whether these changes slowed it. The limit is unchanged.
+
+Update 2026-12-31: with the limit temporarily raised to 240 s, the same step also sometimes fails `staffingNoAdditionalSession`, because the check's session read meets `busy` for longer than its 5 s of retries. In one spell it failed six of eight runs; afterwards four of four passed on the new build and four of four on the pushed `cf65387`, so it is not tied to either. With the limit as written the step takes about 47 s and the run fails. Cause not established.
+

@@ -867,3 +867,7 @@ User asked to commit and push everything. Committed the backend, desktop and rec
 
 User asked for a Codex prompt covering the pending frontend work, then to continue the coordinator. Wrote `CODEX-FRONTEND-PROMPT.md`, prepared the `core/desktop-ui` worktree and claimed CON-04.
 
+## 2026-12-31 — Conductor runs a ticket's team (Claude)
+
+User asked to continue the coordinator. Built CON-04 (ADR-024 addendum) on the existing plan, check, agent and team commands. Verified with a stand-in model only, including two runs, the checks, review and an untouched checkout. Checks and limits are in the TASKS.md checkpoint. No provider started, not committed.
+

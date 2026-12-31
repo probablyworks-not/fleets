@@ -123,3 +123,16 @@ export {
   maxChatTickets,
 } from "./chat.ts";
 export type { ChatBrief, ChatReply, ChatTicket } from "./chat.ts";
+export {
+  teamPrompt,
+  parseTeamReply,
+  maxTeamTasks,
+  maxCheckCode,
+  maxCheckTests,
+} from "./team-proposal.ts";
+export type {
+  TeamBrief,
+  TeamPlan,
+  TeamReply,
+  TeamTask,
+} from "./team-proposal.ts";

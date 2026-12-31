@@ -8,6 +8,7 @@ All meaningful changes here, with task IDs and links. Categories Added, Changed,
 
 - A conversation with the Conductor in each project, stored in an append-only log. One message is one read-only turn by the model you choose; it may ask once for tracked files; secrets files are never sent (CON-01, CON-03, ADR-024).
 - Tickets the Conductor suggests become Sessions with a goal only when you click Create ticket; they appear in To do (CON-02).
+- Plan the team on a ticket: the Conductor proposes the tasks and one check, you approve them on one card, and it runs the team and reports the result. The check must fail on the project before any agent starts (CON-04).
 - `pnpm start` in the desktop app keeps projects and history in Application Support across backend versions, with a backup before an upgrade (HIST-01).
 
 ### Changed

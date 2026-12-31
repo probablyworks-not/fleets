@@ -56,6 +56,8 @@ DF-11 addressed: dock as drawn in F2-3, form moved to a dialog. DF-12 partly add
 
 Conductor conversation (2026-12-31, CON-03, `capture-P8XcYw`, labelled sample turns): F2-3 dock and F2-2 board, both sizes. Differs from F2-3: the dock has a model menu and a line saying what is sent, neither drawn, both required for consent; ticket suggestion cards are not drawn; no Conductor greeting in the main column; no paperclip. F3-14 (Conductor in the Session mention menu) is not built (CON-05).
 
+Conductor team card (CON-04, `capture-BskPls`, sample plan): no reference screen draws a proposed team or its approval; it is a card in the F2-3 dock. The started-team card has not been captured.
+
 ### Contract gaps found so far (for UIR-02)
 
 | ID    | Reference   | Gap                                                                                                                               |

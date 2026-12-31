@@ -172,6 +172,27 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
 }
+.chat-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.chat-files {
+  display: block;
+  font-size: 12px;
+}
+.chat-code {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .chat-ticket ul {
   padding-left: 16px;
   list-style: disc;

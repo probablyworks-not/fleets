@@ -508,13 +508,15 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 | CON-01 | IMPLEMENTED_UNVERIFIED (Claude) | Backend: stored conversation, one read-only turn per message, project brief, file requests, proposals | ADR-024 |
 | CON-02 | IMPLEMENTED_UNVERIFIED (Claude) | Tickets: create a Session and goal from a proposal; board To do / In progress / Done | CON-01 |
 | CON-03 | IMPLEMENTED_UNVERIFIED (Claude) | Desktop chat in the project dock; a new Session starts there | CON-01 |
-| CON-04 | IN_PROGRESS (Claude) | Conductor proposes plan and agents for a ticket, one approval, runs the team and reports back | CON-02 |
+| CON-04 | IMPLEMENTED_UNVERIFIED (Claude) | Conductor proposes plan and agents for a ticket, one approval, runs the team and reports back | CON-02 |
 | CON-05 | TODO | Conductor in the Session mention menu (F3-14) | CON-03 |
 | HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08) | — |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
 
 Checkpoint 2026-12-31, on `core/backend`, committed and pushed at the user's request over `518cd69`. Root: typecheck pass, lint 0 warnings and 0 errors, 542 of 544 tests pass, 2 skipped. Desktop: typecheck pass, 27 + 22 + 62 tests pass. Capture 64 images, 0 failed steps (`apps/desktop/.cache/capture-P8XcYw`, sample turns labelled, backend from a scratch snapshot of this tree). Smokes `--smoke`, `--core-smoke` pass; `--projects-smoke` passes at the edge of its time limit (UI-BUG-085). The saved-data mode was opened once on an empty scratch folder. Not done: no real model has answered in this chat, the real Application Support folder has not been created, no independent review, and the roles on a suggested ticket are shown but not yet used (CON-04).
+
+Checkpoint 2026-12-31, CON-04: the Conductor plans a ticket's team and one check (one read-only turn), the person approves one card, code records the plan, check, acceptance, agents and grant, and the chat advances the run and reports it. The check runs once on the untouched project before any agent. Root: typecheck pass, lint 0/0, 546 of 548 tests pass, 2 skipped. Desktop: typecheck pass, 27 + 22 + 62 tests pass. Capture 66 images, 0 failed (`apps/desktop/.cache/capture-BskPls`, sample records labelled). Smokes `--smoke`, `--core-smoke` pass; `--projects-smoke` fails on its time limit (UI-BUG-085). Not done: no real model or agent has run through it; the started-team card has not been seen in the app; no independent review; uncommitted.
 
 ### Split of the remaining work — 2026-12-31
 

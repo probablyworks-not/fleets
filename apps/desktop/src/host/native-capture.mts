@@ -701,6 +701,88 @@ export async function runNativeCapture(
         "every ticket's team record",
       );
       await shot("conductor-chat-ticket", "F2-2-project-sessions");
+      // The card a person approves a team on. Sample plan; no model ran.
+      const saved = new DatabaseSync(join(fixture, "store.sqlite"));
+      const made = saved
+        .prepare(
+          "SELECT json_extract(payload,'$.seshId') AS id FROM conductor_log WHERE type='ticket.created' ORDER BY seq DESC LIMIT 1",
+        )
+        .get();
+      const seshId = String(made?.id);
+      const insert = saved.prepare(
+        "INSERT INTO conductor_log (project_id,turn_key,type,payload,at) VALUES (?,?,?,?,?)",
+      );
+      const now = new Date().toISOString();
+      insert.run(
+        projectId,
+        "sample-3",
+        "turn.started",
+        JSON.stringify({
+          text: 'Plan the team for "Make add() return the sum"',
+          instanceId: "claudeAgent",
+          model: "sample (no model ran)",
+          seshId,
+        }),
+        now,
+      );
+      insert.run(
+        projectId,
+        "sample-3",
+        "turn.reply",
+        JSON.stringify({
+          reply: "Sample plan written for this screenshot.",
+          tickets: [],
+          dropped: 0,
+          model: "sample (no model ran)",
+          team: {
+            seshId,
+            digest: "0".repeat(64),
+            problem: null,
+            planRevision: 0,
+            plan: {
+              tasks: [
+                {
+                  id: "build",
+                  role: "backend",
+                  result: "add(a, b) returns a + b",
+                  write: ["src/math.ts"],
+                  read: [],
+                  after: [],
+                },
+                {
+                  id: "review",
+                  role: "reviewer",
+                  result: "Accept only if it does what the ticket asks",
+                  write: [],
+                  read: ["src/math.ts"],
+                  after: ["build"],
+                },
+              ],
+              check: {
+                about: "add(1, 2) is 3",
+                tests: ["add returns the sum"],
+                code: [
+                  'import assert from "node:assert/strict";',
+                  'import { join } from "node:path";',
+                  'import test from "node:test";',
+                  'import { pathToFileURL } from "node:url";',
+                  'test("add returns the sum", async () => {',
+                  "  const file = join(process.env.FLOCK_CANDIDATE_ROOT, 'src/math.ts');",
+                  "  const { add } = await import(pathToFileURL(file));",
+                  "  assert.equal(add(1, 2), 3);",
+                  "});",
+                ].join("\n"),
+              },
+            },
+          },
+        }),
+        now,
+      );
+      saved.close();
+      await click("^Close Conductor$");
+      await click("^Conductor$", ".titlebar");
+      await wait(`!!document.querySelector('.chat-code')`, "the team card");
+      await shot("conductor-team", "F2-3-conductor-chat");
     });
   }
 
