@@ -190,3 +190,8 @@ export * from "./checks.ts";
 export * from "./serial-integration.ts";
 export { funesEvidence, parseFunesOneline } from "./funes.ts";
 export * from "./atlas.ts";
+
+/** Paths Git tracks, so ignored and untracked files are never offered. */
+export function trackedFiles(root: string): string[] {
+  return git(root, ["ls-files", "-z"]).split("\0").filter(Boolean);
+}

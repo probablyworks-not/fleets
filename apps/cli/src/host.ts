@@ -6,7 +6,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { realpathSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { sqliteAdvisoryRuns, sqliteNativeRuns } from "@flock/store";
+import {
+  sqliteAdvisoryRuns,
+  sqliteConductorLog,
+  sqliteNativeRuns,
+} from "@flock/store";
 import { boolean, CliError, string } from "./inputs.ts";
 import { hostLiveness, requestShutdown } from "./host-control.ts";
 
@@ -36,7 +40,16 @@ export function unsettledWork(db: DatabaseSync) {
           ).toISOString(),
         };
       }),
-    advice: sqliteAdvisoryRuns(db).unsettled(),
+    advice: [
+      ...sqliteAdvisoryRuns(db).unsettled(),
+      // A Conductor answer still on its way is interrupted by a stop too.
+      ...sqliteConductorLog(db)
+        .unsettled()
+        .map((turn) => ({
+          projectId: turn.projectId,
+          adviceKey: `chat-${turn.turnKey}`,
+        })),
+    ],
   };
 }
 

@@ -1684,6 +1684,25 @@ const migrations = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (project_id, snapshot_id)
   ) STRICT;`,
+  // ADR-024. The person's conversation with the Conductor, append only.
+  `CREATE TABLE conductor_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    turn_key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX conductor_log_project ON conductor_log(project_id, seq);
+  CREATE UNIQUE INDEX conductor_log_once ON conductor_log(project_id, turn_key, type)
+    WHERE type IN ('turn.started', 'turn.read', 'turn.reply', 'turn.failed');
+  CREATE UNIQUE INDEX conductor_log_ticket
+    ON conductor_log(project_id, turn_key, json_extract(payload, '$.index'))
+    WHERE type = 'ticket.created';
+  CREATE TRIGGER conductor_log_immutable BEFORE UPDATE ON conductor_log
+  BEGIN SELECT RAISE(ABORT, 'A conversation is immutable'); END;
+  CREATE TRIGGER conductor_log_no_delete BEFORE DELETE ON conductor_log
+  BEGIN SELECT RAISE(ABORT, 'A conversation history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

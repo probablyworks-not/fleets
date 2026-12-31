@@ -48,11 +48,15 @@ function provider(item: Fields): ProviderCapability | undefined {
       : item.driver;
   if (driver !== "claude" && driver !== "codex") return;
   const auth = record(item.auth);
-  // T3 0.1.18 labels a Claude subscription "Claude Pro" (BUG-048).
+  // T3 0.1.18 labels a Claude subscription "Claude Pro" (BUG-048), and the
+  // Max 20x plan "Claude Ultra" (BUG-059). API keys and other billing get
+  // their own types, so they never match a plan name.
   const isSubscription =
     driver === "codex"
       ? auth.type === "chatgpt"
-      : /^(?:claude )?(?:pro|max|team|enterprise)$/i.test(String(auth.type));
+      : /^(?:claude )?(?:pro|max|ultra|team|enterprise)$/i.test(
+          String(auth.type),
+        );
   return {
     instanceId: wireText(item.instanceId),
     driver,

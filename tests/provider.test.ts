@@ -262,6 +262,42 @@ test("scope, mode, auth, version and route mismatches fail before dispatch", asy
   );
 });
 
+test("only the host's paid Claude plan names count as a confirmed subscription", async () => {
+  const fake = new FakeT3();
+  const adapter = t3ProviderAdapter(fake, fake.environmentId);
+  const confirmed = async (auth: { type: string; endpoint?: string }) => {
+    fake.providers = [
+      { ...claude, auth: { status: "authenticated", ...auth } },
+    ];
+    return (await adapter.capabilities())[0]!.subscription;
+  };
+  // T3 0.1.18 calls the Max 20x plan "Claude Ultra" (BUG-059).
+  for (const type of ["Pro", "Max", "Ultra", "Team", "Enterprise"])
+    assert.equal(
+      await confirmed({ type: `Claude ${type}` }),
+      "confirmed",
+      type,
+    );
+  // The host's own names for logins that are billed some other way.
+  for (const type of [
+    "apiKey",
+    "bedrock",
+    "cloudProvider",
+    "customEndpoint",
+    "Claude API Key",
+    "Claude Free",
+    "Claude Ultra Trial",
+  ])
+    assert.equal(await confirmed({ type }), "unsupported", type);
+  assert.equal(
+    await confirmed({
+      type: "Claude Ultra",
+      endpoint: "https://example.invalid",
+    }),
+    "unsupported",
+  );
+});
+
 test("maps failures conservatively without retrying or leaking provider diagnostics", async () => {
   const fake = new FakeT3();
   const adapter = t3ProviderAdapter(fake, fake.environmentId);
