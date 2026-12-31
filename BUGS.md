@@ -479,3 +479,123 @@ Fixture reproduction: the old run projection retained `detail` but omitted `acce
 Frontend core bridge regression supplies a valid project/Session and a run listed under a different Session. Expected: no permission/status/stop operation reaches that run. Root cause in the initial new bridge: project/Session existence alone did not bind `runKey` to the Session. Fix: obtain the project's authoritative run list and require the exact Session before any run supervision. Test asserts only `run.list` is dispatched for a foreign run; pass. No backend implementation changed and no real provider was contacted.
 
 Native environment limitation is preserved separately: the core smoke launch exits with SIGABRT and produces no report. Diagnostic `Electron-2026-12-30-195601.ips` shows `_RegisterApplication`, `GetCurrentProcess` and AppKit menu-bar initialization on the triggered thread. This is not a successful native recheck or evidence that a renderer screen caused the crash. No sandbox, signing or credential settings were changed.
+
+## UI-BUG-059 — blank optional atlas search query rejected (2026-12-31)
+
+Opening Memory sends `atlas.search` with `query:""`; backend optional query accepts omission but rejects blank strings. Expected initial places listing; actual `invalid_input: Expected nonblank text`. Frontend renderer now omits blank query; host normalizes legacy blank/whitespace optional queries before dispatch. Regression failed first (field present), then passes: 8/8 focused gateway tests; desktop typecheck passes. User screenshot reproduces original error. Recheck 2026-12-31 in the running candidate (build `2568f80a…`): Map opens, searching `math` and a blank search both return places with no error; backend refusal handling not exercised. Backend unchanged. Broader design/flow defects are DF-01..09 in DESIGN-FIDELITY-AUDIT.md.
+
+## UI-BUG-060 — sending a goal can return `busy` while the Conductor screen loads (2026-12-31)
+
+Reproduction: `launch.mjs --projects-smoke` on the candidate before this change; the restart stage failed 17 checks, the first being `proposalCreated` (no routing card after Send goal). Expected a proposal. Cause (inferred from code and confirmed by the recheck, the error text was not captured in that run): the planning form mounted with the Conductor screen and called the host outside the renderer's serial queue, and the host accepts one command at a time. Fix: the form is mounted only when its dialog is opened, and its calls go through the queue. Recheck: restart stage 42/42, also within the original 45 s limit. Regression: the existing projects-smoke `proposalCreated` check.
+
+## UI-BUG-061 — core smoke test reported success without running (2026-12-31)
+
+Reproduction: with the desktop app open on the saved test workspace, run `launch.mjs --core-smoke`; exit 0, no report. Expected the checks to run, or a failure. Cause: the test used the saved workspace, the second instance lost the single-instance lock and called `app.exit(0)`, and the launcher did not require a report. The database was unchanged. Fix: core smoke uses a throwaway workspace, fails without `core-smoke.json` or with `passed` not true, and has a 240 s limit. Once it ran, two test defects surfaced and were fixed: unretried `busy` replies during setup, and `openProject` looking for a button labelled exactly "Captions". Recheck: 23/23. Note: `--projects-smoke` and `--smoke` already used their own fixtures.
+
+## BUG-059 — Claude Max 20x subscription refused at launch (2026-12-31)
+
+Reproduction: on a machine signed in with Claude Max 20x, start the native host and run `agent.capabilities` or `team.prepare`. Expected a launchable Claude provider. Actual `subscription: "unsupported"` and `invalid_state: A confirmed native subscription login is required`, so no agent run can start. Observed: T3 0.1.18 reports `auth.type` "Claude Ultra"; `claude auth status` reports a first-party claude.ai login, `subscriptionType: max`. Cause: T3's `claudeSubscriptionLabel` names the 20x plan "Ultra"; `packages/runtime/src/provider/t3.ts` accepts only pro, max, team and enterprise (same class as BUG-048). Scope: every Claude launch and advice turn for that plan. Fix (approved by the user 2026-12-31): accept "ultra" in the adapter. Safety: T3 gives API-key, Bedrock, cloud and custom-endpoint logins their own auth types before any plan name (read in its bundle). Regression: `tests/provider.test.ts` "only the host's paid Claude plan names count as a confirmed subscription", failed before the change and passes after. Recheck against the live host: pending; the test workspace runs the pinned committed backend, which does not include this uncommitted change. Status: implemented, unverified live.
+
+## BUG-060 — a Finder `.DS_Store` blocks every launch (2026-12-31)
+
+Reproduction: browse a registered repository that has no ignore rule for `.DS_Store`, then call `team.advance` or `run.prepare`. Expected a launch, or an error naming the file. Actual `invalid_state: Commit or set aside repository changes before dispatch`; `git status` shows only `?? .DS_Store`. Worked around in the disposable practice repository by adding it to `.git/info/exclude`; product code unchanged. Also observed: `team.advance` in that state returns the refusal on stderr with empty stdout. Status: open.
+
+## UI-BUG-062 — composer claimed the Session had no agent while loading (2026-12-31, implemented/unverified)
+
+Reproduction: open a Session and read the composer before its records arrive (seen in the seeded `session-conversation` capture). Expected no claim about agents until they are known. Actual "Add an agent to this Session in Team to send a message". Cause: an empty initial member list was treated as an answer. Fix: show "Loading the agents in this Session…" until members are read. Regression: no automated check. Recheck: typecheck and tests pass and the loaded state reads correctly in the capture; the loading line itself was not captured. The capture step now waits for the records before its screenshot.
+
+## UI-BUG-063 — core smoke screenshot fails when the window is covered (2026-12-31)
+
+Reproduction: run the core smoke while another app's window fully covers it; three runs ended `UnknownVizError` at the first screenshot after 13 passing checks. Expected a screenshot. Cause (confirmed by a diagnostic on the built copy): Electron reports the window visible while the page is `hidden`, so no frame exists; a second request succeeds. Fix: the harness retries `capturePage` once; assertions unchanged and a screenshot is still required. Recheck: 23/23. Separately, one step assumed the Session loads within 10 s; it now waits up to 30 s for the same text (see UI-BUG-064).
+
+## UI-BUG-064 — a Session takes several seconds to load (2026-12-31, open)
+
+Observed in a covered test window on a loaded machine: each host read took 0.8–1.5 s and the Session needed about 9 s to show its records. The same read from a terminal took about 0.2 s. Inference, not measured: macOS slows a covered app and its child processes, and a front window would be nearer 2 s. Cause of the total: the host runs one command at a time and the Session screens need six reads besides plan and goals. Partial fix: Team appears before the message history is read. Remaining: Conversation waits for all of them; front-window timing unmeasured; fewer or combined reads need a backend change.
+
+## Review findings on the desktop repair (2026-12-31)
+
+A read-only reviewer pass over the uncommitted desktop code. "Traced" findings were followed through the code, not reproduced in the running app; all are **implemented, unverified** and keep this history.
+
+## UI-BUG-065 — Sending a message could post it twice or erase the next draft (2026-12-31, implemented/unverified)
+
+Reproduction and actual: After Send, the composer stayed editable with the sent text until a full refresh finished; Enter again posted a second message, and new typing was cleared. Cause: `send` awaited the refresh before reporting success. Fix: Success is reported once the message is stored; the draft is cleared only if it still equals what was sent. Regression: none automated (React hook; no harness).
+
+## UI-BUG-066 — "Stop team" could be silently ignored (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Approve a permission, then Stop while the answer is queued: advancement stopped but `team.stop` was never sent. Cause: Stop shared a request hook that drops calls while busy. Fix: Stop has its own caller, is disabled while in flight and says when it was not sent. Regression: none automated.
+
+## UI-BUG-067 — "Keep" approved memory text the person was not shown (2026-12-31, implemented/unverified)
+
+Reproduction and actual: A candidate's body never appeared, though agents receive title plus body. Cause: The screen read only title and summary. Fix: Candidates are read with `memory.render` and shown in full; Keep stays off until then. Regression: `tests/memory-records.test.ts` (body matches the backend renderer); seeded capture keeps a learning after its text appears.
+
+## UI-BUG-068 — Editing a rule destroyed its body, summary, sources and details (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Fix a typo in a rule's title: the body became the title. Cause: The edit rebuilt a new proposal from the title alone, against whatever revision was loaded at save time. Fix: The edit starts from a pinned revision, shows the body and carries every unedited field. Regression: `tests/memory-records.test.ts`; seeded capture edits a title and reopens the untouched body.
+
+## UI-BUG-069 — Half-finished add or edit left a confusing state (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Propose or revise succeeds, approval fails: Add again proposed a duplicate; an edited rule left the list. Cause: The two commands were treated as one. Fix: The stored text is listed for Keep, the input is cleared and the message says it is saved but not approved. Regression: none automated.
+
+## UI-BUG-070 — A failed Memory action lost its error at once (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Make any decide/propose call fail: the message disappeared as the list reloaded. Found while fixing 067. Cause: The reload cleared the shared error state. Fix: Action errors are held apart from read errors. Regression: none automated.
+
+## UI-BUG-071 — "Make it a rule" could add the same rule repeatedly (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Make a rule from a learning whose subject differs from its title; the button returned. Cause: The new rule took the title as subject; the button re-enabled before the reload. Fix: The rule takes the learning's subject and full text, with a one-line summary as the backend requires; buttons stay off until the reload ends. Regression: `tests/memory-records.test.ts`; seeded capture.
+
+## UI-BUG-072 — A new team grant rewrote older turns as unchecked (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Run the team again: earlier passed or failed turns read "No check result is recorded". Cause: `team.status` returns only the latest grant. Fix: Such turns say the latest team run holds no result for them. Loading older grants is a backend gap: no command lists them. Regression: `tests/session-records.test.ts`.
+
+## UI-BUG-073 — "Verified" shown for a revised plan (2026-12-31, implemented/unverified)
+
+Reproduction and actual: A grant completed for r1 while the plan was r2: header, Team and board still said verified. Cause: Only Plan compared the grant's plan revision. Fix: Header and Team drop results of another revision; the board says Plan changed. Regression: `tests/session-records.test.ts`.
+
+## UI-BUG-074 — A check could read Passed while the gate called it missing or stale (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Two criteria passed on different candidates. Cause: Only the gate's existence was checked. Fix: A pass on any build other than the gated one is Stale. Regression: `tests/session-records.test.ts`.
+
+## UI-BUG-075 — Checks did not update while the team ran (2026-12-31, implemented/unverified)
+
+Reproduction and actual: One task verified, its row still said Not run. Cause: The reload key ignored per-task state. Fix: The key includes each task's state and runs. Regression: none automated.
+
+## UI-BUG-076 — The contract pane could open on a different task with Approve on (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Choose another step's contract while one was loading. Cause: The second request was silently dropped. Fix: The last request is queued and runs next. Regression: none automated.
+
+## UI-BUG-077 — Run details stuck on "Reading the run…"; reconcile result vanished (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Open an older turn while the team runs. Cause: One value served both the running and the opened run. Fix: Opened runs are held by run key, apart from the polled one. Regression: none automated.
+
+## UI-BUG-078 — Leaving a Session stopped advancement without saying so (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Go Home while the team runs, then return: the card said Running. Cause: Advancement lives in the Session view. Fix: The card says Not advancing and how to continue. Advancing from above the Session is not done. Regression: none automated.
+
+## UI-BUG-079 — A closed window could slow or strand a running team (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Platform behaviour, not observed: throttled timers, a full-screen hide leaving an empty Space, menu commands on a hidden window. Cause: Defaults of the new hide-on-close path (UIR-16). Fix: No background throttling; leave full screen before hiding; menu commands show the window. A permission request while hidden still sends no notification. Regression: none automated.
+
+## UI-BUG-080 — Typed text was lost (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Change tab, close the Workbench, switch Memory section or press Escape with a form half filled. Cause: Form state lived only in the mounted component; one Escape closed the sidebar and discarded the agent form. Fix: Contract, plan, rule and agent drafts are kept while the app runs; consent boxes are not. One Escape closes one thing. Regression: none automated.
+
+## UI-BUG-081 — Failed first reads were shown as empty (2026-12-31, implemented/unverified)
+
+Reproduction and actual: `session.member.list` fails: "No agents in this Session yet". Cause: One flag meant both attempted and loaded. Fix: Members, messages and runs record success separately; Home names a project whose Sessions cannot be read. Regression: none automated.
+
+## UI-BUG-082 — "Start local native host" skipped the request queue (2026-12-31, implemented/unverified)
+
+Reproduction and actual: Start during a poll: `busy`, and a queued advance could be refused and turn advancement off. Cause: The button called the host directly. Fix: All three buttons go through the queue. Regression: none automated.
+
+## UI-BUG-083 — a finished Session read "0 of 2 verified" after a run that started nothing (2026-12-31, fixed)
+
+Reproduction: in a Session whose tasks have all passed, authorize the team again and choose Run ready tasks. Expected the Session to stay verified and to be told no agent would start. Actual: the run is "complete" in two seconds, its tasks are listed as "pending", and the header read 0 of 2 verified. Seen in the running app on the saved test workspace; no agent started. Cause: the backend skips verified tasks and records none of them in the new grant; the app showed the list literally. Fix: tasks of a completed run count as passed, and the card says another run starts no agent. Regression: `tests/session-records.test.ts`.
+
+## UI-BUG-084 — a run that timed out on a permission request only says to read its events (2026-12-31, open)
+
+Reproduction: start a team run from the app and leave a permission request unanswered for the run's time limit (set to 5 minutes for this run; the card's default is 30). Expected: the thread and the team card say time ran out while a request was waiting. Actual: "The run did not finish successfully; read its events", and the app has no view of those events. Cause, from the stored run: `timeoutMinutes` is 5 and waiting for a permission decision counts against it (`apps/cli/src/native-run.ts`, `deadline`); the request at 12:38:19 had no decision and the run failed at 12:43:11. A finished run's inspection returns no deadline and no requests, so the app cannot state the cause from what it reads. Contract gap: a failure reason on the finished run. Not fixed.
+
+## UI-BUG-085 — the restart step of the projects smoke runs close to its 45-second limit (2026-12-31, open)
+
+Reproduction: `PODS_BUILD_DIR=dist-capture node scripts/launch.mjs --projects-smoke` on this Mac at load 4.6. Actual: it failed twice with a missing `projects-reopen.json` (the step is killed at 45 s), then the step took 48 s with the limit temporarily raised and passed every check, and a third run with the limit unchanged passed. An earlier run the same day passed. Not established: why the step is slow, or whether these changes slowed it. The limit is unchanged.

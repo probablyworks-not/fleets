@@ -175,6 +175,10 @@ Refusals: `stale_revision` (plan, goal or launch changed), `needs_approval` (no 
 - `plan.heads` `{projectId, seshId}` → `{plan | null, tasks: [{taskId, goalCurrent, acceptance: {revision, digest, decision} | null}]}`, read in one transaction.
 - `conductor.advise.prepare` `{projectId, adviceKey, intent, contextId, instanceId, model, effort, examples?, exclusions?, authorizedScope?}` → `{digest, launch}`, no effect. `.start` adds `approvedDigest`; one supervised turn in an empty folder. `.status` `{projectId, adviceKey}` → `running`, `refused` with `reason`, or `ready` with `suggestion`, `staffing` and a `propose` object for `conductor.propose` (add `idempotencyKey`). `.stop` adds `reason`. Settled results do not change.
 
+### Conductor conversation — 2026-12-31 (ADR-024, candidate, not frozen)
+
+All take `projectId` and return `{messages, older, active}`. `conductor.chat.get` reads. `conductor.chat.send {text, instanceId, model, effort, idempotencyKey}` records the message and starts one read-only turn in an empty folder; one turn per project at a time; repeating a key sends nothing. `conductor.chat.status` settles the running turn and may start one second turn carrying requested files. `conductor.chat.stop` ends it. `conductor.chat.ticket {turnKey, index}` creates the suggested Session and goal, once. A message is `{turnKey, at, text, instanceId, model, state: waiting|answered|failed, repliedAt?, reply?, reason?, read[], dropped, tickets[{index, title, goal, doneWhen[], roles[], seshId?}]}`. `older` means turns are stored but not returned (limit 40 turns and 600 KB). A turn that asks for a tool, writes a file or runs as another provider or model is discarded.
+
 ## Core workspace contract `core-desktop/1`, revision 6 — 2026-12-30 (candidate, not frozen)
 
 Code candidate `5e8630e`. Same CLI envelope: `{"ok":true,"result":…}` on stdout, or `{"ok":false,"error":{"code","message"}}` on stderr with exit 2 (1 for an unexpected fault); messages are plain text of at most 500 characters. Full types and fixtures for the client are in the shared scope file's handoff section; this is the operation index.

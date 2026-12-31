@@ -2,6 +2,82 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2026-12-31 (Conductor conversation and saved data)
+
+### Added
+
+- A conversation with the Conductor in each project, stored in an append-only log. One message is one read-only turn by the model you choose; it may ask once for tracked files; secrets files are never sent (CON-01, CON-03, ADR-024).
+- Tickets the Conductor suggests become Sessions with a goal only when you click Create ticket; they appear in To do (CON-02).
+- `pnpm start` in the desktop app keeps projects and history in Application Support across backend versions, with a backup before an upgrade (HIST-01).
+
+### Changed
+
+- New session opens the Conductor.
+- `pnpm start` now means the saved data; the practice workspace is `pnpm start:test-workspace`.
+
+## [Unreleased] — 2026-12-31 (design repair: Plan, Checks, shell, Memory, agents)
+
+### Added
+
+- Plan shows the steps of the stored plan with their state and contract; Checks shows the required checks, their receipts and the gate (UIR-10, UIR-13).
+- Projects show a Session board in three lanes, a Runs list and Memory; Home shows what is open and searches projects and Sessions; the Session list is a sidebar that opens from the left edge or ⌘B (UIR-04, UIR-05).
+- Memory has Files, Learnings and Instructions again, beside the Map and Context delivery views (UIR-14).
+- Agents have a roster, a profile and a form of their own (UIR-06).
+
+### Changed
+
+- Closing the window in the persistent workspace hides it and keeps the app running; Quit still checks the host and asks before stopping work (UIR-16).
+- The agent dialog in a Session now handles membership and task assignment only.
+- The Conductor card is shown as the Conductor's message and says "Session".
+- Agents are edited in the Settings card of their profile.
+
+### Fixed
+
+- Sending no longer risks a double post or a cleared draft, and Stop team is never silently dropped.
+- Memory shows the full text before Keep; editing a rule keeps its body and other fields.
+- Results from an earlier plan revision or build are no longer shown as verified or passed.
+- Typed text survives tab changes; failed reads are no longer shown as empty (UI-BUG-065..082).
+
+### Fixed
+
+- A record added while Memory was open appears when its section is opened.
+
+## [Unreleased] — 2026-12-31 (design repair: Conversation and Team)
+
+### Changed
+
+- Session tabs are Conversation / Plan / Team / Checks / Memory. Conversation shows the goal, each agent run, the messages it stored and its outcome, with team consent, permission requests and a composer. Team shows the Conductor and members with a selected-agent panel. Agents, team consent, single-task execution and evidence moved into these; none was removed. Desktop only, no backend change (UIR-08, UIR-09, UIR-11; implemented, unverified; not exercised against a running provider).
+
+### Fixed
+
+- The composer no longer says there is no agent while the records are still loading (UI-BUG-062).
+- The core smoke test no longer fails when another app's window covers it (UI-BUG-063).
+
+## [Unreleased] — 2026-12-31 (backend: Claude Max 20x)
+
+### Fixed
+
+- A Claude Max 20x subscription, which the host calls "Claude Ultra", was refused at every launch (BUG-059). Approved by the user; uncommitted, so the pinned test workspace does not have it yet.
+
+## [Unreleased] — 2026-12-31 (design repair: Conductor and header)
+
+### Changed
+
+- The Conductor is a chat panel beside the project's Sessions, not a separate page. The model planning form is under "Plan with a model" in the panel header.
+- One 40px header carries the breadcrumb, Session tabs, status and actions. Test workspace details and "Start local native host" are behind "Test workspace".
+
+### Fixed
+
+- Sending a goal could return `busy` while the Conductor screen loaded (UI-BUG-060).
+- The core smoke test could exit 0 without running (UI-BUG-061).
+
+## [Unreleased] — 2026-12-31 (design repair: capture)
+
+### Added
+
+- UIR-15 design step: proposed Memory V2 screens MV-1..8 inside the project and Session Memory tab. Proposal only, not implemented.
+- UIR-01: `pnpm run capture` in `apps/desktop` screenshots the running app at 1440×900 and 1280×800 in a throwaway profile, with the visible text and build identity recorded beside each image. Test tooling only.
+
 ## [Unreleased] — 2026-12-30 (core workspace: host, agents, Codex isolation)
 
 ### Added
@@ -687,3 +763,11 @@ Added CORE-AGENT-WORKSPACE-SCOPE.md: projects, named Claude/Codex agents, Conduc
 - Added project-agent configuration/membership/assignment, explicitly consented Conductor advice with recovery pointer, sequential team scheduling, native supervision, paged messages/handoffs, produced-candidate diff/capture, protected check freezing via a host-owned folder picker, check/gate/repair review.
 - Added layered knowledge lifecycle and the Memory V2 source map, equivalent graph/list, routes/findings/journeys, freshness/correction and separate delivery/acknowledgement/evidence inspection. Unknown and unsupported behavior remains explicit.
 - Added start:core with the pinned backend and a disposable bug/protected-check fixture; additive native smoke preserves existing assertion identities. Deterministic/frontend tests pass; native GUI and live provider acceptance remain unverified after an application-registration SIGABRT. Independent review is deferred; no push.
+
+## 2026-12-31 — Reference-led correction started
+
+Added a 78-screen design inventory and prioritized fidelity/flow audit. Added mandatory F-screen/IX mapping and before/after native visual checks to mirrored engineering instructions. Fixed blank optional atlas query serialization with a failing-then-passing regression. Conversation, navigation, team-map and memory-layout restoration remain in progress; no visual completion claimed.
+
+## 2026-12-31 — UI repair tasks
+
+Added the canonical UIR-01..18 repair queue with screenshot and backend mappings, dependency order and explicit per-task visual/functional/live evidence requirements. Browser/advanced-library work remains deferred; previous implemented-unverified states are not promoted.

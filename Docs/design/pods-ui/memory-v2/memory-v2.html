@@ -1,0 +1,996 @@
+<!doctype html>
+<!-- Proposed Memory V2 screens. Sample data only; not an implementation. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Memory V2 — proposed screens</title>
+    <link
+      rel="stylesheet"
+      href="../../../../apps/desktop/src/theme/tokens.css"
+    />
+    <link
+      rel="stylesheet"
+      href="../../../../apps/desktop/src/theme/fonts/host-grotesk/font.css"
+    />
+    <link
+      rel="stylesheet"
+      href="../../../../apps/desktop/src/theme/fonts/geist-mono/font.css"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: "Host Grotesk", sans-serif;
+        font-size: 13.5px;
+        line-height: 1.48;
+        color: var(--g14);
+        background: var(--g2);
+        height: 100vh;
+        overflow: hidden;
+        font-variant-ligatures: none;
+      }
+      .mono {
+        font-family: "Geist Mono", monospace;
+      }
+      .muted {
+        color: var(--g11);
+      }
+      .meta {
+        font-size: 11.5px;
+        color: var(--g11);
+      }
+      .second {
+        font-size: 12.5px;
+        color: var(--g11);
+      }
+      svg {
+        flex: none;
+        display: block;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        height: 100vh;
+      }
+      .main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      header {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 20px 0 80px;
+        border-bottom: 1px solid var(--g5);
+        white-space: nowrap;
+      }
+      .crumb {
+        display: flex;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--g11);
+        align-items: center;
+      }
+      .crumb b {
+        color: var(--g14);
+        font-weight: 600;
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .rule {
+        width: 1px;
+        height: 14px;
+        background: var(--g5);
+        margin: 0 12px;
+      }
+      .tab {
+        padding: 0 11px;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        color: var(--g11);
+        border-radius: 6px 6px 0 0;
+        border-bottom: 2px solid transparent;
+        align-self: flex-end;
+        margin-bottom: 2px;
+      }
+      .tab.on {
+        background: var(--g4);
+        color: var(--g14);
+        font-weight: 600;
+        border-bottom-color: var(--g14);
+      }
+      .spacer {
+        flex: 1;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--g6);
+        background: var(--g4);
+        color: var(--g14);
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .btn.ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--g12);
+      }
+      .btn.off {
+        color: var(--g9);
+        border-color: var(--g5);
+        background: transparent;
+      }
+      main {
+        overflow: hidden;
+        padding: 30px 24px;
+      }
+      .col {
+        max-width: 860px;
+        margin: 0 auto;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .seg {
+        display: flex;
+        background: var(--g3);
+        border: 1px solid var(--g4);
+        border-radius: 10px;
+        padding: 2px;
+      }
+      .seg span {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 32px;
+        padding: 0 13px;
+        border-radius: 8px;
+        color: var(--g11);
+        white-space: nowrap;
+      }
+      .seg span.on {
+        background: var(--g2);
+        color: var(--g14);
+        font-weight: 600;
+      }
+      .seg i {
+        font-style: normal;
+        font-size: 12px;
+        color: var(--g11);
+        font-weight: 400;
+      }
+      .select,
+      .search {
+        height: 34px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid var(--g6);
+        border-radius: 6px;
+        background: var(--g0);
+        padding: 0 11px;
+        font-size: 12.5px;
+      }
+      .search {
+        border-color: var(--g7);
+        color: var(--g11);
+        width: 190px;
+      }
+      .statusline {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 16px 0 4px;
+        font-size: 12px;
+        color: var(--g11);
+      }
+      .statusline.attn {
+        background: var(--state-attn-bg);
+        color: var(--g14);
+        border-radius: 8px;
+        padding: 4px 6px 4px 12px;
+      }
+      .statusline.attn svg {
+        color: var(--state-attn);
+      }
+      .group {
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--g10);
+        margin: 16px 2px 6px;
+        font-weight: 600;
+      }
+      h2 {
+        font-size: 13.5px;
+        font-weight: 600;
+        margin: 20px 0 8px;
+      }
+      .list {
+        border: 1px solid var(--g4);
+        border-radius: 8px;
+        background: var(--g3);
+        overflow: hidden;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 9px 16px;
+        min-height: 46px;
+        border-top: 1px solid var(--g4);
+      }
+      .row:first-child {
+        border-top: 0;
+      }
+      .row.sel {
+        background: var(--g4);
+        box-shadow: inset 2px 0 0 var(--g14);
+      }
+      .row .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .row .t {
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row .s {
+        font-size: 12px;
+        color: var(--g11);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .flag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        white-space: nowrap;
+        color: var(--g11);
+      }
+      .flag.attn {
+        color: var(--state-attn);
+      }
+      .flag.fail {
+        color: var(--state-fail);
+      }
+      .flag.pass {
+        color: var(--state-pass);
+      }
+      aside {
+        width: 560px;
+        border-left: 1px solid var(--g5);
+        background: var(--g3);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .ptabs {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px 0 12px;
+        border-bottom: 1px solid var(--g5);
+        background: var(--g2);
+      }
+      .ptab {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .doc {
+        padding: 18px 20px;
+        overflow: hidden;
+        flex: 1;
+      }
+      .doc h1 {
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .doc h3 {
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--g10);
+        margin: 18px 0 6px;
+      }
+      .facts {
+        border: 1px solid var(--g5);
+        border-radius: 8px;
+        background: var(--g0);
+        margin-top: 12px;
+      }
+      .facts div {
+        display: grid;
+        grid-template-columns: 108px minmax(0, 1fr);
+        gap: 8px;
+        padding: 7px 14px;
+        border-top: 1px solid var(--g4);
+        font-size: 12px;
+      }
+      .facts div:first-child {
+        border-top: 0;
+      }
+      .facts dt {
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--g10);
+        font-family: "Geist Mono", monospace;
+        padding-top: 2px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid var(--g6);
+        border-radius: 4px;
+        padding: 1px 6px;
+        font:
+          11.5px "Geist Mono",
+          monospace;
+        color: var(--g13);
+      }
+      .note {
+        font-size: 12px;
+        color: var(--g11);
+        margin-top: 8px;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        padding: 12px 20px;
+        border-top: 1px solid var(--g5);
+        align-items: center;
+      }
+      .graph {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1.1fr) 24px minmax(
+            0,
+            1fr
+          );
+        align-items: center;
+      }
+      .graph .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .node {
+        border: 1px solid var(--g6);
+        background: var(--g2);
+        border-radius: 6px;
+        padding: 6px 8px;
+        font:
+          11.5px "Geist Mono",
+          monospace;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .node.centre {
+        border-color: var(--g14);
+        background: var(--g4);
+        padding: 10px;
+      }
+      .graph .link {
+        height: 1px;
+        background: var(--g7);
+        position: relative;
+      }
+      .graph .link::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: -3px;
+        border-left: 5px solid var(--g9);
+        border-top: 3.5px solid transparent;
+        border-bottom: 3.5px solid transparent;
+      }
+      .steps {
+        list-style: none;
+      }
+      .steps li {
+        display: grid;
+        grid-template-columns: 22px minmax(0, 1fr);
+        gap: 8px;
+        position: relative;
+        padding-bottom: 12px;
+      }
+      .steps li:not(:last-child)::before {
+        content: "";
+        position: absolute;
+        left: 10px;
+        top: 22px;
+        bottom: 0;
+        width: 1px;
+        background: var(--g6);
+      }
+      .steps .n {
+        width: 21px;
+        height: 21px;
+        border-radius: 50%;
+        border: 1px solid var(--g7);
+        display: grid;
+        place-items: center;
+        font:
+          11px "Geist Mono",
+          monospace;
+      }
+      .steps .changed .n {
+        border-color: var(--state-attn);
+        color: var(--state-attn);
+      }
+      ul.plain {
+        list-style: none;
+      }
+      ul.plain li {
+        display: flex;
+        gap: 8px;
+        padding: 3px 0;
+        font-size: 12.5px;
+        align-items: baseline;
+      }
+      ul.plain li svg {
+        position: relative;
+        top: 2px;
+      }
+      .kinds {
+        display: flex;
+        gap: 4px;
+      }
+      .kinds span {
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--g5);
+        font-size: 12px;
+        color: var(--g11);
+      }
+      .kinds span.on {
+        border-color: var(--g14);
+        color: var(--g14);
+        background: var(--g4);
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-top: 12px;
+      }
+      .field > span:first-child {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .input {
+        min-height: 34px;
+        border: 1px solid var(--g6);
+        border-radius: 6px;
+        background: var(--g0);
+        padding: 6px 10px;
+        font-size: 12.5px;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .input.tall {
+        min-height: 56px;
+        align-items: flex-start;
+      }
+      .ph {
+        color: var(--g10);
+      }
+      .second svg {
+        display: inline;
+        vertical-align: -1px;
+      }
+      .nest {
+        border-top: 1px solid var(--g4);
+        background: var(--g2);
+        padding-left: 30px;
+      }
+      .ptab span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tag {
+        position: fixed;
+        left: 10px;
+        bottom: 8px;
+        font:
+          10.5px "Geist Mono",
+          monospace;
+        color: var(--g10);
+      }
+      .states {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        padding: 24px;
+        height: 100vh;
+      }
+      .state {
+        border: 1px solid var(--g5);
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .state > p {
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--g4);
+        font:
+          10.5px "Geist Mono",
+          monospace;
+        color: var(--g10);
+        text-transform: uppercase;
+      }
+      .state .body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        gap: 10px;
+        padding: 24px;
+      }
+      .state .body.left {
+        align-items: stretch;
+        text-align: left;
+        justify-content: flex-start;
+      }
+      .skel {
+        height: 46px;
+        border-radius: 6px;
+        background: var(--g4);
+      }
+      .session .search {
+        width: 150px;
+      }
+      @media (max-width: 1360px) {
+        aside {
+          width: 480px;
+        }
+        .split .seg span {
+          padding: 0 9px;
+          gap: 5px;
+        }
+        .split .seg svg {
+          display: none;
+        }
+        .split .search {
+          width: 150px;
+        }
+      }
+      .pager {
+        position: fixed;
+        left: 10px;
+        bottom: 30px;
+        display: flex;
+        gap: 2px;
+        padding: 4px;
+        border: 1px solid #333;
+        border-radius: 10px;
+        background: #1a1a1a;
+        z-index: 5;
+        white-space: nowrap;
+      }
+      .pager a {
+        padding: 6px 10px;
+        border-radius: 7px;
+        color: inherit;
+        font-size: 12px;
+        text-decoration: none;
+      }
+      .pager a[aria-current="page"] {
+        background: #2e2e2e;
+      }
+      .row,
+      .btn,
+      .select,
+      [role="tab"] {
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="icons.js"></script>
+    <script>
+      const icon = (name, size = 14, color) =>
+        `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color || "currentColor"}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+      // Agent marks stand in for the Mind Garden creatures, which the app does not ship yet.
+      const tint = {
+        Leo: "#D98E7E",
+        Scout: "#8FBF8F",
+        Iris: "#A99BD6",
+        Rune: "#A6A6A6",
+      };
+      const mark = (name, size = 16) => icon("bot", size, tint[name]);
+      const flag = (kind, text, name) =>
+        `<span class="flag ${kind}">${icon(name || (kind === "attn" ? "alert" : "check"), 12)}${text}</span>`;
+
+      const header = (scope, workbenchOpen) => {
+        const tabs =
+          scope === "project"
+            ? ["Session", "Overview", "Runs", "Memory", "Branches", "Changelog"]
+            : ["Conversation", "Plan", "Team", "Checks", "Memory"];
+        const crumb =
+          scope === "project"
+            ? `<span>Home</span><span>/</span><b>Captions</b>`
+            : `<span>Captions</span><span>/</span><b>Screenshot → agent handoff</b>`;
+        const right =
+          scope === "project"
+            ? `<span class="btn">${icon("crown", 13)}Conductor</span>`
+            : `<span class="btn">${icon("panel", 13)}Workbench</span>`;
+        return `<header><div class="crumb">${crumb}</div><span class="rule"></span>${tabs
+          .map(
+            (t) =>
+              `<span class="tab${t === "Memory" ? " on" : ""}">${t}</span>`,
+          )
+          .join(
+            "",
+          )}<span class="spacer"></span>${workbenchOpen ? "" : right}</header>`;
+      };
+
+      const sections = (scope, on) => {
+        const items =
+          scope === "project"
+            ? [
+                ["Files", "folderOpen", 8],
+                ["Learnings", "brain", 3],
+                ["Instructions", "listChecks", 3],
+                ["Map", "route", 8],
+              ]
+            : [
+                ["Files", "folderOpen", 6],
+                ["Learnings", "brain", 4],
+                ["Instructions", "listChecks", 2],
+                ["Map", "route", 8],
+                ["Sent to agents", "arrowUp", 3],
+              ];
+        return `<div class="seg" role="tablist">${items
+          .map(
+            ([label, i, n]) =>
+              `<span role="tab" class="${label === on ? "on" : ""}">${icon(i, 13)}${label}<i>${n}</i></span>`,
+          )
+          .join("")}</div>`;
+      };
+      const mapBar = (scope, lens) =>
+        `<div class="bar ${scope}">${sections(scope, "Map")}<span class="spacer"></span><span class="select">${lens}${icon("chevronDown", 12)}</span><span class="search">${icon("search", 13)}Search the map</span></div>`;
+
+      const row = ({ lead, title, sub, right = "", sel, mono }) =>
+        `<div class="row${sel ? " sel" : ""}">${lead}<div class="grow"><div class="t${mono ? " mono" : ""}">${title}</div><div class="s">${sub}</div></div>${right}</div>`;
+      const file = icon("fileText", 15, "var(--g11)");
+      const count = (text) => `<span class="meta">${text}</span>`;
+
+      const places = (selected, scope) => {
+        const sent = (who) =>
+          scope === "session" && who
+            ? `<span class="flag">${mark(who, 13)}sent to ${who}</span>`
+            : "";
+        const group = (label, rows) =>
+          `<div class="group">${label}</div><div class="list">${rows.join("")}</div>`;
+        const p = (name, symbols, extra = {}) =>
+          row({
+            lead: file,
+            title: name,
+            mono: true,
+            sub: symbols,
+            sel: selected === name,
+            right: `${sent(extra.who)}${extra.stale ? flag("attn", "needs rechecking") : ""}${count(extra.known || "")}`,
+          });
+        return (
+          group("src/capture", [
+            p("selector.tsx", "DestinationSelector · useLastMessage", {
+              known: "1 route · 1 finding",
+              who: "Leo",
+            }),
+            p("useDestination.ts", "useDestination · rememberDestination", {
+              known: "1 trap",
+              stale: true,
+              who: "Leo",
+            }),
+            p("hotkey.ts", "registerCaptureHotkey"),
+          ]) +
+          group("src/ipc/destination", [
+            p("resolve.ts", "resolveDestination · DestinationError", {
+              known: "1 route · 1 trap",
+              stale: true,
+              who: "Scout",
+            }),
+            p("index.ts", "registerDestinationHandlers"),
+          ]) +
+          group("src/store", [
+            p("conversations.ts", "findConversation"),
+            p("projects.ts", "activeProject"),
+          ]) +
+          group("tests/acceptance", [
+            p("chk-04.spec.ts", "no exported names", { known: "1 route" }),
+          ])
+        );
+      };
+      const indexed = `<div class="statusline">${icon("database", 13)}<span>8 files and 9 imports, read from this checkout 4 minutes ago.</span><span class="spacer"></span><span class="btn ghost">Rebuild</span></div>`;
+      const changed = `<div class="statusline attn">${icon("alert", 14)}<span>The code changed since this map was built. Rebuild it, then recheck the notes marked below.</span><span class="spacer"></span><span class="btn">Rebuild map</span></div>`;
+
+      const panel = (title, iconName, body, actions) =>
+        `<aside><div class="ptabs"><span class="ptab">${icon(iconName, 13)}<span>${title}</span></span><span class="spacer"></span><span class="btn ghost">${icon("expand", 13)}</span><span class="btn">${icon("x", 12)}Close</span></div><div class="doc">${body}</div>${actions ? `<div class="actions">${actions}</div>` : ""}</aside>`;
+      const facts = (rows) =>
+        `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+
+      const placePanel = panel(
+        "resolve.ts",
+        "fileText",
+        `<h1 class="mono">resolve.ts</h1><div class="second mono">src/ipc/destination/resolve.ts · line 14</div>
+        <h3>Connections</h3>
+        <div class="graph">
+          <div class="stack"><div class="node">index.ts</div><div class="node">chk-04.spec.ts</div></div>
+          <div class="link"></div>
+          <div class="node centre">resolve.ts</div>
+          <div class="link"></div>
+          <div class="stack"><div class="node">conversations.ts</div><div class="node">projects.ts</div></div>
+        </div>
+        <div class="graph meta" style="margin-top:6px"><span>imported by 2</span><span></span><span></span><span></span><span>imports 2</span></div>
+        <p class="note">Only imports are read from the code. Calls and data access are not observed, so a missing line does not mean unrelated.</p>
+        <h3>Known here</h3>
+        <div class="list">
+          ${row({ lead: icon("route", 15), title: "Change how a destination is resolved", sub: "Route · approved by you", right: flag("attn", "needs rechecking") })}
+          ${row({ lead: icon("flag", 15), title: "A saved id goes stale after a project switch", sub: "Trap · approved by you", right: flag("attn", "needs rechecking") })}
+        </div>
+        <h3>Declared here</h3>
+        <p><span class="chip">resolveDestination</span> <span class="chip">DestinationError</span></p>`,
+        `<span class="btn">${icon("plus", 12)}Save a route or trap here</span>`,
+      );
+
+      const routePanel = panel(
+        "Change how a destination is resolved",
+        "route",
+        `<h1>Change how a destination is resolved</h1>
+        <div class="second">Use when a screenshot lands in the wrong conversation, or the resolver changes.</div>
+        <p style="margin-top:10px">${flag("attn", "Needs rechecking: resolve.ts changed after you approved this")}</p>
+        <h3>Steps</h3>
+        <ol class="steps">
+          <li><span class="n">1</span><div>Read what the picker saved, not what it shows.<br /><span class="chip">useDestination.ts#rememberDestination</span></div></li>
+          <li class="changed"><span class="n">2</span><div>Look the id up again at send time.<br /><span class="chip">resolve.ts#resolveDestination</span> ${flag("attn", "changed")}</div></li>
+          <li><span class="n">3</span><div>Refuse the send when the id no longer resolves. Never create a conversation.<br /><span class="meta">Stated by the author; no code is pinned to this step.</span></div></li>
+        </ol>
+        <h3>Traps and failed leads</h3>
+        <ul class="plain">
+          <li>${icon("flag", 12, "var(--state-attn)")}A saved id goes stale after a project switch.</li>
+          <li>${icon("ban", 12, "var(--g10)")}Checking the picker's label does not catch it; two conversations can share a name.</li>
+        </ul>
+        <h3>Checks to run</h3>
+        <ul class="plain"><li>${icon("flask", 12, "var(--g11)")}<span><span class="mono">chk-04.spec.ts</span> — listed here, not a statement that it passes now</span></li></ul>
+        <h3>Still unknown</h3>
+        <ul class="plain"><li>${icon("help", 12, "var(--g11)")}What happens if the project is removed mid-send.</li></ul>`,
+        `<span class="btn primary">Revise route</span><span class="btn">Revoke</span><span class="btn ghost">Forget…</span><span class="spacer"></span><span class="meta">Revision 2 · approved by you, 2 Dec</span>`,
+      );
+
+      const findingPanel = panel(
+        "Finding from Leo's run",
+        "brain",
+        `<h1>The picker caches the id before the project loads</h1>
+        <p style="margin-top:10px">${flag("", "Reported by an agent. Nothing has checked it.", "help")}</p>
+        ${facts([
+          [
+            "Says",
+            "useDestination stores the conversation id on first render, so a project switch leaves the old id in place.",
+          ],
+          [
+            "Place",
+            `<span class="chip">useDestination.ts#useDestination</span>`,
+          ],
+          ["From", `${"Leo"} · Screenshot → agent handoff · run 2`],
+          ["Source", `unchanged since the run`],
+          [
+            "If kept",
+            "Offered to later runs in this project, within the size limit, as approved by you.",
+          ],
+        ])}
+        <p class="note">Keeping it says you want it reused. It does not say it is true.</p>`,
+        `<span class="btn primary">Keep</span><span class="btn">Dismiss</span><span class="spacer"></span><span class="meta">Revision 1</span>`,
+      );
+
+      const field = (label, value, cls = "") =>
+        `<label class="field"><span>${label}</span><span class="input ${cls}">${value}</span></label>`;
+      const formPanel = panel(
+        "New route",
+        "route",
+        `<div class="kinds">${["Route", "Journey", "Trap", "Finding"].map((k) => `<span class="${k === "Route" ? "on" : ""}">${k}</span>`).join("")}</div>
+        ${field("Title", "Change how a destination is resolved")}
+        ${field("Use when", "A screenshot lands in the wrong conversation.")}
+        ${field("What an agent should know", "Look the id up again at send time. Never create a conversation.", "tall")}
+        ${field("Places", `<span class="chip">resolve.ts#resolveDestination ${icon("x", 10)}</span> <span class="ph">Add a file or name</span>`)}
+        <div class="field"><span>Steps</span>
+          <div class="list">
+            ${row({ lead: `<span class="meta mono">1</span>`, title: "Read what the picker saved.", sub: "useDestination.ts#rememberDestination", right: icon("x", 12, "var(--g11)") })}
+            ${row({ lead: `<span class="meta mono">2</span>`, title: "Refuse the send if the id is gone.", sub: "No place · stated by you", right: icon("x", 12, "var(--g11)") })}
+          </div>
+          <span class="btn ghost" style="align-self:flex-start">${icon("plus", 12)}Add a step</span>
+        </div>
+        <div class="second">${icon("chevronRight", 12)} Must stay true, checks, failed leads, open questions</div>`,
+        `<span class="btn primary">Save for review</span><span class="btn">Cancel</span><span class="spacer"></span><span class="meta">Agents get it only after you approve it.</span>`,
+      );
+
+      // Every fact and learning is one sentence, with its kind and its source.
+      const learnings = () => {
+        const item = (who, kind, sentence, src, right, sel) =>
+          `<div class="row${sel ? " sel" : ""}">${mark(who)}<div class="grow"><div class="t">${sentence}</div><div class="s">${kind} · ${src}</div></div>${right}</div>`;
+        const decide = `<span class="btn">Dismiss</span><span class="btn primary">Keep</span>`;
+        const rule = `<span class="btn ghost">Make it a rule</span>`;
+        return `<div class="bar">${sections("project", "Learnings")}<span class="spacer"></span><span class="select">All agents${icon("chevronDown", 12)}</span></div>
+          <h2>New, waiting for you</h2><div class="list">
+          ${item("Leo", "Learning", "The picker caches the conversation id before the project loads.", "Leo · Screenshot → agent handoff", decide, true)}
+          ${item("Scout", "Learning", "Test the picker again after switching projects; that is where the wrong conversation appeared.", "Scout · Screenshot → agent handoff", decide)}
+          </div><h2>Agents use these</h2><div class="list">
+          ${item("Iris", "Fact", "Two conversations in one project can have the same name.", "Iris · Screenshot → agent handoff", rule)}
+          ${item("Leo", "Fact", "The destination is looked up again at send time, in resolve.ts.", "Leo · Screenshot → agent handoff", rule)}
+          </div>`;
+      };
+
+      const sentRuns = () => {
+        const sentItem = (name, title, kind, right) =>
+          row({ lead: icon(name, 14, "var(--g11)"), title, sub: kind, right });
+        const run = (who, task, when, summary, state, open) =>
+          `<div class="row">${icon(open ? "chevronDown" : "chevronRight", 13)}${mark(who)}<div class="grow"><div class="t">${who} · ${task}</div><div class="s">${when} · ${summary}</div></div>${state}</div>`;
+        return `<div class="bar">${sections("session", "Sent to agents")}</div>
+          <p class="second" style="margin:16px 0 8px">What Flock put in front of each agent when its run started. "Said it used" is the agent's own report, not proof it helped.</p>
+          <div class="list">
+            ${run("Leo", "Build the selector", "Today 10:58", "4 sent, 1 left out", flag("pass", "Sent"), true)}
+            <div class="nest">
+            ${sentItem("route", "Change how a destination is resolved", "Route · this project · revision 2 · needs rechecking now", `<span class="flag">${icon("reply", 12)}said it used</span>`)}
+            ${sentItem("flag", "A saved id goes stale after a project switch", "Trap · this project · revision 1 · needs rechecking now", `<span class="flag">${icon("reply", 12)}said it used</span>`)}
+            ${sentItem("listChecks", "Only change a frozen check with my approval", "Rule · everywhere · revision 1", "")}
+            ${sentItem("brain", "Show the last message next to each destination", "Learning · this Session · revision 1", "")}
+            ${sentItem("minus", "Drain the offline queue oldest first", "Left out · did not fit the size limit for this run", "")}
+            </div>
+            ${run("Iris", "Specify the picker", "Today 10:11", "3 sent", flag("pass", "Sent"))}
+            ${run("Scout", "Verify the candidate", "Today 09:40", "2 prepared", flag("attn", "Not confirmed as sent"))}
+          </div>`;
+      };
+
+      const states = () => {
+        const box = (label, body, cls = "") =>
+          `<section class="state"><p>${label}</p><div class="body ${cls}">${body}</div></section>`;
+        const empty = (i, title, text, action) =>
+          `${icon(i, 24, "var(--g10)")}<b>${title}</b><span class="second" style="max-width:300px">${text}</span>${action}`;
+        return `<div class="states">
+          ${box("No map yet", empty("route", "No map for this project yet", "Building it reads file names, declarations and imports. Nothing runs and no agent starts.", `<span class="btn primary">Build map</span>`))}
+          ${box("Loading", `<div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>`, "left")}
+          ${box("Structure only", `<div class="second">The code is mapped. No routes, traps or findings have been saved yet.</div><div class="list">${row({ lead: file, title: "resolve.ts", mono: true, sub: "resolveDestination" })}${row({ lead: file, title: "index.ts", mono: true, sub: "registerDestinationHandlers" })}</div><div class="second">Open a place to save the first one.</div>`, "left")}
+          ${box("Build failed", empty("circleAlert", "Could not build the map", `The last complete map is still shown.<br /><span class="mono meta">invalid_state</span>`, `<span class="btn">Retry</span>`))}
+          ${box("Backend stopped", `<div class="statusline attn">${icon("alert", 14)}<span>Offline. You can read; changes are off.</span></div><div class="list">${row({ lead: file, title: "resolve.ts", mono: true, sub: "cached 4 minutes ago" })}</div><span class="btn off" style="align-self:flex-start">Rebuild map</span><span class="meta">Needs the backend.</span>`, "left")}
+          ${box("Evidence forgotten", empty("lock", "This trap's source was forgotten", "Its text is gone from the map, from search and from what agents are sent next.", `<span class="btn">Back to the map</span>`))}
+        </div>`;
+      };
+
+      const screen = (scope, content, side) =>
+        `<div class="app${side ? " split" : ""}"><div class="main">${header(scope, !!side)}<main><div class="col">${content}</div></main></div>${side || ""}</div>`;
+
+      const screens = {
+        mv1: () =>
+          screen("project", mapBar("project", "Places") + changed + places()),
+        mv2: () =>
+          screen(
+            "project",
+            mapBar("project", "Places") + indexed + places("resolve.ts"),
+            placePanel,
+          ),
+        mv3: () =>
+          screen(
+            "project",
+            mapBar("project", "Routes") +
+              changed +
+              `<h2>Approved</h2><div class="list">${row({ lead: icon("route", 15), title: "Change how a destination is resolved", sub: "3 steps · 1 trap · 1 check", right: flag("attn", "needs rechecking"), sel: true })}${row({ lead: icon("route", 15), title: "Add a field to the capture payload", sub: "2 steps · 1 check", right: flag("", "source unchanged") })}</div><h2>Waiting for you</h2><div class="list">${row({ lead: icon("route", 15), title: "Recover a capture taken while offline", sub: "Proposed by you · 4 steps", right: `<span class="btn">Review</span>` })}</div>`,
+            routePanel,
+          ),
+        mv4: () => screen("project", learnings(), findingPanel),
+        mv5: () =>
+          screen(
+            "session",
+            mapBar("session", "Places") +
+              changed +
+              places(undefined, "session"),
+          ),
+        mv6: () => screen("session", sentRuns()),
+        mv7: () => states(),
+        mv8: () =>
+          screen(
+            "project",
+            mapBar("project", "Places") + indexed + places("resolve.ts"),
+            formPanel,
+          ),
+      };
+      // Click-through: which page each control leads to.
+      const pages = [
+        ["mv1", "Map"],
+        ["mv2", "A file"],
+        ["mv3", "A route"],
+        ["mv4", "Learnings"],
+        ["mv8", "New route"],
+        ["mv5", "Session map"],
+        ["mv6", "Sent to agents"],
+        ["mv7", "Empty and error states"],
+      ];
+      const current = () => location.hash.slice(1) || "mv1";
+      const pager = () =>
+        `<nav class="pager" aria-label="Pages">${pages
+          .map(
+            ([id, label]) =>
+              `<a href="#${id}"${id === current() ? ' aria-current="page"' : ""}>${label}</a>`,
+          )
+          .join("")}</nav>`;
+      const go = (event) => {
+        const at = current();
+        const session = at === "mv5" || at === "mv6";
+        const hit = event.target.closest('[role="tab"], .btn, .select, .row');
+        if (!hit) return;
+        const words = hit.textContent.trim().replace(/[0-9]+$/, "");
+        let to;
+        if (hit.matches('[role="tab"]')) {
+          if (words === "Map") to = session ? "mv5" : "mv1";
+          else if (words === "Learnings") to = "mv4";
+          else if (words === "Sent to agents") to = "mv6";
+        } else if (hit.matches(".select")) {
+          if (words === "Places") to = "mv3";
+          else if (words === "Routes") to = "mv1";
+        } else if (/^(Close|Cancel|Build map|Back to the map)$/.test(words))
+          to = "mv1";
+        else if (/Save a route|Revise route/.test(words)) to = "mv8";
+        else if (/^(Review|Save for review)$/.test(words)) to = "mv3";
+        else if (/^(Keep|Dismiss)$/.test(words))
+          hit.closest(".row")?.remove();
+        else if (hit.matches(".row") && at !== "mv3" && at !== "mv4") {
+          if (hit.querySelector(".t.mono")) to = "mv2";
+          else if (/route/i.test(words)) to = "mv3";
+        }
+        if (to) location.hash = to;
+      };
+      const render = () => {
+        document.getElementById("root").innerHTML =
+          (screens[current()] || screens.mv1)() +
+          pager() +
+          `<div class="tag">Proposed design · sample data</div>`;
+      };
+      document.getElementById("root").addEventListener("click", go);
+      addEventListener("hashchange", render);
+      render();
+    </script>
+  </body>
+</html>

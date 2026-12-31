@@ -806,3 +806,60 @@ Failures retained: original permission metadata regression; native-error wording
 During an early shared-report update, an inline heading reference was matched instead of the actual heading. Codex restored that protocol text, moved its report to the correct newline-anchored section, preserved backend sections and appended a write-log entry under the lock. Subsequent edits use exact standalone headings and verify other sections unchanged.
 
 Remaining gates: actual picker/keyboard/VoiceOver/min-width/shutdown/reopen and real provider/Conductor/team/repair/memory-reuse acceptance on this candidate. Independent review is deferred, not completed. Browser work, native pause/resume, mid-run messages, parallel writers and branch integration are unavailable/deferred. The published API has no versioned add-route-to-task mutation, so that action stays disabled. Next: integrator consumes the committed frontend candidate and canonical shared report; user performs normal macOS launch and authorizes bounded live cases separately.
+
+## 2026-12-31 — Design fidelity audit
+
+User rejected invented layouts. Codex audited references and source on core/backend at 518cd69, inventoried 78 screenshots and opened F3-1/2/3, F5-6 and F2-7. Identified the missing conversation wiring, invented Session tabs, forms in place of TeamMap/agent page, dominating diagnostics and displaced memory navigation. User's running app was inspected through CUA; Home/project-list captured, but Session navigation returned invalidUIElement/noWindowsAvailable. Direct shell launch still aborts before app checks. No fake messages, provider launches, data mutation or native visual passes claimed. Focused DF-07 query regression failed then passed (8/8), desktop typecheck passes, AGENTS/CLAUDE identical. Static review runner failed due to local npm cache permissions; global ownership/config was not changed. See DESIGN-FIDELITY-AUDIT.md for outstanding ordered repairs and reference coverage.
+
+## 2026-12-31 — Design/backend repair queue
+
+User requested concrete tasks to restore screenshot fidelity and real backend-connected behavior. Added UIR-01..18 to TASKS.md, preserving CW/DF/UI histories: capture/contracts, shell/projects/agents/Conductor, Session navigation/conversation/plan/team, permission/execution/check/repair, original memory plus V2, lifecycle, combined native/fixture checks and separately authorized live acceptance. Each row has owner lane, dependencies, exact screen references and observable exit evidence. UIR-03 is implemented-unverified from the existing query fix, not Done; UIR-18 remains blocked on preceding acceptance and scoped live consent. This turn changes planning records only, launches no providers, assigns no concurrent workers and makes no push.
+
+## 2026-12-31 — UIR-01 capture and Memory V2 direction (Claude)
+
+Owner: Claude, `.worktrees/backend-core`, `core/backend` at 518cd69, dirty work preserved. Added the opt-in capture mode and ran it: 38 images at both sizes, 0 failed steps, build `2568f80a…`. Three harness defects were hit and fixed on the way (host `busy` replies during seeding, a wait that matched the Session title, a wrong search selector); none was an app defect. Classified the 78 references and recorded DF-10..13 and CG-01..04. UIR-01 and UIR-03 are implemented-unverified. User directed that Memory V2 needs new designs placed only under the Memory tab of a Session and of a project; recorded in TASKS.md. A running user instance of the app was not touched. No provider or host started, no commit, no push, no independent review. Drew the Memory V2 proposals (MV-1..8 at 1440×900 and 1280×800) against the recorded backend fields, with one self polish pass; awaiting user approval, nothing implemented.
+
+## 2026-12-31 — Conductor dock and single header (Claude)
+
+User feedback: the Conductor screen contained invented elements and the Conductor is not a tab. Rebuilt it as the designed dock and merged the stacked headers into one 40px bar (UIR-04/07, part; checkpoint in TASKS.md). Found and fixed UI-BUG-060 and UI-BUG-061. User also reported seeing no agents working: the saved test workspace holds 1 project, 1 Session, 1 goal and no agent, plan or run (read-only query), and the Team map and conversation thread are not built. A live run was not started; it needs the user's authorization for provider, model, repository, time and fanout. No commit, no push, no independent review. The user's running app was not touched and `dist/` was not rebuilt.
+
+## 2026-12-31 — Authorized live run, blocked before launch (Claude)
+
+User authorized one team run on the saved test workspace (Claude Sonnet backend then reviewer, Captions practice repository, 10 minutes, one repair) once the app was quit. App confirmed closed; host started and later stopped. Created Session `9d3918b4`, plan revision 1, agents "Backend" and "Reviewer" (claude-sonnet-5-6), frozen protected check and approved contract per task. `team.prepare` refused (BUG-059); no grant, run or provider turn exists. One unconfirmed duplicate proposal was left by a script error and expires on its own.
+
+## 2026-12-31 — BUG-059 fixed; run switched to Codex (Claude)
+
+User approved accepting "Claude Ultra" and asked for the run to use their Codex subscription with a coding agent and a review agent. A read-only Codex review of the proposed fix was started at the user's request and stopped before it gave a verdict. Fix and regression test applied: provider test failed first, then 6/6; root `pnpm test` 538 tests, 536 pass, 0 fail, 2 live opt-ins skipped (run before a type-only correction to the new test); typecheck clean, lint 0/0. The run waits for the user to sign Codex into Flock's private Codex home.
+
+## 2026-12-31 — First team run on the test workspace (Claude)
+
+Authorized by the user: Codex coder and reviewer, Captions practice repository, 10 minutes total, one repair. Driven through the pinned backend CLI (5e8630e), not through the app's buttons. Session `9d3918b4`, plan revision 1, grant `8979b7d1`, model `gpt-6.2-sol` (coder low, reviewer medium). Runs `team-8979b7d113-1` and `-2` succeeded; the protected check "adds positive integers" passed for both steps; reviewer verdict `accept`; team `complete` 111 s after the first dispatch, no repairs. Diff: one line in `src/math.ts` (`a - b` to `a + b`), on `flock/run-*` branches, not merged into the checkout. Permission requests: 5 reads or edits accepted, 2 `node` commands declined (outside the approved scope). Host stopped afterwards. BUG-060 met on the way. Not covered: the app's display of this run, the repair path, and BUG-059 live (Codex run).
+
+## 2026-12-31 — Team screen and conversation thread, start (Claude)
+
+User asked for both, docs first. Claimed UIR-08/09/11 and recorded the record mapping and gaps CG-06..11 before editing code. Sources are the stored records of the authorized run on the test workspace; no provider is started for this work.
+
+## 2026-12-31 — Team screen and conversation thread, result (Claude)
+
+Built both from stored records and moved the controls on the removed tabs into them; details, commands and limits are in the TASKS.md checkpoint. An earlier screenshot script copied the test workspace with open folder permissions, so its window showed "invalid_state_path"; the user saw it. The saved workspace was never changed and reads normally; the script now tightens the copy. Screenshot copies remain in the temporary folder. Found UI-BUG-062..064. No provider or host started, no commit, no push, no independent review.
+
+## 2026-12-31 — Plan, Checks, shell, Memory, agents and window close (Claude)
+
+User asked to build the Plan tab and continue until the rest was done and verified. Built UIR-10, UIR-13, UIR-04/05/06/14/16 parts from stored records; a read-only review then found sixteen defects, fixed with two found along the way (UI-BUG-065..082). Commands and results are in the TASKS.md checkpoint. Evidence: `apps/desktop/.cache/capture-pPcPgi` (seeded) and `capture-records-mZM1SH` (saved records). No provider or native host started, no commit, no push. Memory V2 and the live run wait for the user.
+
+## 2026-12-31 — Live run from the app, failed on the time limit (Claude)
+
+Authorized by the user (Codex coder and reviewer, Captions, 10 minutes, one repair). An empty first attempt exposed UI-BUG-083, fixed. The second started one Codex coder, whose first permission request went unanswered until the 5-minute run limit; the run failed and the team run is blocked. No file changed. Details in the TASKS.md checkpoint and UI-BUG-084. UIR-18 stays blocked.
+
+## 2026-12-31 — User questions on Conductor, projects, saved history and what is pending (Claude)
+
+Asked for: talking to a Claude Conductor, attaching an existing project, history that survives new builds, Settings and Agents from Home, and the pending list. Read from code, not exercised: the saved workspace lives in the macOS temporary folder and its pointer is named after the pinned backend commit, so a new pin opens an empty workspace (design MAC-08 puts data in Application Support); the picker in the saved workspace accepts any git checkout; the Conductor is a rule-based goal router on the project page, with one-off model advice and no conversation; F3-14 lists the Conductor in the Session mention menu and the app does not. Nothing built for these yet; awaiting the user's go-ahead. The 5-minute limit of the failed live run was typed by Claude; the card's default is 30.
+
+## 2026-12-31 — Conductor as an agent and saved history (Claude)
+
+User direction: the Conductor is an agent and the single point of contact; a new session starts as a conversation with it; it creates tickets that show as To do, In progress and Done. Memory changes deferred by the user. Built CON-01..03 and HIST-01 (ADR-024); CON-04 (the Conductor creating agents and running them) is not built. Fixed before first use: a long history could exceed the desktop's 1 MiB command buffer, so only the newest turns that fit are returned. Checks and limits are in the TASKS.md checkpoint. No provider was started, no commit, no push.
+
+## 2026-12-31 — Commit and push (Claude)
+
+User asked to commit and push everything. Committed the backend, desktop and records on `core/backend` and pushed to `origin`, including the unapproved Memory V2 mockups. The repository is public. Before the commit: root typecheck and lint pass, 542 of 544 tests pass and 2 skipped; desktop typecheck and tests pass. No independent review.
+

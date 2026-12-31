@@ -242,3 +242,13 @@ Two stores, not three. `atlas_snapshots` holds a static scan (files, column-zero
 ### ADR-011 frontend testing timing addendum — 2026-12-30, user approved
 
 The user explicitly deferred independent review for this iteration, requested self-review and authorized UI-3/4 frontend implementation until backend can be tested. This overrides the prior frontend start timing gates for this local test slice, without declaring UI-0..4 accepted or any backend gate passed. Keep production state/provider calls behind separate explicit scope and exact consent; do not merge the backend owner's dirty candidate. Committed backend exports may be pinned and capability-checked for test integration. Manual/native observations remain outstanding if not executed. UI-5+ phases retain their original approval/dependency requirements. Detailed slice contract and evidence: tests/UI-3-4.md.
+
+### ADR-024 — the Conductor is an agent the person talks to (2026-12-31, accepted by the user)
+
+User direction: "the conductor should be an agent… the single point of contact between the project agent and user"; a new Session starts by talking to it; it creates tickets shown as To do, In progress and Done, creates agents and coordinates them. Named provider: Claude. This replaces the PRD proposal that the Conductor be "mostly code with one model call", and the word-matching router stops being what the person meets. ADR-017 still holds: the model proposes, code validates, the person confirms; the Conductor writes no code, runs no check and approves nothing.
+
+- One conversation per project, kept in an append-only log. Each message starts one bounded, supervised, read-only provider turn through the existing scheduler adapter; no second provider loop or scheduler.
+- Pressing Send, with the provider and model named beside it, is the consent for that turn.
+- The turn runs in an empty folder and uses no tool. It gets a project summary and may ask once for tracked files by path; code reads them and never reads secrets files. A tool request, a written file or an unexpected thread discards the turn.
+- Proposed tickets become Sessions only on a click. Team, plan, checks and run consent for a ticket remain the existing commands and approvals.
+- Memory is not part of this work (user: later).
