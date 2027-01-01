@@ -2,6 +2,39 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (roles that can do their job, and contracts that chain)
+
+### Changed
+
+- CON-06: the product manager writes. It held `mayWrite: false` with no scope, and a plan where nothing changes anything is refused, so a PM could never be staffed and "let the PM scope it" silently became the tech lead. `pm` now writes, fenced to `docs/prd` by a new `pm_writes_outside_prd` boundary: it specifies work without implementing it. Added `frontend` and `fullstack`; `feature` gains `frontend`; new `scope` template staffs a PM with a reviewer, because a PRD nobody reads is not reviewed work.
+- CON-07: a role reaches its agent as a contract rather than a word. Each role declares what it hands over and, in both directions, who reads it next and what they take — the PRD carries user stories because the designer builds from them, the design contract enumerates every state because QA tests them, and QA reports per acceptance check and per designed state. `chainBreaks()` reports any place the two directions disagree. `taskPrompt` renders that contract in place of `(role: pm)`; before this, a PM and a backend engineer received identical instructions apart from five characters.
+
+### Fixed
+
+- CON-06: `frontend` sharing the implementation stage with `backend` made two unordered tasks that both default to writing `src`, which `validatePlan` refuses — the `feature` template could not be staffed at high risk. `frontend` now sits in its own later stage.
+
+## [Unreleased] — 2027-01-01 (model and effort picker)
+
+### Changed
+
+- UIR-19: the Conductor chat has one model and effort menu with search, favourites and a Codex sign-in explanation, in place of a plain list. The chosen effort is now sent; it was always Medium. Self-review only.
+
+### Fixed
+
+- UI-BUG-089: the default model is the newest Opus, not the oldest.
+
+## [Unreleased] — 2027-01-01 (readable agent replies)
+
+### Fixed
+
+- UI-BUG-088: replies from the Conductor and agents now show headings, bold, lists, tables and code instead of Markdown marks, and the chat composer has a single focus edge. Self-review only.
+
+## [Unreleased] — 2027-01-01 (folder refusal messages)
+
+### Fixed
+
+- UI-BUG-087: adding a project now says why a folder was refused: no Git, inside another project, a Git worktree, Git data elsewhere, a symlink or unreadable. Self-review only.
+
 ## [Unreleased] — 2026-12-31 (Conductor conversation and saved data)
 
 ### Added

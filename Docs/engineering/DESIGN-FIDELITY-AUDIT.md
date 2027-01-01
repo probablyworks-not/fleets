@@ -156,8 +156,8 @@ Scope is read from each screen name and its `DESIGN.md` section: 52 core, 16 def
 | `F3-12-repairing.png`                 | Core · UIR-13                                      | Not yet compared  |
 | `F3-13-stopped.png`                   | Core · UIR-12                                      | Not yet compared  |
 | `F3-14-mention-menu.png`              | Core · UIR-09                                      | Not yet compared  |
-| `F3-15-model-menu.png`                | Decision · no per-message model in contract        | Not yet compared  |
-| `F3-16-effort-menu.png`               | Decision · no per-message effort in contract       | Not yet compared  |
+| `F3-15-model-menu.png`                | UIR-19 · user reference replaces it (Conductor)    | Replaced          |
+| `F3-16-effort-menu.png`               | UIR-19 · inside the same panel (Conductor)         | Replaced          |
 | `F3-17-attachments-draft.png`         | Decision · no message attachments in contract      | Not yet compared  |
 | `F3-18-plan-step-open.png`            | Core · UIR-10                                      | Compared          |
 | `F3-19-team-conductor.png`            | Core · UIR-11                                      | Not yet compared  |

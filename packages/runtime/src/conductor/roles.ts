@@ -25,10 +25,35 @@ export type RoleId =
   | "pm"
   | "tech-lead"
   | "backend"
+  | "frontend"
+  | "fullstack"
   | "design"
   | "qa"
   | "reviewer"
   | "docs";
+
+/**
+ * CON-06 — the only place a product manager may write.
+ *
+ * A PM that cannot write cannot hand anything over, so `pm` holds write scope
+ * for the one artifact it owns. That is a smaller change than it looks only
+ * because the path is fenced here: "the PM does not implement" stops being a
+ * sentence in a prompt and becomes a condition a selection is checked against.
+ */
+export const prdRoot = "docs/prd";
+
+/** True when `path` is the PRD root itself or lies beneath it. */
+export function insidePrdRoot(path: string): boolean {
+  if (typeof path !== "string" || !path) return false;
+  const parts = path.split("/");
+  // `docs/prd/../../src` resolves outside the root it appears to name.
+  if (parts.some((part) => part === "." || part === "..")) return false;
+  const root = prdRoot.split("/");
+  return (
+    parts.length >= root.length &&
+    root.every((part, index) => parts[index] === part)
+  );
+}
 
 export type RoleDeclaration = Readonly<{
   id: RoleId;
@@ -56,9 +81,12 @@ export const roleCatalogue: Readonly<Record<RoleId, RoleDeclaration>> =
     pm: Object.freeze({
       id: "pm",
       title: "Product manager",
-      summary: "Owns intake, scope and the ordered task breakdown.",
-      mayWrite: false,
-      defaultScope: Object.freeze([]),
+      summary:
+        "Owns intake, scope and the ordered task breakdown, and writes the PRD. Writes nothing outside the PRD path: it specifies the work, it does not implement it.",
+      mayWrite: true,
+      defaultScope: Object.freeze([
+        Object.freeze({ path: prdRoot, access: "write" as const }),
+      ]),
       requiredCheckIds: Object.freeze([]),
     }),
     "tech-lead": Object.freeze({
@@ -75,6 +103,28 @@ export const roleCatalogue: Readonly<Record<RoleId, RoleDeclaration>> =
       id: "backend",
       title: "Backend engineer",
       summary: "Implements within an assigned module, with tests.",
+      mayWrite: true,
+      defaultScope: Object.freeze([
+        Object.freeze({ path: "src", access: "write" as const }),
+      ]),
+      requiredCheckIds: Object.freeze(["typecheck", "lint", "unit"]),
+    }),
+    frontend: Object.freeze({
+      id: "frontend",
+      title: "Frontend engineer",
+      summary:
+        "Implements interface and client code within an assigned module, with tests.",
+      mayWrite: true,
+      defaultScope: Object.freeze([
+        Object.freeze({ path: "src", access: "write" as const }),
+      ]),
+      requiredCheckIds: Object.freeze(["typecheck", "lint", "unit"]),
+    }),
+    fullstack: Object.freeze({
+      id: "fullstack",
+      title: "Full-stack engineer",
+      summary:
+        "Implements across client and server for work too small to split between two engineers.",
       mayWrite: true,
       defaultScope: Object.freeze([
         Object.freeze({ path: "src", access: "write" as const }),
@@ -127,7 +177,13 @@ export const roleIds: readonly RoleId[] = Object.freeze(
   Object.keys(roleCatalogue) as RoleId[],
 );
 
-export type TemplateId = "feature" | "bug" | "quick" | "design" | "data-batch";
+export type TemplateId =
+  | "feature"
+  | "bug"
+  | "quick"
+  | "scope"
+  | "design"
+  | "data-batch";
 
 export type WorkTemplate = Readonly<{
   id: TemplateId;
@@ -157,6 +213,7 @@ export const templateCatalogue: Readonly<Record<TemplateId, WorkTemplate>> =
         "pm",
         "tech-lead",
         "backend",
+        "frontend",
         "qa",
         "reviewer",
         "docs",
@@ -176,6 +233,19 @@ export const templateCatalogue: Readonly<Record<TemplateId, WorkTemplate>> =
       title: "Quick change",
       roles: Object.freeze<RoleId[]>(["backend", "reviewer"]),
       minimumRoles: Object.freeze<RoleId[]>(["backend", "reviewer"]),
+      fansOut: false,
+    }),
+    scope: Object.freeze({
+      id: "scope",
+      title: "Scope a feature",
+      /**
+       * A PRD-only ticket: the PM writes the specification and nobody
+       * implements from it yet. The reviewer is not optional padding — `pm`
+       * now writes, and every tier that staffs a writer staffs an independent
+       * assessor, so a PRD is read by someone who did not write it.
+       */
+      roles: Object.freeze<RoleId[]>(["pm", "reviewer"]),
+      minimumRoles: Object.freeze<RoleId[]>(["pm", "reviewer"]),
       fansOut: false,
     }),
     design: Object.freeze({
@@ -312,6 +382,23 @@ export function validateRoleSelection(
           "unauthorized",
           `Role ${role.id} may not hold write scope: ${writes.map((item) => item.path).join(", ")}`,
           "read_only_role",
+        );
+      }
+    }
+    // CON-06, the second safety boundary: the product manager writes, but only
+    // the artifact it owns. A PM holding `src` is a PM implementing the work
+    // it specified, which is the separation this role exists to create. It is
+    // refused here, where a selection becomes a capability, rather than asked
+    // for in a prompt the model may ignore.
+    if (role.id === "pm") {
+      const outside = scope.filter(
+        (item) => item.access === "write" && !insidePrdRoot(item.path),
+      );
+      if (outside.length > 0) {
+        throw new ConductorError(
+          "unauthorized",
+          `Role pm may write only inside ${prdRoot}: ${outside.map((item) => item.path).join(", ")}`,
+          "pm_writes_outside_prd",
         );
       }
     }

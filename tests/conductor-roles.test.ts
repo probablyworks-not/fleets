@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ConductorError,
+  prdRoot,
   roleCatalogue,
   roleIds,
   templateCatalogue,
@@ -17,6 +18,8 @@ test("every declared role states whether it may write, and what proves its work"
     "backend",
     "design",
     "docs",
+    "frontend",
+    "fullstack",
     "pm",
     "qa",
     "reviewer",
@@ -43,8 +46,14 @@ test("every declared role states whether it may write, and what proves its work"
   // The roles whose whole value is independence from the work they assess.
   assert.equal(roleCatalogue.reviewer.mayWrite, false);
   assert.equal(roleCatalogue.qa.mayWrite, false);
-  assert.equal(roleCatalogue.pm.mayWrite, false);
   assert.equal(roleCatalogue.backend.mayWrite, true);
+  // CON-06: the PM writes, because a PM that cannot write hands nothing over.
+  // Its independence is a fenced path, not an inability to produce anything.
+  assert.equal(roleCatalogue.pm.mayWrite, true);
+  assert.deepEqual(
+    roleCatalogue.pm.defaultScope.map((scope) => scope.path),
+    [prdRoot],
+  );
 });
 
 test("every template names only declared roles", () => {
@@ -54,6 +63,7 @@ test("every template names only declared roles", () => {
     "design",
     "feature",
     "quick",
+    "scope",
   ]);
   for (const id of templateIds) {
     const template = templateCatalogue[id];
@@ -138,7 +148,7 @@ test("an unknown role or template is refused, never interpreted", () => {
 
 test("a read-only role may never be given write scope", () => {
   // The safety boundary. Whoever asked, and whatever the template says.
-  for (const role of ["reviewer", "qa", "pm"] as RoleId[]) {
+  for (const role of ["reviewer", "qa"] as RoleId[]) {
     assert.throws(
       () =>
         validateRoleSelection({
@@ -159,6 +169,71 @@ test("a read-only role may never be given write scope", () => {
     ],
   });
   assert.equal(fine.assignments.length, 1);
+});
+
+test("CON-06: the pm may write its PRD and nothing else", () => {
+  // The PM writes now, so "it cannot write" no longer protects the
+  // separation between specifying work and doing it. A fenced path does.
+  const inside = validateRoleSelection({
+    assignments: [
+      {
+        role: "pm",
+        scope: [{ path: `${prdRoot}/history.md`, access: "write" }],
+      },
+    ],
+  });
+  assert.deepEqual(inside.assignments[0]!.scope, [
+    { path: `${prdRoot}/history.md`, access: "write" },
+  ]);
+
+  // The root itself, and a read anywhere, are both fine.
+  assert.equal(
+    validateRoleSelection({
+      assignments: [
+        {
+          role: "pm",
+          scope: [
+            { path: prdRoot, access: "write" },
+            { path: "src", access: "read" },
+          ],
+        },
+      ],
+    }).assignments.length,
+    1,
+  );
+
+  const refused = [
+    "src",
+    "docs",
+    "docs/prdx",
+    `${prdRoot}/../../src`,
+    `${prdRoot}/..`,
+  ];
+  for (const path of refused) {
+    assert.throws(
+      () =>
+        validateRoleSelection({
+          assignments: [{ role: "pm", scope: [{ path, access: "write" }] }],
+        }),
+      (error: unknown) =>
+        error instanceof ConductorError &&
+        error.code === "unauthorized" &&
+        error.reason === "pm_writes_outside_prd",
+      `pm must not be given write scope on ${path}`,
+    );
+  }
+});
+
+test("CON-06: a scope template staffs the pm, and never the pm alone", () => {
+  const scope = templateCatalogue.scope;
+  assert.deepEqual([...scope.roles], ["pm", "reviewer"]);
+  // `pm` writes, so the invariant that every tier with a writer also has an
+  // independent assessor forbids a PRD nobody reads.
+  assert.ok(scope.minimumRoles.includes("reviewer"));
+  assert.ok(
+    scope.minimumRoles.some((role) => !roleCatalogue[role].mayWrite),
+    "a PRD is read by someone who did not write it",
+  );
 });
 
 test("an empty or duplicated selection is refused", () => {

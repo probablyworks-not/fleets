@@ -49,7 +49,18 @@ export {
   validateRoleSelection,
   minimalRoleSelection,
   rolesForRisk,
+  insidePrdRoot,
+  prdRoot,
 } from "./roles.ts";
+export {
+  roleHandovers,
+  handoverFor,
+  roleContractSection,
+  chainBreaks,
+  prdSections,
+  designSections,
+} from "./role-contracts.ts";
+export type { RoleHandover, HandoverConsumer } from "./role-contracts.ts";
 export type {
   RoleId,
   RoleDeclaration,

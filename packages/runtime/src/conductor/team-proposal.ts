@@ -10,7 +10,7 @@ import {
   projectBlocks,
   prose,
 } from "./chat.ts";
-import { roleCatalogue, type RoleId } from "./roles.ts";
+import { insidePrdRoot, prdRoot, roleCatalogue, type RoleId } from "./roles.ts";
 
 export const maxTeamTasks = 4;
 export const maxCheckCode = 20_000;
@@ -147,6 +147,13 @@ function planFrom(tasks: unknown[], check: unknown): TeamPlan {
     unless(
       roleCatalogue[role].mayWrite || !write.length,
       `the ${role} role does not write`,
+    );
+    // CON-06: `pm` may write, but only its own artifact. This path does not go
+    // through `validateRoleSelection`, so the boundary is restated rather than
+    // assumed — a PM task naming `src` is a PM implementing its own spec.
+    unless(
+      role !== "pm" || write.every(insidePrdRoot),
+      `task ${id} lets the pm write outside ${prdRoot}`,
     );
     return { id, role, result, write, read, after: strings(item.after) };
   });

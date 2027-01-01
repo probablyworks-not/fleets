@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { roleContractSection } from "../conductor/role-contracts.ts";
+import { roleCatalogue, type RoleId } from "../conductor/roles.ts";
 import type { ProviderDriver } from "../provider/contract.ts";
 import type { EffortLevel } from "../routing/contract.ts";
 
@@ -163,7 +165,12 @@ export function taskPrompt(
     "You are working on one task in an isolated git worktree (your current directory).",
     `Goal:\n${input.goal}`,
     `Excluded from this goal:\n${list(input.exclusions)}`,
-    `Task ${input.taskId} (role: ${input.role})\nExpected result: ${input.expectedResult}`,
+    // CON-07: the role arrives as its declared contract, not as a bare word.
+    // An unrecognised role still names itself rather than silently becoming a
+    // generic engineer, because a wrong contract is worse than none.
+    Object.hasOwn(roleCatalogue, input.role)
+      ? `Task ${input.taskId}\n${roleContractSection(input.role as RoleId)}\nExpected result: ${input.expectedResult}`
+      : `Task ${input.taskId} (role: ${input.role})\nExpected result: ${input.expectedResult}`,
     `Acceptance criteria:\n${list(input.criteria.map((c) => `${c.id}: ${c.expected}`))}`,
     `You may read:\n${list(input.readScope)}`,
     input.writeScope.length

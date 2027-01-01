@@ -871,7 +871,20 @@ User asked for a Codex prompt covering the pending frontend work, then to contin
 
 User asked to continue the coordinator. Built CON-04 (ADR-024 addendum) on the existing plan, check, agent and team commands. Verified with a stand-in model only, including two runs, the checks, review and an untouched checkout. Checks and limits are in the TASKS.md checkpoint. No provider started, not committed.
 
-
 ## 2026-12-31 — CON-04 committed; pending work recorded (Claude)
 
 At the user's request, committed CON-04 as `e28cb8e` and pushed `core/backend`, then updated the task queue, status file, README, roadmap and Codex prompt. Code is unchanged since the checks in the CON-04 checkpoint: 546 of 548 root tests pass with 2 skipped, desktop tests pass, and the projects smoke fails on its time limit (UI-BUG-085). No provider started.
+
+## 2027-01-01 — UI-BUG-087 folder refusal messages (Claude)
+
+The user could not add a folder and asked for the message to name the case and for it to be logged. Added `apps/desktop/src/host/folder-problem.mts` with a regression test; accepted folders are unchanged. Checks and limits are in BUGS.md. No provider started, not committed.
+
+## 2027-01-01 — UI-BUG-088 readable agent replies (Claude)
+
+The user reported Markdown marks showing in the Conductor chat. Built the CMP-28 Markdown renderer and used it for chat replies, thread messages, agent final replies and the document pane. A second session was editing the same worktree (model picker); both sets of changes are present and the checks ran on the combination. No provider started, not committed.
+
+## 2027-01-01 — UIR-19 model and effort picker (Claude)
+
+The user sent a reference picker and asked why Codex models were missing. Cause of the missing models: Pods runs Codex from its own `CODEX_HOME`, which is not signed in, so the host reports none; no code fault. Built `components/model-picker.tsx`; provider marks from react-bits (MIT). UI only, no contract change.
+
+Checks: desktop typecheck pass; desktop tests 28 + 28 + 62 pass; lint 0/0; format check fails only on `apps/desktop/pnpm-lock.yaml` (pre-existing). `pnpm capture` 68 images, 0 failed steps (pinned backend `c87c61a`). UI and core smokes exit 0. Projects smoke failed twice at the 45 s restart limit (UI-BUG-085), passed with the limit temporarily at 240 s; limit restored. The picker with models was captured at 1440×900 and 1280×800 by rendering the real chat component with labelled sample models outside the app (the app's capture has no model host); selection, effort, search, favourites, Escape and the sent values were scripted there. No provider ran.

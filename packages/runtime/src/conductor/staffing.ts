@@ -44,15 +44,32 @@ import {
  * `backend` and `design` deliberately share a stage: they are the pair most
  * often worked at once, and keeping them parallel is what gives the scope
  * rule something real to refuse.
+ *
+ * CON-06 puts `frontend` in a stage of its own, **after** `backend` and
+ * `design`, and this is a correctness fix rather than a preference. Two
+ * engineering roles both default to writing `src`, so staffing them in one
+ * stage produces unordered tasks with overlapping write scope, which
+ * `validatePlan` refuses outright — the feature template at high risk could
+ * not be staffed at all. Ordering them is also what the work looks like: the
+ * designer hands screens to the frontend, and the backend hands it an
+ * interface. Sequential collaboration first is the project's stated starting
+ * point; disjoint parallel writers need narrower declared scopes than a
+ * default can know.
+ *
+ * `fullstack` shares the implementation stage with `backend` because no
+ * template staffs both, and a plan that somehow did would be refused by the
+ * same scope rule rather than quietly allowed.
  */
 const stageOf: Readonly<Record<RoleId, number>> = Object.freeze({
   pm: 0,
   "tech-lead": 1,
   backend: 2,
+  fullstack: 2,
   design: 2,
-  docs: 3,
-  qa: 4,
-  reviewer: 5,
+  frontend: 3,
+  docs: 4,
+  qa: 5,
+  reviewer: 6,
 });
 
 /** Read-only roles carry the lower risk label; writers carry the higher. */
