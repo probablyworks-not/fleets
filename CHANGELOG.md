@@ -2,6 +2,13 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (a refusal keeps its reason)
+
+### Fixed
+
+- BUG-090: a project whose repository has no commit yet is refused by name. `captureCandidateIdentity` read the base commit with `rev-parse HEAD`, which exits 128 on an unborn branch, so the one case the guard below it described — "no supported committed base" — could never reach it, and Approve and start died on a generic inspection failure instead. `headCommit` probes with `rev-parse --verify --quiet HEAD^{commit}`, where an unborn branch is exit 1 with no output and nothing else is, and says what to do: make a first commit. Which checkouts are accepted does not change.
+- BUG-090: `BuildError` and `RecoveryError` join the CLI's list of errors whose own code and message are reported. The catch-all exists for unexpected faults; a typed refusal falling into it became `internal_error` with exit 1 and the reason dropped, which is what the desktop showed as "Local CLI operation failed". `RoutingError` is still absent and has no caller outside `@flock/runtime` today.
+
 ## [Unreleased] — 2027-01-01 (the Conductor sizes the work; code owns the budget)
 
 ### Added

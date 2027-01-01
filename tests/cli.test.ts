@@ -91,3 +91,83 @@ test("CLI errors are typed, keep stdout clean, and reject redirected state", (t)
   failure("invalid_state_path", state, "project.list");
   assert.equal(readFileSync(sentinel, "utf8"), "untouched");
 });
+
+test("BUG-090 a refused checkout keeps its code instead of an internal error", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "flock-cli-unborn-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, "state");
+  const repo = join(root, "repo");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(repo);
+  const git = (...args: string[]) =>
+    assert.equal(
+      spawnSync("/usr/bin/git", args, {
+        cwd: repo,
+        env: {
+          PATH: "/usr/bin:/bin",
+          LC_ALL: "C",
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_SYSTEM: "/dev/null",
+        },
+        encoding: "utf8",
+      }).status,
+      0,
+    );
+  // Initialised and staged, never committed: the state the desktop hit.
+  git("init", "--quiet", "--initial-branch=main");
+  writeFileSync(join(repo, "app.mjs"), "export const marker = 1;\n");
+  git("add", ".");
+
+  const ok = (command: string, input: object) => {
+    const result = cli(state, command, JSON.stringify(input));
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).result;
+  };
+  assert.equal(cli(state, "init").status, 0);
+  const project = ok("project.register", { root: repo });
+  const { event } = ok("sesh.register", {
+    projectId: project.id,
+    title: "No commit yet",
+    idempotencyKey: "bug-090",
+  });
+  const scope = { projectId: project.id, seshId: event.seshId };
+  const goal = ok("goal.add", { ...scope, intent: "Pin a candidate" });
+  const plan = ok("plan.propose", {
+    ...scope,
+    expectedRevision: 0,
+    contract: {
+      scope: [{ path: "app.mjs", access: "write" }],
+      tasks: [
+        {
+          id: "T",
+          role: "backend",
+          goalId: goal.goalId,
+          goalRevision: goal.revision,
+          expectedResult: "Named checks pass",
+          risk: "low",
+          scope: [{ path: "app.mjs", access: "write" }],
+          dependsOn: [],
+        },
+      ],
+    },
+  });
+
+  const refused = cli(
+    state,
+    "candidate.capture",
+    JSON.stringify({
+      ...scope,
+      planRevision: plan.revision,
+      taskId: "T",
+      artifactId: "baseline",
+      expectedRevision: 0,
+    }),
+  );
+  assert.ifError(refused.error);
+  assert.equal(refused.stdout, "");
+  // Exit 1 with "internal_error" claimed a crash and dropped the reason.
+  assert.equal(refused.status, 2, refused.stderr);
+  const { error } = JSON.parse(refused.stderr);
+  assert.equal(error.code, "stale_candidate");
+  assert.match(error.message, /no commit yet/);
+});

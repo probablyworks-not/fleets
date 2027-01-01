@@ -270,6 +270,39 @@ test("candidate capture pins the exact Git tree and flags local changes", async 
   }
 });
 
+test("BUG-090 a checkout with no commit yet is refused with its own reason", async () => {
+  const root = realpathSync(await mkdtemp(join(tmpdir(), "flock-unborn-")));
+  const git = (args: string[]) =>
+    spawnSync("/usr/bin/git", args, {
+      cwd: root,
+      env: {
+        PATH: "/usr/bin:/bin",
+        LC_ALL: "C",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+      },
+      encoding: "utf8",
+    });
+  try {
+    assert.equal(git(["init", "--quiet", "--initial-branch=main"]).status, 0);
+    await writeFile(join(root, "app.js"), "process.exit(0);\n");
+    assert.equal(git(["add", "app.js"]).status, 0);
+
+    // Staged but never committed: `rev-parse HEAD` fails here, and before
+    // BUG-090 that became "Git candidate inspection did not complete".
+    assert.throws(
+      () => captureCandidateIdentity("project-a", root, inspectRepository),
+      (error: BuildError) =>
+        error instanceof BuildError &&
+        error.code === "stale_candidate" &&
+        /no commit yet/.test(error.message) &&
+        /Make a first commit/.test(error.message),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("BUG-021 profile cwd allows a nested directory and refuses an outside sibling", async () => {
   const f = await fixture();
   const sibling = realpathSync(await mkdtemp(join(tmpdir(), "flock-outside-")));

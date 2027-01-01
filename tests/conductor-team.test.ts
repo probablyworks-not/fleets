@@ -275,6 +275,34 @@ test("a check that already passes starts nothing", async (t) => {
   );
 });
 
+test("BUG-090 a project with no commit yet cannot be started, and says why", async (t) => {
+  const s = await setup(t);
+  const seshId = await s.ticket();
+  const message = await s.propose(seshId, plan());
+  const before = s.starts();
+  // Drop the baseline commit: the branch is unborn again, as in a project
+  // that was initialised and staged but never committed.
+  assert.equal(
+    spawnSync("/usr/bin/git", ["update-ref", "-d", "refs/heads/main"], {
+      cwd: s.repo,
+      env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+    }).status,
+    0,
+  );
+  await assert.rejects(
+    s.chat("conductor.team.start", {
+      turnKey: message.turnKey,
+      digest: message.team.digest,
+    }),
+    (error: Error & { code?: string }) =>
+      error.name === "BuildError" &&
+      error.code === "stale_candidate" &&
+      /no commit yet/.test(error.message) &&
+      /Make a first commit/.test(error.message),
+  );
+  assert.equal(s.starts(), before);
+});
+
 test("an unusable plan is said so and cannot be started", async (t) => {
   const s = await setup(t);
   const seshId = await s.ticket();

@@ -9,12 +9,13 @@ import {
   SeshError,
   SpecError,
 } from "@flock/domain";
-import { WorktreeError } from "@flock/integrations";
+import { BuildError, WorktreeError } from "@flock/integrations";
 import {
   AttemptError,
   ConductorError,
   PolicyError,
   ProviderError,
+  RecoveryError,
   SchedulerError,
   SignalError,
 } from "@flock/runtime";
@@ -90,7 +91,13 @@ try {
     error instanceof AttemptError ||
     error instanceof PolicyError ||
     error instanceof SignalError ||
-    error instanceof WorktreeError;
+    error instanceof WorktreeError ||
+    // BUG-090: candidate capture refuses a checkout through BuildError, and
+    // recovery refuses an unsettled workspace through RecoveryError. Without
+    // these, a reason the caller can act on ("no commit yet") reached the
+    // desktop as "Local CLI operation failed", with exit 1 claiming a crash.
+    error instanceof BuildError ||
+    error instanceof RecoveryError;
   process.stderr.write(
     JSON.stringify({
       ok: false,

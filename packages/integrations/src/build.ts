@@ -262,8 +262,8 @@ function sameCandidate(a: CandidateIdentity, b: CandidateIdentity): boolean {
   );
 }
 
-function gitBytes(root: string, args: readonly string[]): Buffer {
-  const result = spawnSync(
+function gitRun(root: string, args: readonly string[]) {
+  return spawnSync(
     "/usr/bin/git",
     [
       "-c",
@@ -292,6 +292,37 @@ function gitBytes(root: string, args: readonly string[]): Buffer {
       timeout: 5_000,
     },
   );
+}
+
+/**
+ * HEAD as a commit, or undefined when the branch has no commit yet.
+ *
+ * BUG-090: `rev-parse HEAD` fails with exit 128 on an unborn branch, which
+ * gitBytes can only report as a generic inspection failure, so a project that
+ * was initialised but never committed looked like a broken install. With
+ * `--verify --quiet` an unborn branch is exit 1 and no output, which is
+ * distinguishable from any other Git failure, and the caller can be told what
+ * to do about it.
+ */
+function headCommit(root: string): string | undefined {
+  const result = gitRun(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "HEAD^{commit}",
+  ]);
+  if (!result.error && result.status === 1 && !result.stdout?.length)
+    return undefined;
+  if (result.error || result.status !== 0 || !result.stdout)
+    throw new BuildError(
+      "stale_candidate",
+      "Git candidate inspection did not complete",
+    );
+  return result.stdout.toString("utf8").trim();
+}
+
+function gitBytes(root: string, args: readonly string[]): Buffer {
+  const result = gitRun(root, args);
   if (result.error || result.status !== 0 || !result.stdout) {
     throw new BuildError(
       "stale_candidate",
@@ -366,9 +397,13 @@ export function captureCandidateIdentity(
       "Repository observer returned another checkout",
     );
   }
-  const headBefore = gitBytes(canonicalRoot, ["rev-parse", "HEAD"])
-    .toString("utf8")
-    .trim();
+  const headBefore = headCommit(canonicalRoot);
+  if (headBefore === undefined) {
+    throw new BuildError(
+      "stale_candidate",
+      "This checkout has no commit yet, so there is no base to pin the work to. Make a first commit, then try again",
+    );
+  }
   if (!commit.test(headBefore)) {
     throw new BuildError(
       "stale_candidate",
@@ -454,9 +489,9 @@ export function captureCandidateIdentity(
       return current.mode === mode && current.bytes.equals(bytes);
     },
   );
-  const headAfter = gitBytes(canonicalRoot, ["rev-parse", "HEAD"])
-    .toString("utf8")
-    .trim();
+  // Same probe as before the capture: a branch that became unborn mid-capture
+  // is a changed checkout, not a failed inspection.
+  const headAfter = headCommit(canonicalRoot);
   const after = observeRepository(canonicalRoot);
   if (
     headAfter !== headBefore ||
