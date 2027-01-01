@@ -135,6 +135,10 @@ export {
   parseChatReply,
   situationBlocks,
   isSecretPath,
+  decisionsIn,
+  elsewhereBlocks,
+  maxChatDecisions,
+  maxChatElsewhere,
   maxChatMessage,
   prose,
   maxChatReads,
@@ -227,6 +231,8 @@ export type {
 } from "./prd.ts";
 export type {
   ChatBrief,
+  ChatDecision,
+  ChatElsewhere,
   ChatReply,
   ChatSituation,
   ChatTicket,

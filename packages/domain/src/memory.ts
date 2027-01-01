@@ -36,7 +36,9 @@ export type MemorySourceKind =
   | "approval"
   | "event"
   | "document"
-  | "user_statement";
+  | "user_statement"
+  /** Another project's approved memory, brought over by `pull` (CON-14). */
+  | "memory";
 
 export type MemorySource = Readonly<{
   kind: MemorySourceKind;
@@ -187,6 +189,23 @@ export type MemoryRecord = Readonly<{
   state: MemoryState;
   sources: readonly MemorySource[];
   decision: MemoryDecision | null;
+}>;
+
+/**
+ * CON-14 — one line of the cross-project index.
+ *
+ * Identity, what it is called and what it says in a sentence. **No body.** The
+ * Conductor may learn that another project settled something and offer to
+ * bring it over; it may not read that project's knowledge to answer a question
+ * here. The difference is the person's yes, and `pull` is where it is given.
+ */
+export type MemoryIndexItem = Readonly<{
+  projectId: string;
+  memoryId: string;
+  kind: MemoryKind;
+  title: string;
+  summary: string;
+  confidence: MemoryConfidence;
 }>;
 
 /**
@@ -609,6 +628,17 @@ export type MemoryRepository = {
     afterId: string,
     limit: number,
   ): readonly MemoryRecord[];
+  /**
+   * Approved, in-effect, project-scoped entries of every project but one,
+   * as identity and wording only. Separate from `effective` on purpose: that
+   * query excludes other projects by construction and must keep doing so.
+   */
+  indexAcross(
+    exceptProjectId: string,
+    now: string,
+    afterId: string,
+    limit: number,
+  ): readonly MemoryIndexItem[];
   digest(value: string): string;
   /** Ranked hits over approved, in-effect, in-scope memory only. */
   search(
@@ -1107,6 +1137,134 @@ export function memoryService(
         throw new MemoryError("invalid_input", "Invalid instant");
       }
       return records.effective(target, instant, afterId, page(limit));
+    },
+
+    /**
+     * CON-14 — what other projects know, as titles and summaries.
+     *
+     * Only the Conductor may read it, and that rule lives here rather than in
+     * the command layer: a worker agent's context pack is assembled by the same
+     * door, and a rule enforced one caller up is a rule the next caller can
+     * forget. `memory.effective` is not touched by any of this, so B5-05's
+     * project fence keeps holding for everything that writes code.
+     */
+    index(
+      actor: string,
+      consumer: string,
+      exceptProjectId: string,
+      afterId = "",
+      limit?: number,
+    ): readonly MemoryIndexItem[] {
+      if (!label(actor)) {
+        throw new MemoryError("invalid_input", "Invalid actor");
+      }
+      if (consumer !== "conductor") {
+        throw new MemoryError(
+          "unauthorized",
+          "Only the Conductor may read what other projects know",
+        );
+      }
+      if (!records.projectExists(exceptProjectId)) {
+        throw new MemoryError("not_found", "Project is not registered");
+      }
+      const items = records.indexAcross(
+        exceptProjectId,
+        now(),
+        afterId,
+        page(limit),
+      );
+      for (const item of items) {
+        // The query says so and this says so again, because the one thing
+        // that must never leak here is this project's own knowledge being
+        // offered back to it as somebody else's.
+        if (item.projectId === exceptProjectId) {
+          throw new MemoryError(
+            "invalid_state",
+            "The cross-project index returned this project",
+          );
+        }
+      }
+      return items;
+    },
+
+    /**
+     * CON-14 — bring one named entry into this project, on the person's yes.
+     *
+     * A copy, not a move and not a reference: a **candidate** in this project
+     * with its own life, carrying a source that points at where it came from.
+     * It never arrives approved, whatever its authority was in the project that
+     * settled it — a decision made about another codebase is a proposal here
+     * until somebody says it holds here too.
+     */
+    pull(
+      actor: string,
+      intoProjectId: string,
+      fromProjectId: string,
+      memoryId: string,
+    ): MemoryRecord {
+      const into = requireScope({ kind: "project", projectId: intoProjectId });
+      const from = requireScope({ kind: "project", projectId: fromProjectId });
+      permit(actor, into, "propose");
+      permit(actor, from, "read");
+      if (intoProjectId === fromProjectId) {
+        throw new MemoryError(
+          "invalid_input",
+          "That entry is already in this project",
+        );
+      }
+      return records.transaction(() => {
+        requireEntry(from, memoryId);
+        const source = assemble(memoryId);
+        if (source.state.status !== "approved") {
+          throw new MemoryError(
+            "invalid_state",
+            "Only knowledge the other project approved can be brought over",
+          );
+        }
+        const entry: MemoryEntry = {
+          memoryId: createId(),
+          scope: into,
+          kind: source.entry.kind,
+          createdAt: now(),
+        };
+        records.createEntry(entry);
+        write(entry, 1, {
+          content: {
+            title: source.revision.title,
+            summary: source.revision.summary,
+            body: records.readBody(source.revision.bodyDigest),
+            details: source.revision.details,
+          },
+          subject: source.revision.subject,
+          author: source.revision.author,
+          proposedBy: actor,
+          effectiveFrom: null,
+          expiresAt: null,
+          applicability: source.revision.applicability,
+          tags: source.revision.tags,
+          // Never "verified" on arrival: what made it verified was checked
+          // against another project's files, and nothing here has checked it
+          // against these.
+          confidence:
+            source.revision.confidence === "verified"
+              ? "reported"
+              : source.revision.confidence,
+          // Where it came from first, then whatever the other project already
+          // cited for it. Both are kept: a reader here can follow the claim
+          // back through two projects rather than one.
+          sources: [
+            {
+              kind: "memory" as const,
+              reference: `${fromProjectId}/${memoryId}`,
+              revision: source.revision.revision,
+              digest: source.revision.digest,
+            },
+            ...source.sources,
+          ],
+        });
+        transition(entry.memoryId, 1, "candidate", actor, null);
+        return assemble(entry.memoryId);
+      });
     },
 
     /**

@@ -1838,6 +1838,45 @@ const migrations = [
   CREATE TRIGGER conductor_run_events_no_delete
   BEFORE DELETE ON conductor_run_events
   BEGIN SELECT RAISE(ABORT, 'A run event history is retained'); END;`,
+
+  // 41 — CON-14: knowledge brought over from another project says so.
+  //
+  // `conductor.pull` copies an entry another project approved into this one as
+  // a candidate, and its provenance must name where it came from. None of the
+  // eight existing source kinds says "another project's memory": calling it a
+  // document or an event would file real provenance under the wrong heading,
+  // and the provenance table is the one place that must not be approximate.
+  //
+  // SQLite cannot alter a CHECK, so the table is rebuilt. The copy is a plain
+  // INSERT .. SELECT of every existing row, whose kinds all satisfy the wider
+  // constraint, so nothing can be lost by it.
+  `CREATE TABLE memory_sources_new (
+    memory_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    kind TEXT NOT NULL CHECK (kind IN (
+      'artifact','bug','task','check_receipt','approval','event','document',
+      'user_statement','memory')),
+    reference TEXT NOT NULL,
+    source_revision INTEGER CHECK (source_revision IS NULL OR source_revision >= 1),
+    digest TEXT CHECK (digest IS NULL OR (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*')),
+    PRIMARY KEY (memory_id, revision, ordinal),
+    FOREIGN KEY (memory_id, revision) REFERENCES memory_revisions(memory_id, revision)
+  ) STRICT;
+  INSERT INTO memory_sources_new
+    (memory_id, revision, ordinal, kind, reference, source_revision, digest)
+  SELECT memory_id, revision, ordinal, kind, reference, source_revision, digest
+  FROM memory_sources;
+  DROP TABLE memory_sources;
+  ALTER TABLE memory_sources_new RENAME TO memory_sources;
+  -- Dropping the table dropped its triggers with it. Provenance that can be
+  -- rewritten or quietly deleted is not provenance, so they are recreated
+  -- here, word for word as migration 21 declared them.
+  CREATE TRIGGER memory_sources_no_update BEFORE UPDATE ON memory_sources
+  BEGIN SELECT RAISE(ABORT, 'Memory provenance is immutable'); END;
+  CREATE TRIGGER memory_sources_no_delete BEFORE DELETE ON memory_sources
+  WHEN NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE memory_id = OLD.memory_id)
+  BEGIN SELECT RAISE(ABORT, 'Memory provenance is removed only by recorded deletion'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

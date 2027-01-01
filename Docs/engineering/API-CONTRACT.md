@@ -183,6 +183,18 @@ Asking inside a Session (CON-19, candidate): `conductor.ask {seshId, text, insta
 
 Team for a ticket (CON-04, candidate): `conductor.team.propose {seshId, instanceId, model, effort, idempotencyKey}` is one more turn; its message carries `team {digest, problem, plan {tasks[{id, role, result, write[], read[], after[]}], check {about, tests[], code}} | null, runMinutes, repairs, grantId?, run?, waiting?}`. `conductor.team.start {turnKey, digest}` records and authorizes, and starts no agent. `conductor.team.advance {turnKey}` is one `team.advance`; `conductor.team.stop {turnKey}` is `team.stop`. `run` is `{grantId, state, reason, detail, tasks[{taskId, role, agent, state}], workspace, branch}`.
 
+### Knowledge across projects — 2027-01-01 (CON-14, candidate, not frozen)
+
+`memory.index {projectId, consumer, afterId?, limit?}` → `[{projectId, memoryId, kind, title, summary, confidence}]`: approved, in-effect, project-scoped entries of every project but `projectId`, ordered by id. **No body, ever** — the query does not select `body_digest`, and the row holds only a digest in any case. `consumer` must be exactly `"conductor"`; anything else is `unauthorized`, and the refusal is in the domain rather than the command layer, because worker agents' context packs come through the same door. `memory.effective` is not changed by this and still excludes other projects by construction.
+
+`conductor.pull {projectId, fromProjectId, memoryId}` → the new `MemoryRecord` in `projectId`. It copies an entry the other project **approved**; anything else is `invalid_state`, and the same project twice is `invalid_input`. What arrives is a candidate at project scope with a new id, never approved and never `verified`, carrying a `memory` source whose reference is `<fromProjectId>/<memoryId>` followed by the original's own sources. Dispatched from the memory door (`apps/cli/src/memory.ts`) because that is where memory access is allowed to live.
+
+The project-level chat brief gains an optional `WHAT OTHER PROJECTS KNOW` block carrying those same lines, with the instruction that they may be offered and not used. The specification, team-plan and session-answer briefs never carry it.
+
+### Decisions stated in chat — 2027-01-01 (CON-15, candidate, not frozen)
+
+A chat reply may carry `decisions: [{title, summary, quote}]`, at most 3. A decision is recorded only when `quote` is found in the person's own message, case and runs of whitespace ignored. What is kept becomes an approved `user_decision` at project scope, confidence `reported`, body the quote itself, with a `user_statement` source referencing `conductor-chat:<turnKey>`; the reply states what was stored and what was dropped. What is dropped is not stored in any other form.
+
 ### Conductor run — 2027-01-01 (CON-10, candidate, not frozen)
 
 All take `projectId` and return `{run, summary, said, tickets[], events[]}`. `run` is `{runKey, ask, stage, envelope, prdPath, digest, approvedAt, reason, startedAt, changedAt}`; `stage` is one of `sizing`, `specifying`, `deriving`, `staffing`, `awaiting_approval`, `running`, `complete`, `stopped`, `failed`.

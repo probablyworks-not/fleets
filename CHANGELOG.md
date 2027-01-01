@@ -2,6 +2,24 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (knowledge across projects, and across chats)
+
+### Added
+
+- CON-14: `memory.index` lets the Conductor see what other projects settled — titles and summaries, never a body. The query has no `body_digest` in it and a row holds only a digest anyway, so there is nothing to leak; the rule that only the Conductor may read it lives in the domain, because a worker agent's pack comes through the same door. `memory.effective` is untouched and a test says so, so the project fence B5-05 was verified on keeps holding for everything that writes code.
+- CON-14: `conductor.pull` brings one entry over on the person's yes. A copy, and a candidate whatever its authority was elsewhere — a decision made about another codebase is a proposal here until somebody says it holds here too — and never `verified` on arrival, because what made it verified was checked against another project's files. Its provenance names where it came from.
+- CON-14: the chat shows what other projects know in its own block, with one instruction: offer, do not use. The field is optional and assembled in one place, so the specification, team-plan and session-answer briefs cannot carry it; a product manager and a planning agent stay fenced to this project because the index is never built for them.
+- CON-15: a standing decision the person states in chat becomes `user_decision` memory at project scope, approved, with the conversation turn as its source and the person's own words as its body. The reply says what was recorded, so a wrong capture is visible in the same breath.
+- CON-15: a decision is kept only when its quote is found in what the person actually wrote. `user_decision` outranks every rule and observed fact in the project, so one they did not say would outrank everything else on the strength of a model having thought they said it. There is no weaker kind of "the person decided this": an unanchored claim is dropped, not stored.
+
+### Changed
+
+- CON-14: migration 41 adds `memory` to the source kinds, for knowledge brought over from another project. None of the eight existing kinds says that, and filing real provenance under the wrong heading is the one approximation the provenance table must not carry.
+
+### Fixed
+
+- CON-14: rebuilding `memory_sources` for migration 41 dropped the table's triggers with it, which made provenance rewritable and quietly deletable. Two existing tests caught it; the triggers are recreated in the migration, word for word as migration 21 declared them.
+
 ## [Unreleased] — 2027-01-01 (the Conductor in two places)
 
 ### Added

@@ -30,6 +30,7 @@ import {
   explorePrompt,
   parseExploreReply,
   parseRunIntake,
+  decisionsIn,
   runIntakePrompt,
   sessionAskPrompt,
   resolveFindings,
@@ -43,6 +44,8 @@ import {
   parseTeamReply,
   t3WorkflowScheduler,
   teamPrompt,
+  type ChatDecision,
+  type ChatElsewhere,
   type SessionFocus,
 } from "@flock/runtime";
 import type {
@@ -537,6 +540,37 @@ export async function conductorChatDispatch(
     });
   }
 
+  /**
+   * CON-14 — the cross-project index, as the Conductor is shown it.
+   *
+   * Read through the memory door, which refuses any consumer but the
+   * Conductor, and never fatal: a project whose index cannot be read is a
+   * project with nothing to offer, not a chat that stops working.
+   */
+  function elsewhereFor(): ChatElsewhere[] {
+    try {
+      const named = new Map(
+        sqliteProjects(db)
+          .list()
+          .map((entry) => [entry.id, entry] as const),
+      );
+      return projectMemory(db, memoryObjects, actor, projectId, null)
+        .index("conductor", "", 100)
+        .map((item) => ({
+          projectId: item.projectId,
+          projectName: basename(
+            named.get(item.projectId)?.canonicalRoot ?? item.projectId,
+          ),
+          memoryId: item.memoryId,
+          kind: item.kind,
+          title: item.title,
+          summary: item.summary,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
   async function brief(
     turnKey: string,
     message: string,
@@ -643,6 +677,9 @@ export async function conductorChatDispatch(
       opened: opened.map((doc) => doc.path),
       prompt: chatPrompt({
         ...about,
+        // CON-14: assembled here and nowhere else. Every other brief in this
+        // file is built from `about` alone, so none of them can carry it.
+        elsewhere: elsewhereFor(),
         tickets,
         agents: agentsOf(db, clock)
           .list(projectId)
@@ -817,6 +854,100 @@ export async function conductorChatDispatch(
     }
     return { stored, observed, failed };
   }
+
+  /**
+   * CON-15 — a standing decision the person stated becomes memory.
+   *
+   * Approved, at project scope, as `user_decision`: that is the top of the
+   * authority ladder, and it belongs there because the person said it. What
+   * keeps that safe is not this function but `decisionsIn`, which has already
+   * dropped anything whose quote is not in the person's own message. Confidence
+   * is "reported", never "verified": what is checked is that they said it, not
+   * that it is a good idea.
+   *
+   * The reply says what was stored, so a wrong capture is visible in the same
+   * breath and correctable in one sentence.
+   */
+  function rememberDecisions(
+    turnKey: string,
+    decisions: readonly ChatDecision[],
+  ): { stored: number; failed: number } {
+    const memory = projectMemory(db, memoryObjects, actor, projectId, null);
+    let stored = 0;
+    let failed = 0;
+    for (const [index, decision] of decisions.entries()) {
+      try {
+        const record_ = memory.propose("user_decision", {
+          content: {
+            title: decision.title,
+            summary: decision.summary,
+            // The quote is the record. A paraphrase of a standing decision is
+            // how a standing decision drifts.
+            body: `The person said, in the Conductor conversation:\n\n"${decision.quote}"`,
+            details: { quote: decision.quote, turnKey },
+          },
+          subject: `decision-${turnKey}-${index}`,
+          author: actor,
+          proposedBy: actor,
+          effectiveFrom: null,
+          expiresAt: null,
+          applicability: [],
+          tags: ["chat"],
+          confidence: "reported",
+          sources: [
+            {
+              kind: "user_statement",
+              reference: `conductor-chat:${turnKey}`,
+              revision: null,
+              digest: null,
+            },
+          ],
+        });
+        memory.decide(
+          record_.entry.memoryId,
+          record_.revision.revision,
+          record_.revision.digest,
+        );
+        stored += 1;
+      } catch {
+        // One unstorable decision must not lose the rest, and must not be
+        // counted as stored.
+        failed += 1;
+      }
+    }
+    return { stored, failed };
+  }
+
+  /** What code did with the decisions, said by code (CON-15). */
+  const decisionNote = (
+    kept: readonly ChatDecision[],
+    dropped: number,
+    result: { stored: number; failed: number },
+  ): string => {
+    const lines: string[] = [];
+    if (result.stored)
+      lines.push(
+        `I have recorded ${
+          result.stored === 1
+            ? "this as a standing decision"
+            : `these ${result.stored} as standing decisions`
+        } for this project: ${kept
+          .slice(0, result.stored)
+          .map((decision) => `"${decision.title}"`)
+          .join(", ")}. Tell me if I have taken that wrongly.`,
+      );
+    if (result.failed)
+      lines.push(
+        `${result.failed} could not be stored and ${result.failed === 1 ? "is" : "are"} not remembered.`,
+      );
+    if (dropped)
+      lines.push(
+        `I also read ${dropped} as a decision but could not find ${
+          dropped === 1 ? "it" : "them"
+        } in your own words, so nothing was stored for ${dropped === 1 ? "it" : "them"}.`,
+      );
+    return lines.join(" ");
+  };
 
   const context: TeamContext = {
     db,
@@ -1125,9 +1256,19 @@ export async function conductorChatDispatch(
         tickets: [],
         read: [] as readonly string[],
         dropped: explored.dropped,
+        decisions: [] as readonly ChatDecision[],
       }
     : planned
-      ? { reply: planned.reply, tickets: [], read: planned.read, dropped: 0 }
+      ? {
+          reply: planned.reply,
+          tickets: [],
+          read: planned.read,
+          dropped: 0,
+          // A team proposal states no decision for the person: the turn was
+          // the Conductor's own, started from a button, not a message they
+          // wrote, so there is nothing of theirs to quote.
+          decisions: [] as readonly ChatDecision[],
+        }
       : parseChatReply(said);
 
   if (explored) {
@@ -1207,12 +1348,25 @@ export async function conductorChatDispatch(
       }),
     };
   }
+  // CON-15: only what the person actually said, and only once — the receipt
+  // is the `turn.reply` itself, which a settled turn already has, so a second
+  // reader of this status cannot store the same decision twice.
+  const decided = planned
+    ? { kept: [] as readonly ChatDecision[], dropped: 0 }
+    : decisionsIn(parsed.decisions ?? [], started.text);
+  const remembered = decided.kept.length
+    ? rememberDecisions(turnKey, decided.kept)
+    : { stored: 0, failed: 0 };
+  const note = decisionNote(decided.kept, decided.dropped, remembered);
   record(turnKey, "turn.reply", {
-    reply: parsed.reply || "(The Conductor sent no words.)",
+    reply: [parsed.reply || "(The Conductor sent no words.)", note]
+      .filter(Boolean)
+      .join("\n\n"),
     tickets: parsed.tickets,
     dropped: parsed.dropped,
     model,
     ...(team ? { team } : {}),
+    ...(remembered.stored ? { decisions: remembered.stored } : {}),
   });
   return withRuns();
 }

@@ -414,6 +414,38 @@ export function sqliteMemory(
     LIMIT ?
   `);
   /**
+   * CON-14 — the cross-project index.
+   *
+   * Approved, in-effect, project-scoped memory belonging to every project but
+   * one. Two properties are structural rather than promised:
+   *
+   *  - **No body can come out of it.** `body_digest` is not in the SELECT at
+   *    all, and a digest is all the row holds anyway — the text lives in the
+   *    content-addressed store behind `readBody`. A caller that wanted a body
+   *    would have to fetch it through the ordinary authorized read, which is
+   *    what `conductor.pull` does on the person's explicit yes.
+   *  - **`memory.effective` is untouched.** This is a separate statement, so
+   *    what B5-05 was verified on keeps holding: effective knowledge excludes
+   *    other projects by construction, and no new path widens it.
+   */
+  const indexAcross = db.prepare(`
+    SELECT m.id AS id, m.project_id AS project_id, m.kind AS kind,
+           r.title AS title, r.summary AS summary, r.confidence AS confidence
+    FROM memories m
+    JOIN memory_state s ON s.memory_id = m.id
+    JOIN memory_revisions r ON r.memory_id = m.id AND r.revision = s.revision
+    WHERE m.scope_kind = 'project'
+      AND m.project_id IS NOT NULL
+      AND m.project_id <> ?
+      AND s.status = 'approved'
+      AND r.revision = (SELECT MAX(revision) FROM memory_revisions WHERE memory_id = m.id)
+      AND r.effective_from <= ?
+      AND (r.expires_at IS NULL OR r.expires_at > ?)
+      AND m.id > ?
+    ORDER BY m.id
+    LIMIT ?
+  `);
+  /**
    * Retrieval over curated memory. The FTS match is joined to the same
    * effective-knowledge predicate as listEffective, so a candidate, rejected,
    * superseded, revoked, expired or out-of-scope memory is excluded by
@@ -891,6 +923,28 @@ export function sqliteMemory(
           .map((row) => entryOf(row)),
       );
     },
+    indexAcross(exceptProjectId, now, afterId, limit) {
+      return Object.freeze(
+        readConsistent(() =>
+          indexAcross
+            .all(exceptProjectId, now, now, afterId, limit)
+            .map((row) =>
+              Object.freeze({
+                projectId: text(row.project_id, "project_id"),
+                memoryId: text(row.id, "id"),
+                kind: text(row.kind, "kind") as MemoryKind,
+                title: text(row.title, "title"),
+                summary: text(row.summary, "summary"),
+                confidence: text(
+                  row.confidence,
+                  "confidence",
+                ) as MemoryRecord["revision"]["confidence"],
+              }),
+            ),
+        ),
+      );
+    },
+
     effective(scope, now, afterId, limit) {
       const selected = readConsistent(() =>
         listEffective

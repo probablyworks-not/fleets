@@ -35,6 +35,12 @@ export const memoryCommands = [
   "memory.events.acknowledge",
   "memory.promote",
   "memory.forget",
+  // CON-14. Named for the Conductor because it is the only caller allowed, but
+  // dispatched from this file because this file is the memory door: B5-12's
+  // `context-single-door` test fails on a memory import anywhere else, and that
+  // is the point rather than an obstacle to route around.
+  "memory.index",
+  "conductor.pull",
 ] as const;
 
 const kinds = [
@@ -229,6 +235,21 @@ export function memoryDispatch(
         input.afterId === undefined ? "" : string(input.afterId),
         input.limit === undefined ? undefined : integer(input.limit),
       );
+    case "memory.index":
+      return service.index(
+        actor,
+        string(input.consumer),
+        string(input.projectId),
+        input.afterId === undefined ? "" : string(input.afterId),
+        input.limit === undefined ? undefined : integer(input.limit),
+      );
+    case "conductor.pull":
+      return service.pull(
+        actor,
+        string(input.projectId),
+        string(input.fromProjectId),
+        string(input.memoryId),
+      );
     case "memory.conflicts":
       return service.conflicts(actor, scope(), at());
     case "memory.verify":
@@ -325,5 +346,18 @@ export function projectMemory(
      */
     decide: (memoryId: string, revision: number, digest: string) =>
       service.decide(actor, scope, memoryId, revision, "approved", digest),
+    /**
+     * CON-14 — what other projects know, as titles and summaries.
+     *
+     * Behind this door for the same reason `decide` is: the Conductor needs it
+     * and may not import memory itself. The consumer is passed through rather
+     * than assumed, so the domain's rule — only the Conductor — is the one
+     * doing the refusing.
+     */
+    index: (consumer: string, afterId = "", limit?: number) =>
+      service.index(actor, consumer, projectId, afterId, limit),
+    /** CON-14 — bring one entry over, on the person's yes. */
+    pull: (fromProjectId: string, memoryId: string) =>
+      service.pull(actor, projectId, fromProjectId, memoryId),
   };
 }
