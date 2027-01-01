@@ -2,6 +2,14 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the PRD stage: the Conductor asks, and code judges the answer)
+
+### Added
+
+- CON-08: a product requirements document is a stage with a parser behind it. `parsePrd` decides whether a PRD exists — every declared section in order, user stories at least one of which reads as a story, flows, both halves of the functional requirements named even when one is empty, and a numbered acceptance list. A refused document returns coded problems with a sentence each, and gets one bounded repair. Neither the product manager nor the Conductor judges this: a writer grading its own handover and a model asserting that a document is fine are the two failures the row exists to prevent.
+- CON-08: acceptance checks must read 1..n exactly once each, because a ticket cites a check by its number and a list that skips or repeats one makes that citation ambiguous. Requirement groups and checks must cover each other in both directions: a group citing a check that does not exist is refused, and so is a check no group claimed — a criterion nothing will be measured against reads as scope and behaves as a silent cut.
+- CON-08: `ticketsFromPrd` copies each criterion out of the approved document with its number kept, so a Session's goal traces to the line it came from. It rewrites nothing and invents nothing, which is why the derivation is code and not a prompt. Tickets come out backend-before-frontend and carry only their side's writing role; the plan adds reviewers and QA, because a PRD does not staff its own assessor.
+
 ## [Unreleased] — 2027-01-01 (the Conductor explores a project and says what it found)
 
 ### Added

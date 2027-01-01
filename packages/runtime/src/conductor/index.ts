@@ -156,6 +156,27 @@ export type {
   ResolvedAnchor,
   CheckedFinding,
 } from "./explore.ts";
+export {
+  prdPrompt,
+  prdRepairPrompt,
+  parsePrd,
+  ticketsFromPrd,
+  prdPath,
+  slugOf,
+  requirementSides,
+  maxPrdGroups,
+  maxPrdChecks,
+} from "./prd.ts";
+export type {
+  Prd,
+  PrdBrief,
+  PrdCheck,
+  PrdGroup,
+  PrdParse,
+  PrdProblem,
+  PrdTicket,
+  RequirementSide,
+} from "./prd.ts";
 export type {
   ChatBrief,
   ChatReply,
