@@ -2,6 +2,15 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor narrates)
+
+### Added
+
+- CON-17: a run tells its own story. Every event it records becomes a plain line — what was asked, what the work was judged to be and on whose numbers, which role was asked for and could not be had with the reason in full, what the product manager was sent to write, what came back, what the tickets are and where they came from, what was approved, what is running and how far it got. `conductor.run.*` returns it as `narration`, separate from the approval card, because one is a decision to be made and the other is an account of work.
+- CON-17: no sentence comes from a model, and a test reads the module's own source to keep it that way — it may import only the role catalogue and the sizing table, both declarations, and may read no payload field that holds what a model said. A narration that drifted into paraphrasing a reply would still read perfectly well, which is why it is not left to review.
+- CON-17: the vocabulary is a type. A run's `note` is typed against `runEventTypes`, so an event the narration has no line for does not compile, and the three events that deliberately say nothing are declared with their reasons. A type nobody declared is dropped rather than guessed at, and a line is produced only when the payload carries what it needs, so an event recorded empty is skipped instead of yielding a sentence with a blank in it.
+- CON-17: while a run is going, each ticket reports where it has got to — how many of its tasks are verified and who is working — read from the team's own projection at the one point the run is already reading it, never from anything an agent said.
+
 ## [Unreleased] — 2027-01-01 (one run, one approval)
 
 ### Added

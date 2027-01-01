@@ -156,6 +156,14 @@ export type {
   ResolvedAnchor,
   CheckedFinding,
 } from "./explore.ts";
+export {
+  narrate,
+  progressLine,
+  runEventTypes,
+  sentenceList,
+  silent,
+} from "./narration.ts";
+export type { NarratedLine, RunEventInput, RunEventType } from "./narration.ts";
 export { honourRoles, renderSummary, runDigest } from "./run-summary.ts";
 export {
   runIntakePrompt,

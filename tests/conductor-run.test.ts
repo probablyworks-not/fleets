@@ -666,6 +666,42 @@ test("CON-10: an unreadable reply asks for more scoping, not less", async (t) =>
   assert.equal(view.run.stage, "specifying");
 });
 
+test("CON-17: a real run narrates itself from its own records", async (t) => {
+  const s = await setup(t);
+  const view = await s.toApproval();
+  const said = (view.narration as Json[]).map((line) => line.text).join("\n");
+
+  // The stand-up the person actually wanted: what was asked, what it was
+  // judged to be, what the tickets are, and that nothing starts yet.
+  assert.match(said, /You asked: "Finish the notes"/);
+  assert.match(said, /small quick change work/);
+  assert.match(said, /1 ticket from the request: "Finish the notes"/);
+  assert.match(said, /Nothing starts until you say go/);
+  // And no stage in it was invented: every line names the event it came from.
+  const types = (view.narration as Json[]).map((line) => line.type);
+  const recorded = s.events();
+  assert.ok(types.every((type: string) => recorded.includes(type)));
+
+  // Nothing the Conductor said about its own plan is in the account. The
+  // fixture's reply is a marker precisely so this can be checked.
+  assert.doesNotMatch(said, /I can do this/);
+
+  const approved = await s.run("conductor.run.approve", {
+    runKey: s.key(),
+    digest: view.run.digest,
+  });
+  assert.match(
+    (approved.narration as Json[]).map((line) => line.text).join("\n"),
+    /You approved "Finish the notes"\. Starting\./,
+  );
+  // Once it is running, each ticket reports where it has got to, from the
+  // team's own projection rather than from anything an agent said.
+  const running = await s.step();
+  assert.ok(Array.isArray(running.progress));
+  const second = await s.step();
+  assert.match(second.progress.join("\n"), /"Finish the notes" is \w+: \d+ of/);
+});
+
 test("CON-10: the run is listed and its history is kept", async (t) => {
   const s = await setup(t);
   await s.start("Finish the notes");

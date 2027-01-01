@@ -191,6 +191,8 @@ All take `projectId` and return `{run, summary, said, tickets[], events[]}`. `ru
 
 `conductor.run.approve {runKey, digest, ticket?}` requires the stage to be `awaiting_approval` and the digest to be the one last shown, else `stale_revision`; `ticket` approves one ordinal, its absence approves all. `conductor.run.stop {runKey}` stops every live ticket and settles the run; stopping twice is not an error. `conductor.run.list` returns `{runs[{runKey, ask, stage, reason, startedAt, changedAt}]}`, newest first, at most 50.
 
+Every reply also carries `narration` (CON-17): `[{at, type, text}]`, one line per event worth a line, in the record's order, built only from payload fields — no sentence comes from a model. `type` is the event it was built from. Three event types are declared silent and produce none; an unknown type is dropped. At the `running` stage the reply also carries `progress`: one line per started ticket giving its state, how many of its tasks are verified and which roles are working, read from the team projection.
+
 Not built: `conductor.run.answer`. A run that stops with a question has no command to answer it.
 
 ## Core workspace contract `core-desktop/1`, revision 6 — 2026-12-30 (candidate, not frozen)

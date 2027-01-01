@@ -46,6 +46,8 @@ import { seshService } from "@flock/domain";
 import {
   envelopeFor,
   honourRoles,
+  narrate,
+  progressLine,
   parsePrd,
   parseSizeProposal,
   roleCatalogue,
@@ -57,6 +59,7 @@ import {
   ticketsFromPrd,
   type Envelope,
   type RoleId,
+  type RunEventType,
   type RunSummary,
   type SummaryTicket,
   type TeamPlan,
@@ -144,7 +147,14 @@ export async function conductorRunDispatch(
       hostFactory,
       clock,
     );
-  const note = (runKey: string, type: string, payload: unknown) =>
+  /**
+   * Records something the run did.
+   *
+   * `type` is `RunEventType`, not a string: CON-17 narrates these, and a new
+   * event the narration has no line for should fail to compile rather than
+   * pass silently through a run a person is reading.
+   */
+  const note = (runKey: string, type: RunEventType, payload: unknown) =>
     runs.append(projectId, runKey, type, payload, now());
 
   /** The chat turn key a run's intake was dispatched under. */
@@ -185,7 +195,11 @@ export async function conductorRunDispatch(
    * code needs to look at it. The run's own record of the grant outlives the
    * grant's liveness, so a stage can tell "never started" from "finished".
    */
-  function grantFor(runKey: string, type: string, ordinal?: number): string {
+  function grantFor(
+    runKey: string,
+    type: RunEventType,
+    ordinal?: number,
+  ): string {
     let found = "";
     for (const event of runs.events(projectId, runKey)) {
       if (event.type !== type) continue;
@@ -285,6 +299,11 @@ export async function conductorRunDispatch(
       events: runs
         .events(projectId, runKey)
         .map(({ type, at }) => ({ type, at })),
+      // The run told as it happened, built from those same records. Nothing in
+      // it came from a model (CON-17). `said` above is the approval card; this
+      // is the commentary, and they are separate because one is a decision to
+      // be made and the other is an account of work.
+      narration: narrate(runs.events(projectId, runKey)),
     };
   }
 
@@ -661,6 +680,10 @@ export async function conductorRunDispatch(
     const approved = approvedTickets(runKey);
     let complete = 0;
     const blocked: string[] = [];
+    // What each ticket is doing right now. Built here because this is where
+    // the team projection is already being read; it is the present tense and
+    // so it is not in the run's events (CON-17).
+    const progress: string[] = [];
     for (const ticket of ticketsOf(runKey)) {
       if (!approved.has(ticket.ordinal) || !ticket.seshId) continue;
       const grantId = grantFor(runKey, "ticket.started", ticket.ordinal);
@@ -670,9 +693,10 @@ export async function conductorRunDispatch(
         await startTicket(runKey, ticket);
         continue;
       }
-      const state = (await teamRun(context, ticket.seshId, grantId)).state;
-      if (state === "complete") complete += 1;
-      if (state === "blocked") blocked.push(ticket.title);
+      const run = await teamRun(context, ticket.seshId, grantId);
+      progress.push(progressLine(ticket.title, run.state, run.tasks));
+      if (run.state === "complete") complete += 1;
+      if (run.state === "blocked") blocked.push(ticket.title);
     }
     // A blocked ticket is not a finished one. Saying the run completed
     // because its work stopped moving is the one thing this layer must never
@@ -686,7 +710,7 @@ export async function conductorRunDispatch(
       note(runKey, "run.complete", { tickets: complete });
       runs.patch(projectId, runKey, { stage: "complete" }, now());
     }
-    return view(runKey);
+    return { ...view(runKey), progress };
   }
 
   return view(runKey);
