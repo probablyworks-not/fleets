@@ -514,11 +514,11 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 | CON-07  | IMPLEMENTED_UNVERIFIED (Claude) | A role is a contract, not a word: declared handovers that chain PRD → design → QA, rendered into the task prompt        | CON-06  |
 | CON-12  | IMPLEMENTED_UNVERIFIED (Claude) | The snapshot stops being blind: check outcomes, held leases and blockers projected; collision foresight before staffing | CON-04  |
 | CON-11  | IMPLEMENTED_UNVERIFIED (Claude) | The Conductor reads memory and its own situation: a context pack and the snapshot in the chat and team briefs           | CON-12  |
-| CON-13  | IMPLEMENTED_UNVERIFIED (Claude) | The exploration pass: `conductor.explore` walks the project and writes what it found, split by evidence                | CON-11  |
-| CON-08  | IMPLEMENTED_UNVERIFIED (Claude) | The PRD stage: the PM is briefed for a document a parser accepts, and tickets are derived from its numbered checks     | CON-07  |
-| CON-09  | IMPLEMENTED_UNVERIFIED (Claude) | Sizing: the Conductor says size, risk and category; a declared table owns minutes, repairs, tickets and the risk floor | CON-08  |
-| CON-16  | IMPLEMENTED_UNVERIFIED (Claude) | The run loop leaves the window: the host drives every live grant from records; the renderer reads. Transition table   | CON-04  |
-| CON-10  | IN_PROGRESS (Claude)            | One run, one approval: the run record, the single digest, and roles honoured out loud. Stage machine still to wire    | CON-09  |
+| CON-13  | IMPLEMENTED_UNVERIFIED (Claude) | The exploration pass: `conductor.explore` walks the project and writes what it found, split by evidence                 | CON-11  |
+| CON-08  | IMPLEMENTED_UNVERIFIED (Claude) | The PRD stage: the PM is briefed for a document a parser accepts, and tickets are derived from its numbered checks      | CON-07  |
+| CON-09  | IMPLEMENTED_UNVERIFIED (Claude) | Sizing: the Conductor says size, risk and category; a declared table owns minutes, repairs, tickets and the risk floor  | CON-08  |
+| CON-16  | IMPLEMENTED_UNVERIFIED (Claude) | The run loop leaves the window: the host drives every live grant from records; the renderer reads. Transition table     | CON-04  |
+| CON-10  | IMPLEMENTED_UNVERIFIED (Claude) | One run, one approval: the stage machine, the single digest, and roles honoured out loud. `.answer` not built           | CON-09  |
 | HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                                | —       |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
@@ -609,7 +609,7 @@ Not done: nothing calls any of this. The PM turn is not dispatched, no PRD is re
 
 Checkpoint 2027-01-01, CON-09, on `core/backend`. The person asked not to be made to type numbers — not maximum agent runs, not minutes, not which folders may be written. `packages/runtime/src/conductor/sizing.ts` is the half of that which can be built now: the Conductor judges how big a piece of work is, and code decides what that size is allowed to cost.
 
-`parseSizeProposal` takes three words from a closed set — size, risk, category — and discards every other field. A reply carrying `runMinutes: 600` is parsed as if it had not, which is the guard the row turns on: a model naming its own budget is a model setting its own limits. An unreadable proposal falls back to the *more careful* option, never the cheaper one: an unreadable size is medium and an unreadable risk is that size's floor, so a malformed reply cannot buy a bigger budget or a thinner team than a readable one.
+`parseSizeProposal` takes three words from a closed set — size, risk, category — and discards every other field. A reply carrying `runMinutes: 600` is parsed as if it had not, which is the guard the row turns on: a model naming its own budget is a model setting its own limits. An unreadable proposal falls back to the _more careful_ option, never the cheaper one: an unreadable size is medium and an unreadable risk is that size's floor, so a malformed reply cannot buy a bigger budget or a thinner team than a readable one.
 
 `sizeBudgets` is the declared table, data beside `roleCatalogue` and `templateCatalogue`. Three decisions, each with exactly one source: the category names the template, because a bug is a bug at any size; the size fixes minutes, repairs, tickets, team tasks and a floor under risk; and the PRD stage runs only where the size calls for a specification **and** the template staffs somebody who may write one, so `quick` and `bug` skip it at any size without that being asserted twice. The floor only ever raises — the Conductor may be more careful than the table asks and may not be less — and `rolesForRisk`, written and tested since CON-06 with no caller until now, turns template and risk into the selection.
 
@@ -663,4 +663,22 @@ Migration 40 adds `conductor_runs` and `conductor_run_events`. Two tables on pur
 
 Root: typecheck pass, lint 0/0, 636 tests / 634 pass / 0 fail / 2 skipped, from 625/623/0/2. Eleven new tests. Three guards falsified and restored: silently dropping an unstaffable role fails one, leaving the check out of the digest fails one, and leaving the escalation reason out of the summary fails one. The digest test asserts that each of eleven different changes to the work produces a different digest.
 
-Not done, and the reason this row is IN_PROGRESS rather than implemented: nothing writes these records. `conductor.run.start`, `.status`, `.approve`, `.answer` and `.stop` do not exist yet; the stage machine that sizes the work, runs the product manager as a `scope` ticket, reads the specification back off its worktree, parses it, derives the tickets, staffs each and then stops at one summary is the remainder of CON-10. The per-stage commands from CON-01..04 still work and are still what the app calls, so no behaviour has changed. No independent review.
+Not done in part 1: nothing wrote these records. That is part 2, below.
+
+Checkpoint 2027-01-01, CON-10 part 2, on `core/backend`. The stage machine.
+
+`conductor.run.start`, `.status`, `.approve`, `.stop` and `.list` are in `apps/cli/src/conductor-run.ts` and registered in the router. One command starts the work and the run carries itself to the point where consent is actually needed: `sizing` → `specifying` → `deriving` → `staffing` → **stop** → `running`. `conductor.run.status` is the step, and the host driver calls it on its own heartbeat, so a run progresses with no window open and resumes after a restart. There is no other clock.
+
+Two things happen before the single approval, each bounded by something other than trust. Starting a run dispatches the intake turn, which is read-only in an empty folder. Scoping writes, but only inside `docs/prd` on its own worktree branch, because CON-06 fences the product manager there and nothing merges. Asking for work is consent to be scoped; the single approval is consent to build.
+
+The product manager runs as an ordinary ticket with a code-generated frozen check, so "the PM wrote a specification" becomes a check receipt like any other claim of completion — the check had to fail first, because the document did not exist. A run waiting for approval is not stepped by the driver at all: it is waiting on a person, not on time.
+
+Three decisions worth naming, each forced by a test that failed first:
+
+- **The grant is read from the run's own record, not from `liveGrant`.** A grant stops being live the moment its run completes, which is exactly the moment the `specifying` stage needs to look at it. Reading liveness made every specification report "the scoping run ended before it began".
+- **Who writes comes from the specification; who assesses comes from the envelope.** The envelope's roles are the template's minimum plus the assessors risk buys, so a `feature` envelope contains no `frontend`, and filtering a frontend requirement group through it produced a ticket staffed with read-only roles alone. A group the template staffs nobody to write now stops the run by name instead of looking staffed.
+- **A blocked ticket is not a completed one.** The `running` stage counts `complete` and names anything `blocked`, because completion comes from check receipts and a block is their absence.
+
+Root: typecheck pass, lint 0/0, format clean but for the pre-existing `apps/desktop/pnpm-lock.yaml`, 652 tests / 650 pass / 0 fail / 2 skipped, from 636/634/0/2. Sixteen new tests in `tests/conductor-run.test.ts`, over the real store, git worktrees, frozen checks and team machinery with a stand-in provider. Desktop: typecheck pass, 28 + 28 + 62, 0 failures. Three guards falsified and restored: dropping the digest comparison fails one, letting the driver step a run that is awaiting approval fails one, and dropping the specification's own writer fails one.
+
+Not done. `conductor.run.answer` from the plan does not exist — a run that stops with a question has no command to answer it, so the person re-asks instead. A specification that clears the frozen check and is then refused by `parsePrd` stops the run and asks; nothing sends a parser refusal back to the product manager for a second pass, because the frozen check is a coarse subset of the parser and only the check has a repair loop behind it. The app still calls the per-stage commands from CON-01..04, so no behaviour a person can see has changed yet; CON-17 narrates the run and the dock is not wired to `conductor.run.*`. No model has driven any of this, and no independent review.

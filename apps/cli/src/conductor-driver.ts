@@ -31,14 +31,21 @@
  *    in the query.
  */
 
-import { sqliteProjects, sqliteTeam } from "@flock/store";
+import { sqliteConductorRuns, sqliteProjects, sqliteTeam } from "@flock/store";
 import type { DatabaseSync } from "node:sqlite";
+import { conductorRunDispatch } from "./conductor-run.ts";
 import { teamRun, teamStep, type TeamContext } from "./conductor-team.ts";
 import { nativeHost } from "./native-host.ts";
 import type { NativeHostFactory } from "./native-host.ts";
 
 /** Runs advanced in one pass. A bound, so a pass is always short. */
 export const maxDrivenRuns = 20;
+/**
+ * Conductor runs stepped in one pass. Separately bounded from the team runs
+ * above because a Conductor step may consult the model once — at `staffing`,
+ * one turn per ticket — whereas a team step never does.
+ */
+export const maxDrivenConductorRuns = 8;
 /**
  * How often the host drives. Slower than its heartbeat on purpose: a pass
  * reads records and may wait on a provider, and nothing is gained by asking
@@ -58,6 +65,19 @@ export type DriveReport = Readonly<{
   failures: readonly Readonly<{
     projectId: string;
     seshId: string;
+    reason: string;
+  }>[];
+  /**
+   * Conductor runs this pass could move: unsettled, and not the ones standing
+   * at `awaiting_approval`, which are waiting on a person and not on time.
+   */
+  open: number;
+  /** Conductor runs this pass stepped. */
+  stepped: number;
+  /** Conductor runs whose step threw. Recorded, never fatal. */
+  runFailures: readonly Readonly<{
+    projectId: string;
+    runKey: string;
     reason: string;
   }>[];
 }>;
@@ -133,11 +153,45 @@ export async function driveOnce(context: DriverContext): Promise<DriveReport> {
       });
     }
   }
+  // Conductor runs, after the team runs and in the same pass. A run that is
+  // waiting for approval is skipped rather than stepped: `conductor.run.status`
+  // would hand back the same summary unchanged, and the driver has nothing to
+  // contribute to a decision that is the person's.
+  const runFailures: { projectId: string; runKey: string; reason: string }[] =
+    [];
+  let stepped = 0;
+  const open = sqliteConductorRuns(context.db)
+    .unsettled(maxDrivenConductorRuns * 4)
+    .filter((run) => run.stage !== "awaiting_approval")
+    .slice(0, maxDrivenConductorRuns);
+  for (const run of open) {
+    try {
+      await conductorRunDispatch(
+        context.db,
+        context.stateDirectory,
+        context.actor,
+        "conductor.run.status",
+        { projectId: run.projectId, runKey: run.runKey },
+        hostFactory,
+        clock,
+      );
+      stepped += 1;
+    } catch (error) {
+      runFailures.push({
+        projectId: run.projectId,
+        runKey: run.runKey,
+        reason: error instanceof Error ? error.message : "unknown error",
+      });
+    }
+  }
   return Object.freeze({
     live: grants.length,
     advanced,
     settled,
     failures: Object.freeze(failures),
+    open: open.length,
+    stepped,
+    runFailures: Object.freeze(runFailures),
   });
 }
 
@@ -187,6 +241,9 @@ export function startDriver(
               reason: error instanceof Error ? error.message : "unknown error",
             },
           ]),
+          open: 0,
+          stepped: 0,
+          runFailures: Object.freeze([]),
         }),
       );
     }

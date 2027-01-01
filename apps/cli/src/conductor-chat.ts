@@ -29,6 +29,8 @@ import {
   effortOption,
   explorePrompt,
   parseExploreReply,
+  parseRunIntake,
+  runIntakePrompt,
   resolveFindings,
   storageFor,
   flockTaskWorkflowName,
@@ -82,6 +84,7 @@ export const conductorChatCommands = [
   "conductor.chat.stop",
   "conductor.chat.ticket",
   "conductor.explore",
+  "conductor.intake",
   "conductor.team.propose",
   "conductor.team.start",
   "conductor.team.advance",
@@ -103,8 +106,8 @@ type Started = Choice &
     workdir: string;
     /** Set on a turn that plans the team for one ticket. */
     seshId?: string;
-    /** Set on the exploration pass, which answers in its own shape. */
-    kind?: "explore";
+    /** Set on a turn that answers in its own shape rather than the chat's. */
+    kind?: "explore" | "intake";
   }>;
 type Proposal = Readonly<{
   seshId: string;
@@ -403,13 +406,38 @@ export async function conductorChatDispatch(
     };
   }
 
+  /** What the Conductor has already been told and has already said. */
+  function historyFor(turnKey: string) {
+    return view()
+      .messages.filter((m) => m.turnKey !== turnKey)
+      .slice(-12)
+      .flatMap((m) => [
+        { from: "person" as const, text: m.text.slice(0, 1500) },
+        ...(m.reply === undefined
+          ? []
+          : [
+              {
+                from: "conductor" as const,
+                text:
+                  m.reply.slice(0, 1500) +
+                  m.tickets
+                    .map(
+                      (t) =>
+                        `\n(suggested ticket: ${t.title}${t.seshId ? ", created" : ""})`,
+                    )
+                    .join(""),
+              },
+            ]),
+      ]);
+  }
+
   function brief(
     turnKey: string,
     message: string,
     wanted: readonly string[],
     mayRead: boolean,
     seshId?: string,
-    kind?: "explore",
+    kind?: "explore" | "intake",
   ): { prompt: string; opened: string[] } {
     const all = trackedFiles(root).filter((path) => !isSecretPath(path));
     const tracked = new Set(all);
@@ -450,6 +478,19 @@ export async function conductorChatDispatch(
         prompt: explorePrompt(about),
       };
     }
+    if (kind === "intake") {
+      // CON-10: the run's own first turn. It reaches the same provider through
+      // the same supervised, read-only path as a chat message, so a run's
+      // thinking is recorded in the conversation the person already reads.
+      return {
+        opened: opened.map((doc) => doc.path),
+        prompt: runIntakePrompt({
+          ...about,
+          ask: message,
+          history: historyFor(turnKey),
+        }),
+      };
+    }
     if (seshId) {
       const { sesh, goal } = ticketOf(seshId);
       return {
@@ -478,27 +519,7 @@ export async function conductorChatDispatch(
         goal: (goal?.intent ?? "no goal recorded").slice(0, 300),
       };
     });
-    const history = view()
-      .messages.filter((m) => m.turnKey !== turnKey)
-      .slice(-12)
-      .flatMap((m) => [
-        { from: "person" as const, text: m.text.slice(0, 1500) },
-        ...(m.reply === undefined
-          ? []
-          : [
-              {
-                from: "conductor" as const,
-                text:
-                  m.reply.slice(0, 1500) +
-                  m.tickets
-                    .map(
-                      (t) =>
-                        `\n(suggested ticket: ${t.title}${t.seshId ? ", created" : ""})`,
-                    )
-                    .join(""),
-              },
-            ]),
-      ]);
+    const history = historyFor(turnKey);
     return {
       opened: opened.map((doc) => doc.path),
       prompt: chatPrompt({
@@ -759,19 +780,23 @@ export async function conductorChatDispatch(
   if (
     command === "conductor.chat.send" ||
     command === "conductor.team.propose" ||
-    command === "conductor.explore"
+    command === "conductor.explore" ||
+    command === "conductor.intake"
   ) {
     const exploring = command === "conductor.explore";
+    const intaking = command === "conductor.intake";
     const seshId =
       command === "conductor.team.propose" ? string(input.seshId) : undefined;
     const key = string(input.idempotencyKey);
     if (!keyPattern.test(key))
       throw new CliError("invalid_input", "Invalid message key");
-    const text = exploring
-      ? "Look at this project and tell me what is here"
-      : seshId
-        ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
-        : string(input.text).trim();
+    const text = intaking
+      ? string(input.text).trim()
+      : exploring
+        ? "Look at this project and tell me what is here"
+        : seshId
+          ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
+          : string(input.text).trim();
     if (!text || text.length > maxChatMessage)
       throw new CliError(
         "invalid_input",
@@ -816,9 +841,9 @@ export async function conductorChatDispatch(
       turnKey,
       text,
       [],
-      !exploring,
+      !exploring && !intaking,
       seshId,
-      exploring ? "explore" : undefined,
+      exploring ? "explore" : intaking ? "intake" : undefined,
     );
     const workdir = folder(turnKey, 1);
     immediateTransaction(db, () => {
@@ -832,6 +857,7 @@ export async function conductorChatDispatch(
         payloadDigest: sha(prompt),
         ...(seshId ? { seshId } : {}),
         ...(exploring ? { kind: "explore" as const } : {}),
+        ...(intaking ? { kind: "intake" as const } : {}),
       });
     });
     await dispatch(host, turnKey, 1, chosen, workdir, prompt);
@@ -925,6 +951,25 @@ export async function conductorChatDispatch(
       ? thread.step.result
       : thread.step?.said;
   if (typeof said !== "string") return fail(turnKey, "No answer came back");
+  if (started.kind === "intake") {
+    // CON-10: the run machine reads `turn.sized` off this record. Parsed and
+    // stored here, where the raw reply is, rather than handed back as text
+    // for somebody else to parse a second time.
+    const intake = parseRunIntake(said);
+    record(turnKey, "turn.sized", {
+      sizing: intake.sizing,
+      roles: intake.roles,
+      tickets: intake.tickets,
+      dropped: intake.dropped,
+    });
+    record(turnKey, "turn.reply", {
+      reply: intake.reply || "(The Conductor sent no words.)",
+      tickets: intake.tickets,
+      dropped: intake.dropped,
+      model,
+    });
+    return withRuns();
+  }
   const explored =
     started.kind === "explore" ? parseExploreReply(said) : undefined;
   const planned =

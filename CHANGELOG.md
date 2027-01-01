@@ -2,6 +2,24 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (one run, one approval)
+
+### Added
+
+- CON-10: `conductor.run.start` takes a request and carries it to the point where consent is actually needed — size it, have a product manager specify it when the size calls for one, read that specification back and derive the tickets from its numbered checks, staff each ticket's team, then stop at one summary. `conductor.run.status` is the step and the host driver calls it, so a run moves with no window open and resumes after a restart. `.approve`, `.stop` and `.list` complete the surface. The four buttons between a person and their own request are gone from this path.
+- CON-10: the product manager runs as an ordinary ticket with a frozen check, so "the specification is written and readable" becomes a check receipt like every other claim of completion, and that check had to fail before the agent started, because the document did not exist. A document that clears it and is still refused by the parser stops the run and relays the parser's own words.
+- CON-10: who writes a derived ticket comes from the specification — the requirement group's side — and who assesses it comes from the envelope. A requirement group the kind of work staffs nobody to write stops the run by name rather than being staffed with read-only roles and looking complete.
+- CON-10: the provider a run was started with is read back out of its records at every later stage, because after the first command the caller is the host driver, which has no window and made no choice.
+
+### Changed
+
+- CON-10: the driver's pass also steps unsettled Conductor runs, and skips any run standing at `awaiting_approval` — that one is waiting on a person, not on time. A run whose step throws is reported as data like a team run's, so one project's breakage cannot stop the host.
+
+### Fixed
+
+- CON-10: a run's stages read the grant from the run's own record instead of asking whether it is live. A grant stops being live the moment its run completes, which is exactly the moment the `specifying` stage needs to look at it, so every specification reported "the scoping run ended before it began". Found by a test, not in the wild.
+- CON-10: a blocked ticket no longer counts towards a run completing. Completion comes from check receipts and a block is their absence; the run now ends naming what blocked.
+
 ## [Unreleased] — 2027-01-01 (the run record, and one thing to approve)
 
 ### Added

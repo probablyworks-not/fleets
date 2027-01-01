@@ -145,6 +145,11 @@ const stopDriver = startDriver(
             .map((f) => `; ${f.seshId || "unknown"}: ${f.reason}`)
             .join(""),
       );
+    if (report.stepped || report.runFailures.length)
+      console.log(
+        `Stepped ${report.stepped} of ${report.open} Conductor run(s)` +
+          report.runFailures.map((f) => `; ${f.runKey}: ${f.reason}`).join(""),
+      );
   },
 );
 process.on("SIGINT", stop);

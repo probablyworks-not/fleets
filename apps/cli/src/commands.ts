@@ -60,6 +60,7 @@ import {
   conductorChatCommands,
   conductorChatDispatch,
 } from "./conductor-chat.ts";
+import { conductorRunCommands, conductorRunDispatch } from "./conductor-run.ts";
 
 import { conductorCommands, conductorDispatch } from "./conductor.ts";
 
@@ -81,6 +82,7 @@ export const commands = [
   ...atlasCommands,
   ...adviseCommands,
   ...conductorChatCommands,
+  ...conductorRunCommands,
   "init",
   "project.register",
   "project.get",
@@ -249,6 +251,14 @@ export function dispatch(
       dirname(objects),
       actor,
       command as (typeof conductorChatCommands)[number],
+      input,
+    );
+  if ((conductorRunCommands as readonly string[]).includes(command))
+    return conductorRunDispatch(
+      db,
+      dirname(objects),
+      actor,
+      command as (typeof conductorRunCommands)[number],
       input,
     );
   if ((verificationCommands as readonly string[]).includes(command))

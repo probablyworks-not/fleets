@@ -302,6 +302,9 @@ test("CON-16: stopping mid-pass ends the loop", async () => {
     advanced: 0,
     settled: 0,
     failures: Object.freeze([]),
+    open: 0,
+    stepped: 0,
+    runFailures: Object.freeze([]),
   });
   let release = () => {};
   let passes = 0;

@@ -157,6 +157,12 @@ export type {
   CheckedFinding,
 } from "./explore.ts";
 export { honourRoles, renderSummary, runDigest } from "./run-summary.ts";
+export {
+  runIntakePrompt,
+  parseRunIntake,
+  maxIntakeTickets,
+} from "./run-intake.ts";
+export type { RunIntake, IntakeBrief } from "./run-intake.ts";
 export type { RunSummary, SummaryTicket } from "./run-summary.ts";
 export {
   conductorEventTypes,
@@ -179,6 +185,9 @@ export {
 } from "./sizing.ts";
 export type { Envelope, SizeBudget, SizeProposal, WorkSize } from "./sizing.ts";
 export {
+  prdCheckCode,
+  prdCheckName,
+  scopingPlan,
   prdPrompt,
   prdRepairPrompt,
   parsePrd,
@@ -190,6 +199,7 @@ export {
   maxPrdChecks,
 } from "./prd.ts";
 export type {
+  ScopingPlan,
   Prd,
   PrdBrief,
   PrdCheck,

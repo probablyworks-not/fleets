@@ -181,6 +181,18 @@ All take `projectId` and return `{messages, older, active}`. `conductor.chat.get
 
 Team for a ticket (CON-04, candidate): `conductor.team.propose {seshId, instanceId, model, effort, idempotencyKey}` is one more turn; its message carries `team {digest, problem, plan {tasks[{id, role, result, write[], read[], after[]}], check {about, tests[], code}} | null, runMinutes, repairs, grantId?, run?, waiting?}`. `conductor.team.start {turnKey, digest}` records and authorizes, and starts no agent. `conductor.team.advance {turnKey}` is one `team.advance`; `conductor.team.stop {turnKey}` is `team.stop`. `run` is `{grantId, state, reason, detail, tasks[{taskId, role, agent, state}], workspace, branch}`.
 
+### Conductor run — 2027-01-01 (CON-10, candidate, not frozen)
+
+All take `projectId` and return `{run, summary, said, tickets[], events[]}`. `run` is `{runKey, ask, stage, envelope, prdPath, digest, approvedAt, reason, startedAt, changedAt}`; `stage` is one of `sizing`, `specifying`, `deriving`, `staffing`, `awaiting_approval`, `running`, `complete`, `stopped`, `failed`.
+
+`conductor.run.start {text, idempotencyKey, instanceId, model, effort}` records the run and dispatches one read-only intake turn in an empty folder; repeating the key returns the same run, and the same key with a different ask is refused. The provider named here is the run's provider for every later stage.
+
+`conductor.run.status {runKey}` is one step of the machine and the only clock there is — the host driver calls it on its heartbeat, so a run moves with no window open. It settles the intake turn and derives the envelope by code (CON-09); when the size calls for a specification it creates a `Scope:` Session and starts the product manager as an ordinary ticket fenced to `docs/prd` with a frozen check; it then reads the document off that worktree, parses it (CON-08) and derives one ticket per requirement group with the group's own numbered checks copied verbatim; then one turn per ticket proposes its team; then it stops. A settled run, and a run at `awaiting_approval`, are returned unchanged. Who writes a ticket comes from the specification's requirement side, who assesses it from the envelope, and a group nobody can write fails the run by name.
+
+`conductor.run.approve {runKey, digest, ticket?}` requires the stage to be `awaiting_approval` and the digest to be the one last shown, else `stale_revision`; `ticket` approves one ordinal, its absence approves all. `conductor.run.stop {runKey}` stops every live ticket and settles the run; stopping twice is not an error. `conductor.run.list` returns `{runs[{runKey, ask, stage, reason, startedAt, changedAt}]}`, newest first, at most 50.
+
+Not built: `conductor.run.answer`. A run that stops with a question has no command to answer it.
+
 ## Core workspace contract `core-desktop/1`, revision 6 — 2026-12-30 (candidate, not frozen)
 
 Code candidate `5e8630e`. Same CLI envelope: `{"ok":true,"result":…}` on stdout, or `{"ok":false,"error":{"code","message"}}` on stderr with exit 2 (1 for an unexpected fault); messages are plain text of at most 500 characters. Full types and fixtures for the client are in the shared scope file's handoff section; this is the operation index.

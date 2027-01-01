@@ -590,3 +590,110 @@ export function ticketsFromPrd(prd: Prd): readonly PrdTicket[] {
     ),
   );
 }
+
+/* ------------------------------------------------------- the scoping ticket */
+
+/**
+ * The frozen check that proves a specification exists.
+ *
+ * This is why the product manager is run as an ordinary ticket rather than as
+ * a one-off turn: "the PM wrote a PRD" then becomes a check receipt like every
+ * other claim of completion, and the same rule applies — it must fail on the
+ * project as it is before the agent starts, which it does, because the file is
+ * not there.
+ *
+ * Self-contained by necessity. A frozen check runs as a plain Node test file
+ * outside this workspace and cannot import `parsePrd`, so the section list is
+ * inlined from `prdSections` at generation time. It asserts the structure a
+ * reader can see — the title, every heading in order, a story, a numbered
+ * check — and deliberately not the whole parser: the check proves the document
+ * is there and shaped right, and `parsePrd` remains the thing that decides
+ * whether it is a PRD. Two readers of one declaration, not two declarations.
+ */
+export function prdCheckCode(path: string): string {
+  return [
+    'import assert from "node:assert/strict";',
+    'import { readFileSync } from "node:fs";',
+    'import { join } from "node:path";',
+    'import test from "node:test";',
+    "",
+    `const wanted = ${JSON.stringify(prdSections)};`,
+    `test(${JSON.stringify(prdCheckName)}, () => {`,
+    `  const file = join(process.env.FLOCK_CANDIDATE_ROOT, ${JSON.stringify(path)});`,
+    '  const text = readFileSync(file, "utf8");',
+    '  assert.match(text, /^#[^#]/m, "the document needs a title");',
+    "  let at = -1;",
+    "  for (const section of wanted) {",
+    "    const found = text.indexOf(`## ${section}`);",
+    "    assert.ok(found >= 0, `missing section: ${section}`);",
+    "    assert.ok(found > at, `section out of order: ${section}`);",
+    "    at = found;",
+    "  }",
+    '  assert.match(text, /^\\s*[-*]\\s+.*\\bI want\\b/im, "needs a user story");',
+    '  assert.match(text, /^\\s*1[.)]\\s+\\S/m, "needs a numbered acceptance check");',
+    "});",
+    "",
+  ].join("\n");
+}
+
+/** The one test name the scoping check declares. */
+export const prdCheckName = "the specification is written and readable";
+
+/**
+ * A plan in the shape `startTeam` takes, without importing it: `team-proposal`
+ * already depends on this module's PRD fence, so the dependency cannot run the
+ * other way. The caller passes it straight through as a `TeamPlan`.
+ */
+export type ScopingPlan = Readonly<{
+  tasks: readonly Readonly<{
+    id: string;
+    role: RoleId;
+    result: string;
+    write: readonly string[];
+    read: readonly string[];
+    after: readonly string[];
+  }>[];
+  check: Readonly<{ about: string; tests: readonly string[]; code: string }>;
+}>;
+
+/**
+ * The scoping ticket's plan, built by code rather than proposed by a model.
+ *
+ * Everything about this ticket is already decided: who writes it (the product
+ * manager), where (the PRD path, which CON-06 fences), what they hand over
+ * (CON-07's contract, rendered into the task prompt), and what proves it
+ * (the check above). Asking a model to propose a plan for it would be asking
+ * it to restate declarations, with a chance of getting them wrong.
+ *
+ * The reviewer is not padding. `pm` writes, and every tier that staffs a
+ * writer staffs somebody independent of it, so the specification is read by
+ * someone who did not write it before any work is derived from it.
+ */
+export function scopingPlan(path: string, ask: string): ScopingPlan {
+  return Object.freeze({
+    tasks: Object.freeze([
+      Object.freeze({
+        id: "specify",
+        role: "pm" as const,
+        result: `Write the specification for: ${oneLine(ask).slice(0, 400)}`,
+        write: Object.freeze([prdRoot]),
+        read: Object.freeze([]),
+        after: Object.freeze([]),
+      }),
+      Object.freeze({
+        id: "review",
+        role: "reviewer" as const,
+        result:
+          "Read the specification and report anything that would stop work being derived from it",
+        write: Object.freeze([]),
+        read: Object.freeze([prdRoot]),
+        after: Object.freeze(["specify"]),
+      }),
+    ]),
+    check: Object.freeze({
+      about: `${path} exists and has every section a specification needs`,
+      tests: Object.freeze([prdCheckName]),
+      code: prdCheckCode(path),
+    }),
+  });
+}
