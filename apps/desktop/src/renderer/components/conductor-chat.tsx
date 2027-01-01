@@ -19,11 +19,6 @@ const clock = (at: unknown) =>
         minute: "2-digit",
       })
     : "";
-/**
- * Team runs this window is moving forward. Kept outside the component so that
- * closing and reopening the chat carries on; reopening the app asks again.
- */
-const driven = new Set<string>();
 const live = (state: unknown) => state === "ready" || state === "running";
 
 /** Claude is the Conductor. Nothing else is chosen on the person's behalf. */
@@ -63,9 +58,7 @@ function Team({
   model,
   roleTitle,
   busy,
-  driving,
   onStart,
-  onContinue,
   onStop,
   onOpen,
 }: {
@@ -73,9 +66,7 @@ function Team({
   model: string;
   roleTitle: (role: string) => string;
   busy: boolean;
-  driving: boolean;
   onStart: () => void;
-  onContinue: () => void;
   onStop: () => void;
   onOpen: () => void;
 }) {
@@ -123,11 +114,6 @@ function Team({
           <Button onClick={onOpen}>Open ticket</Button>
           {live(run.state) && (
             <span className="chat-ticket-actions">
-              {!driving && (
-                <Button variant="default" disabled={busy} onClick={onContinue}>
-                  Continue
-                </Button>
-              )}
               <Button disabled={busy} onClick={onStop}>
                 Stop team
               </Button>
@@ -136,9 +122,8 @@ function Team({
         </div>
         {live(run.state) && (
           <p className="chat-consent muted">
-            {driving
-              ? "Steps move on while this chat is open."
-              : "Not moving on. Continue starts the next step under your earlier approval."}
+            Moving on under your earlier approval. This carries on with the chat
+            closed, and after a restart.
           </p>
         )}
       </div>
@@ -265,8 +250,6 @@ export function ConductorChat({
   const sender = useCore(connection);
   const maker = useCore(connection);
   const runner = useCore(connection);
-  // Re-renders when the set of driven runs changes.
-  const [, setDriving] = useState(0);
   const [conversation, setConversation] = useState<Row>();
   const [capabilities, setCapabilities] = useState<Row>();
   const [chosen, setChosen] = useKept(`conductor:${connection.projectId}`, "");
@@ -307,8 +290,18 @@ export function ConductorChat({
   // The latest closure, so the timer never polls with an old one.
   const poll = useRef(read);
   poll.current = read;
+  /**
+   * CON-16: this component reads and renders; it does not move work along.
+   * The host process drives every approved run, so there is something to watch
+   * whenever a turn is in flight *or* a run is live — including a run nobody
+   * has this window open for. Before this, a `setInterval` here called
+   * `conductor.team.advance`, which is why closing the dock stopped the work.
+   */
+  const watching =
+    active ||
+    (messages.some((m) => live(record(record(m.team).run).state)) ? "run" : "");
   useEffect(() => {
-    if (!active) return;
+    if (!watching) return;
     setSeconds(0);
     const timer = setInterval(() => {
       setSeconds((value) => value + 1);
@@ -321,33 +314,7 @@ export function ConductorChat({
       clearInterval(timer);
       clearInterval(status);
     };
-  }, [active]);
-  function drive(turnKey: string, on: boolean) {
-    if (on) driven.add(turnKey);
-    else driven.delete(turnKey);
-    setDriving((value) => value + 1);
-  }
-  const moving = messages.find(
-    (m) =>
-      driven.has(text(m.turnKey)) && live(record(record(m.team).run).state),
-  );
-  const movingKey = text(moving?.turnKey, "");
-  const step = useRef(async () => {});
-  step.current = async () => {
-    if (!movingKey || runner.pending) return;
-    const next = await runner.call(
-      "conductor.team.advance",
-      { turnKey: movingKey },
-      true,
-    );
-    if (next === undefined) drive(movingKey, false);
-    else setConversation(record(next));
-  };
-  useEffect(() => {
-    if (!movingKey) return;
-    const timer = setInterval(() => void step.current(), 3000);
-    return () => clearInterval(timer);
-  }, [movingKey]);
+  }, [watching]);
   // A run that moved changes where its ticket sits on the board.
   const states = messages
     .map((m) => {
@@ -426,12 +393,10 @@ export function ConductorChat({
       true,
     );
     if (next === undefined) return;
-    drive(turnKey, true);
     setConversation(record(next));
     onTicket();
   }
   async function stopTeam(turnKey: string) {
-    drive(turnKey, false);
     const next = await runner.call("conductor.team.stop", { turnKey }, true);
     if (next !== undefined) setConversation(record(next));
   }
@@ -502,14 +467,12 @@ export function ConductorChat({
                   model={modelName(text(message.model))}
                   roleTitle={roleTitle}
                   busy={runner.pending}
-                  driving={driven.has(text(message.turnKey))}
                   onStart={() =>
                     void start(
                       text(message.turnKey),
                       text(record(message.team).digest),
                     )
                   }
-                  onContinue={() => drive(text(message.turnKey), true)}
                   onStop={() => void stopTeam(text(message.turnKey))}
                   onOpen={() => onOpenTicket(text(message.seshId))}
                 />

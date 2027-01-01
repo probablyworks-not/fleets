@@ -2,7 +2,15 @@
  * Runs the Flock-owned local T3 server in the foreground:
  *   node apps/cli/src/native-server.ts <state-directory>
  * Loopback only, its own data directory inside the state directory, Supervised
- * by default, telemetry off. Ctrl-C stops it. It dispatches nothing itself.
+ * by default, telemetry off. Ctrl-C stops it.
+ *
+ * CON-16: it also drives approved team runs. Beside the heartbeat it drains
+ * what the records say is live and advances each run one step, so work carries
+ * on with the Conductor dock closed and resumes after a restart. It consults no
+ * model and approves nothing: every run it touches was approved when its grant
+ * was issued, and a grant that expires or is stopped stops appearing in the
+ * query. Before this the loop was a `setInterval` in the renderer, and closing
+ * the window stopped the work.
  */
 import { spawn } from "node:child_process";
 import {
@@ -22,6 +30,8 @@ import {
   flockTaskWorkflowSource,
   nativeServerSettings,
 } from "@flock/runtime";
+import { openStore } from "@flock/store";
+import { driveEveryMs, startDriver } from "./conductor-driver.ts";
 import {
   clearHostFiles,
   hostHeartbeatMs,
@@ -115,10 +125,34 @@ const heart = setInterval(() => {
   beat();
   if (shutdownRequested(baseDir, instanceId)) stop();
 }, hostHeartbeatMs);
+/**
+ * The run loop, on its own cadence.
+ *
+ * Slower than the heartbeat on purpose: a pass reads records and may wait on a
+ * provider, and nothing is gained by asking more often than a run can change.
+ * Its own connection, because the heartbeat process and the desktop's CLI
+ * invocations write the same database and each holds its own handle.
+ */
+const driverDb = openStore(statePaths(state, uid, false).db);
+const stopDriver = startDriver(
+  { db: driverDb, stateDirectory: state, actor: `local:${uid}` },
+  driveEveryMs,
+  (report) => {
+    if (report.advanced || report.failures.length)
+      console.log(
+        `Advanced ${report.advanced} of ${report.live} live run(s)` +
+          report.failures
+            .map((f) => `; ${f.seshId || "unknown"}: ${f.reason}`)
+            .join(""),
+      );
+  },
+);
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 server.on("exit", (code) => {
   clearInterval(heart);
+  stopDriver();
+  driverDb.close();
   clearHostFiles(baseDir);
   console.log("Native server stopped");
   process.exit(code ?? 0);

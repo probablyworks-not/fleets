@@ -222,6 +222,36 @@ export function sqliteTeam(db: DatabaseSync) {
         .get(projectId, seshId);
       return row && grantOf(row);
     },
+    /**
+     * CON-16 — every grant that is still live, across every project.
+     *
+     * The host driver needs this because it is not looking at one Session: it
+     * drains the work that exists. The three conditions are the same ones
+     * `liveGrant` applies to a single Session, written once in SQL so the
+     * driver and the per-Session check cannot disagree about what "live"
+     * means — unexpired, not ended, and the newest grant for its Session, so
+     * a superseded grant is never advanced again.
+     */
+    liveGrants(at: string, limit: number): readonly TeamGrant[] {
+      return db
+        .prepare(
+          `SELECT g.* FROM team_grants g
+           WHERE g.expires_at > ?
+             AND g.rowid = (
+               SELECT max(x.rowid) FROM team_grants x
+               WHERE x.project_id = g.project_id AND x.sesh_id = g.sesh_id
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM team_events e
+               WHERE e.project_id = g.project_id
+                 AND e.grant_id = g.grant_id
+                 AND e.type IN ('grant.stopped','grant.blocked','grant.completed')
+             )
+           ORDER BY g.rowid LIMIT ?`,
+        )
+        .all(at, limit)
+        .map(grantOf);
+    },
     append(
       projectId: string,
       seshId: string,

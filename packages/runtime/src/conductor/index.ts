@@ -157,6 +157,14 @@ export type {
   CheckedFinding,
 } from "./explore.ts";
 export {
+  conductorEventTypes,
+  eventRules,
+  handlingOf,
+  needsThinking,
+  thinkingEvents,
+} from "./events.ts";
+export type { ConductorEventType, EventRule, Handling } from "./events.ts";
+export {
   envelopeFor,
   parseSizeProposal,
   sensitiveAreasIn,
