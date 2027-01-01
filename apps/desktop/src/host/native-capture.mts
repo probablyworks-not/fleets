@@ -662,8 +662,27 @@ export async function runNativeCapture(
       turn("sample-2", "turn.started", started("The add function is wrong."));
       turn("sample-2", "turn.read", { paths: ["src/math.ts"], workdir: "" });
       turn("sample-2", "turn.reply", {
-        reply:
-          "Sample reply written for this screenshot.\n\nadd() subtracts instead of adding. I suggest one ticket.",
+        reply: [
+          "Sample reply written for this screenshot.",
+          "",
+          "## What is wrong",
+          "**add() subtracts** instead of adding, in `src/math.ts`.",
+          "",
+          "1. **Fix the operator** – return `a + b`.",
+          "2. **Cover it with a check**:",
+          "   - positive numbers",
+          "   - negative numbers",
+          "",
+          "| Call | Expected | Now |",
+          "| --- | --- | --- |",
+          "| `add(1, 2)` | 3 | -1 |",
+          "",
+          "```ts",
+          "export const add = (a: number, b: number) => a + b;",
+          "```",
+          "",
+          "I suggest one ticket.",
+        ].join("\n"),
         tickets: [
           {
             title: "Make add() return the sum",
@@ -691,6 +710,10 @@ export async function runNativeCapture(
       await click("^Conductor$", ".titlebar");
       await wait(`!!document.querySelector('.chat-ticket')`, "the ticket");
       await shot("conductor-chat", "F2-3-conductor-chat");
+      await script(
+        `document.querySelector('.conductor-dock .markdown').scrollIntoView({block:'start'})`,
+      );
+      await shot("conductor-chat-reply", "F2-3-conductor-chat");
       await click("^Create ticket$", ".chat-ticket");
       await wait(
         `document.querySelector('.chat-ticket')?.innerText.includes('Open ticket')&&document.querySelector('.session-board')?.innerText.includes('Make add() return the sum')`,

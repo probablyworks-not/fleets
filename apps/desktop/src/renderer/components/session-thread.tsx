@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Button, Icon } from "./primitives";
 import { AgentMark, RunDetail } from "./session-parts";
+import { Markdown } from "./markdown";
 import { CheckField, InputField } from "./forms";
 import { RecordDetails, record, strings, text } from "./core-workspace";
 import {
@@ -21,6 +22,7 @@ import type { SessionTeam } from "./use-session-team";
 import type { GoalView } from "../../host/projects-fixture.mts";
 import type { PodsIconName } from "../../theme/icons";
 import "../session.css";
+import { copyText } from "../clipboard";
 
 function clock(at: string): string {
   const date = new Date(at);
@@ -33,43 +35,6 @@ function clock(at: string): string {
   return date.toDateString() === new Date().toDateString()
     ? time
     : `${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
-}
-
-/** Inline code, bold and link labels only. No HTML and nothing navigates. */
-function Prose({ body }: { body: string }) {
-  const parts = body.split(
-    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\))/g,
-  );
-  return (
-    <p className="thread-prose">
-      {parts.map((part, i) => {
-        if (i % 2 === 0) return part;
-        if (part.startsWith("`"))
-          return <code key={i}>{part.slice(1, -1)}</code>;
-        if (part.startsWith("**"))
-          return <strong key={i}>{part.slice(2, -2)}</strong>;
-        const [, label, path] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)!;
-        return (
-          <code key={i} title={path}>
-            {label}
-          </code>
-        );
-      })}
-    </p>
-  );
-}
-
-// The sandbox refuses every permission, including the async clipboard.
-function copyText(value: string): boolean {
-  const area = document.createElement("textarea");
-  area.value = value;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand("copy");
-  area.remove();
-  return copied;
 }
 
 const delivery = {
@@ -91,7 +56,7 @@ function Message({
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="thread-message">
-      <Prose body={message.body} />
+      <Markdown text={message.body} />
       <div className="thread-message-meta">
         <span className="muted">
           {showSender && `${message.from.name} · `}

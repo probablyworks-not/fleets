@@ -883,3 +883,78 @@ test("persistent test workspace registers only picker-selected local Git roots a
     "unchanged",
   );
 });
+
+test("UI-BUG-087 a refused folder names the reason it was refused", async (t) => {
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "pods-ui-fixture-")));
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "pods-ui-outside-")));
+  t.after(() => {
+    rmSync(state, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  mkdirSync(join(state, "repositories"));
+  run(state, "init");
+  const host = createProjectsFixture(state, node, cli, cwd, false, {
+    persistent: true,
+  });
+
+  const main = join(outside, "Main");
+  git(main);
+  const committed = spawnSync(
+    "/usr/bin/git",
+    [
+      "-C",
+      main,
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "first",
+    ],
+    { env: { GIT_CONFIG_GLOBAL: "/dev/null" }, encoding: "utf8" },
+  );
+  assert.equal(committed.status, 0, committed.stderr);
+  const worktree = join(outside, "side");
+  const added = spawnSync(
+    "/usr/bin/git",
+    ["-C", main, "worktree", "add", "-q", "-b", "side", worktree],
+    { env: { GIT_CONFIG_GLOBAL: "/dev/null" }, encoding: "utf8" },
+  );
+  assert.equal(added.status, 0, added.stderr);
+
+  mkdirSync(join(main, "src"));
+  mkdirSync(join(worktree, "src"));
+  mkdirSync(join(outside, "plain"));
+  writeFileSync(join(outside, "file.txt"), "x");
+  symlinkSync(main, join(outside, "alias"));
+  mkdirSync(join(outside, "separate"));
+  writeFileSync(
+    join(outside, "separate", ".git"),
+    "gitdir: ../Main/.git/modules/separate\n",
+  );
+  mkdirSync(join(outside, "linked"));
+  symlinkSync(join(main, ".git"), join(outside, "linked", ".git"));
+
+  const cases: [string, RegExp][] = [
+    [join(outside, "plain"), /has no Git/],
+    [join(main, "src"), /inside the Git project “Main”/],
+    [worktree, /Git worktree\. Choose the main project folder “Main”/],
+    [join(worktree, "src"), /Git worktree\. Choose the main project folder/],
+    [join(outside, "file.txt"), /Drop a folder/],
+    [join(outside, "missing"), /could not read/],
+    [join(outside, "alias"), /shortcut or symlink/],
+    [join(outside, "separate"), /keeps its Git data elsewhere/],
+    [join(outside, "linked"), /keeps its Git data elsewhere/],
+  ];
+  for (const [root, expected] of cases) {
+    const result = await host.choose(async () => root);
+    assert.ok(!result.ok, root);
+    assert.equal(result.error.code, "wrong_repo");
+    assert.match(result.error.message, expected, root);
+    assert.equal(result.error.message.includes(outside), false, root);
+  }
+  assert.equal((await host.choose(async () => main)).ok, true);
+});

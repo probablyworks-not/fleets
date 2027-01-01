@@ -18,6 +18,7 @@ export { PlanStepper };
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "./overlays";
+import { Markdown } from "./markdown";
 import { RegistryTextarea } from "./ui/registry";
 import { Button, Icon, IconButton } from "./primitives";
 import { TabSet } from "./navigation";
@@ -734,8 +735,8 @@ export function DocumentViewer({
       {document ? (
         <div className="goal-document-body">
           <p className="muted">Revision {document.revision}</p>
-          {/* Text only; no HTML interpretation, file reads or automatic links. */}
-          <pre>{document.text}</pre>
+          {/* No HTML interpretation, file reads or automatic links. */}
+          <Markdown text={document.text} />
         </div>
       ) : (
         <div className="goal-document-body">

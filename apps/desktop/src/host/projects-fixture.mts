@@ -10,6 +10,7 @@ import {
   type Json,
 } from "./core-workspace.mts";
 import { backendRefusal } from "./backend-error.mts";
+import { folderProblem } from "./folder-problem.mts";
 import {
   createExecutionBridge,
   type ExecutionRequest,
@@ -1165,17 +1166,15 @@ export function createProjectsFixture(
         const root = await pick();
         if (root === null) return { ok: true, result: null };
         if (options.persistent) {
+          const problem = folderProblem(root);
+          if (problem) return fail("wrong_repo", problem);
           try {
-            if (
-              realpathSync(root) !== root ||
-              !lstatSync(root).isDirectory() ||
-              realpathSync(join(root, ".git")) !== join(root, ".git") ||
-              !lstatSync(join(root, ".git")).isDirectory()
-            )
-              return fail("wrong_repo", errors.wrong_repo);
             authorize(root);
           } catch {
-            return fail("wrong_repo", errors.wrong_repo);
+            return fail(
+              "repo_unavailable",
+              "Pods could not save this folder choice.",
+            );
           }
         }
         if (!safeRoot(root)) return fail("outside_scope", errors.outside_scope);

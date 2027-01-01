@@ -12,6 +12,7 @@ import { Button } from "./primitives";
 import { InputField, SelectField, CheckField } from "./forms";
 import { Disclosure } from "./navigation";
 import { EmptyState } from "./surfaces";
+import { Markdown } from "./markdown";
 import type { ContractConnection } from "./contract-workspace";
 import type { PlanView, ContractView } from "../../host/contract-fixture.mts";
 import { mergeRunEvents } from "../execution-model";
@@ -641,7 +642,7 @@ function ExecutionTask({
               {run.reply !== null && (
                 <section aria-label="Received agent reply">
                   <h3>Agent reply · unverified</h3>
-                  <pre className="execution-text">{run.reply}</pre>
+                  <Markdown text={run.reply} />
                 </section>
               )}
             </>

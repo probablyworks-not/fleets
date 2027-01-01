@@ -3,8 +3,11 @@
 // person creates it.
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon } from "./primitives";
+import { Inline, Markdown } from "./markdown";
 import { record, rows, strings, text, useCore } from "./core-workspace";
 import { HostState } from "./agents-pages";
+import { ModelPicker, providerName } from "./model-picker";
+import { modelName, newestFirst } from "../model-names";
 import type { ContractConnection } from "./contract-workspace";
 import { useKept } from "../drafts";
 import type { Row } from "../session-records";
@@ -16,9 +19,6 @@ const clock = (at: unknown) =>
         minute: "2-digit",
       })
     : "";
-const providerName = (id: string) =>
-  id === "claude" ? "Claude" : id === "codex" ? "Codex" : id;
-
 /**
  * Team runs this window is moving forward. Kept outside the component so that
  * closing and reopening the chat carries on; reopening the app asks again.
@@ -27,12 +27,12 @@ const driven = new Set<string>();
 const live = (state: unknown) => state === "ready" || state === "running";
 
 /** Claude is the Conductor. Nothing else is chosen on the person's behalf. */
-function preferred(providers: Row[]): string {
+export function preferred(providers: Row[]): string {
   const claude = providers.find(
     (p) => p.provider === "claude" && p.launchable === true,
   );
   if (!claude) return "";
-  const models = strings(claude.models);
+  const models = strings(claude.models).toSorted(newestFirst);
   const model = models.find((m) => m.includes("opus")) ?? models[0];
   return model ? `${text(claude.instanceId)}\n${model}` : "";
 }
@@ -149,7 +149,7 @@ function Team({
       <ul>
         {tasks.map((task) => (
           <li key={text(task.id)}>
-            {roleTitle(text(task.role))}: {text(task.result)}
+            {roleTitle(text(task.role))}: <Inline text={text(task.result)} />
             <span className="chat-files">
               {strings(task.write).length
                 ? `changes ${strings(task.write).join(", ")}`
@@ -161,7 +161,10 @@ function Team({
           </li>
         ))}
       </ul>
-      <p>Check: {text(check.about, strings(check.tests).join(", "))}</p>
+      <p>
+        Check:{" "}
+        <Inline text={text(check.about, strings(check.tests).join(", "))} />
+      </p>
       <pre className="chat-code" tabIndex={0} aria-label="Check code">
         {text(check.code)}
       </pre>
@@ -204,12 +207,18 @@ function Ticket({
   const created = typeof ticket.seshId === "string";
   return (
     <div className="chat-ticket">
-      <strong>{text(ticket.title)}</strong>
-      <p>{text(ticket.goal)}</p>
+      <strong>
+        <Inline text={text(ticket.title)} />
+      </strong>
+      <p>
+        <Inline text={text(ticket.goal)} />
+      </p>
       {done.length > 0 && (
         <ul aria-label="Done when">
           {done.map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line}>
+              <Inline text={line} />
+            </li>
           ))}
         </ul>
       )}
@@ -261,6 +270,10 @@ export function ConductorChat({
   const [conversation, setConversation] = useState<Row>();
   const [capabilities, setCapabilities] = useState<Row>();
   const [chosen, setChosen] = useKept(`conductor:${connection.projectId}`, "");
+  const [effort, setEffort] = useKept(
+    `conductor-effort:${connection.projectId}`,
+    "medium",
+  );
   const [seconds, setSeconds] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -367,7 +380,7 @@ export function ConductorChat({
         text: message,
         instanceId,
         model,
-        effort: "medium",
+        effort,
         idempotencyKey: crypto.randomUUID(),
       },
       true,
@@ -399,7 +412,7 @@ export function ConductorChat({
         seshId,
         instanceId,
         model,
-        effort: "medium",
+        effort,
         idempotencyKey: crypto.randomUUID(),
       },
       true,
@@ -444,8 +457,9 @@ export function ConductorChat({
         )}
         {conversation && !messages.length && (
           <p className="conductor-bubble">
-            I am your point of contact for {projectName}. Ask me about it, or
-            tell me what you want done and I will turn it into tickets.
+            I am your point of contact for <strong>{projectName}</strong>. Ask
+            me about it, or tell me what you want done and I will turn it into
+            tickets.
           </p>
         )}
         {messages.map((message) => (
@@ -455,11 +469,16 @@ export function ConductorChat({
               <span className="chat-who">
                 <Icon name="crown" size={12} /> Conductor
                 <span className="muted">
-                  {text(message.model)} · {clock(message.at)}
+                  {modelName(text(message.model))} · {clock(message.at)}
                 </span>
               </span>
               {strings(message.read).length > 0 && (
-                <p className="muted">Read {strings(message.read).join(", ")}</p>
+                <p className="muted">
+                  Read{" "}
+                  <span className="mono">
+                    {strings(message.read).join(", ")}
+                  </span>
+                </p>
               )}
               {message.state === "waiting" && (
                 <p className="muted" role="status">
@@ -475,12 +494,12 @@ export function ConductorChat({
                 </div>
               )}
               {message.state === "answered" && (
-                <p className="chat-words">{text(message.reply)}</p>
+                <Markdown text={text(message.reply)} />
               )}
               {message.state === "answered" && message.team !== undefined && (
                 <Team
                   team={record(message.team)}
-                  model={text(message.model)}
+                  model={modelName(text(message.model))}
                   roleTitle={roleTitle}
                   busy={runner.pending}
                   driving={driven.has(text(message.turnKey))}
@@ -569,29 +588,15 @@ export function ConductorChat({
           }}
         />
         <div className="chat-controls">
-          <label className="sr-only" htmlFor="conductor-model">
-            Conductor model
-          </label>
-          <select
-            id="conductor-model"
+          <ModelPicker
+            capabilities={capabilities}
             value={selection}
-            onChange={(event) => setChosen(event.target.value)}
-          >
-            <option value="" disabled>
-              Choose a model
-            </option>
-            {providers.flatMap((p) =>
-              strings(p.models).map((name) => (
-                <option
-                  key={`${text(p.instanceId)}/${name}`}
-                  value={`${text(p.instanceId)}\n${name}`}
-                  disabled={p.launchable !== true}
-                >
-                  {providerName(text(p.provider))} · {name}
-                </option>
-              )),
-            )}
-          </select>
+            effort={effort}
+            onChoose={setChosen}
+            onEffort={setEffort}
+            onRefresh={() => void readModels()}
+            refreshing={reader.pending}
+          />
           {active ? (
             <Button disabled={sender.pending} onClick={() => void stop()}>
               Stop

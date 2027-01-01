@@ -126,20 +126,24 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Keeps the scrollbar off the cards and tables. */
+  margin-right: -8px;
+  padding-right: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 20px;
 }
 .chat-turn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 .chat-mine {
   align-self: flex-end;
   max-width: 90%;
   padding: 8px 12px;
-  border-radius: var(--radius);
+  border-radius: 12px 4px 12px 12px;
+  line-height: 1.6;
   background: var(--foreground);
   color: var(--background);
   white-space: pre-wrap;
@@ -160,9 +164,6 @@
 }
 .chat-who .muted {
   font-weight: 400;
-}
-.chat-words {
-  white-space: pre-wrap;
 }
 .chat-ticket {
   display: flex;
@@ -205,15 +206,6 @@
   justify-content: space-between;
   gap: 8px;
 }
-.chat-controls select {
-  min-width: 0;
-  height: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--foreground);
-  padding: 0 6px;
-}
 .chat-consent {
   font-size: 12px;
 }
@@ -228,7 +220,15 @@
 }
 .goal-composer {
   padding: 10px;
+  border-radius: 12px;
   background: var(--surface-sunken);
+}
+/* The composer shows focus as one edge, not a second box inside it. */
+.goal-composer:focus-within {
+  border-color: var(--g10);
+}
+.goal-composer .goal-textarea:focus-visible {
+  outline: none;
 }
 .goal-textarea {
   width: 100%;

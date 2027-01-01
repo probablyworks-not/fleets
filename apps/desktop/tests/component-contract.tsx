@@ -6,6 +6,10 @@ import {
   parseSplitLayout,
 } from "../src/renderer/components/resizable";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ModelPanel } from "../src/renderer/components/model-picker";
+import { preferred } from "../src/renderer/components/conductor-chat";
+import { modelName, newestFirst } from "../src/renderer/model-names";
+import { Markdown } from "../src/renderer/components/markdown";
 import { Button, Icon } from "../src/renderer/components/primitives";
 import {
   InputField,
@@ -685,4 +689,119 @@ test("untrusted agent and source text stays inert and advice requires explicit p
   assert.match(advice, /separate, consented provider turn/);
   assert.match(advice, /Prepare advice and context/);
   assert.doesNotMatch(advice, /Start advisor/);
+});
+
+test("agent markdown is drawn as structure, never as HTML or links", () => {
+  const markup = renderToStaticMarkup(
+    <Markdown
+      text={[
+        "## Next milestones",
+        "The next milestones are:",
+        "**M12 - History mining** – passive capture.",
+        "",
+        "1. Scan `history.ts`",
+        "2. Filter domains",
+        "   - Gmail",
+        "",
+        "| Item | State |",
+        "| --- | --- |",
+        "| M13 | *planned* |",
+        "",
+        "```ts",
+        "const a = **not bold**;",
+        "```",
+        "<img src=x onerror=alert(1)> [site](https://example.com) ![p](https://example.com/p.png)",
+        "Read src/**/*.ts and tests/**/*.ts in my_file_name.ts.",
+      ].join("\n")}
+    />,
+  );
+  assert.match(markup, /<h4>Next milestones<\/h4>/);
+  assert.match(markup, /<strong>M12 - History mining<\/strong>/);
+  assert.match(markup, /<ol start="1"><li><p>Scan <code>history\.ts<\/code>/);
+  assert.match(markup, /<ul><li><p>Gmail<\/p><\/li><\/ul>/);
+  assert.match(markup, /<td><em>planned<\/em><\/td>/);
+  assert.match(markup, /<code>const a = \*\*not bold\*\*;<\/code>/);
+  assert.match(markup, /&lt;img src=x/);
+  assert.match(
+    markup,
+    /src\/\*\*\/\*\.ts and tests\/\*\*\/\*\.ts in my_file_name/,
+  );
+  assert.doesNotMatch(markup, /<img|<a |href=/);
+});
+test("unfinished and deeply nested markdown stays readable", () => {
+  const open = renderToStaticMarkup(<Markdown text={"**half\n```\nrest"} />);
+  assert.match(open, /\*\*half/);
+  assert.match(open, /<code>rest<\/code>/);
+  const deep = renderToStaticMarkup(
+    <Markdown text={`${">".repeat(5000)} end`} />,
+  );
+  assert.equal((deep.match(/<blockquote>/g) || []).length, 6);
+  assert.match(deep, /end/);
+});
+
+const pickerProviders = [
+  {
+    instanceId: "claudeAgent",
+    provider: "claude",
+    // The host reports models in A to Z order.
+    models: ["claude-opus-4-5", "claude-opus-5-6", "claude-sonnet-5-6"],
+    launchable: true,
+  },
+  {
+    instanceId: "codex",
+    provider: "codex",
+    models: [],
+    auth: "unauthenticated",
+    launchable: false,
+  },
+];
+const panel = (initialTab: string) =>
+  renderToStaticMarkup(
+    <ModelPanel
+      capabilities={{
+        host: "ready",
+        efforts: ["low", "medium", "high"],
+        providers: pickerProviders,
+        codexSignIn: { codexHome: "/tmp/codex-home" },
+      }}
+      value={"claudeAgent\nclaude-opus-5-6"}
+      effort="medium"
+      initialTab={initialTab}
+      onChoose={() => {}}
+      onEffort={() => {}}
+      onRefresh={() => {}}
+      refreshing={false}
+    />,
+  );
+
+test("UI-BUG-089 the Conductor defaults to the newest Opus", () => {
+  assert.equal(preferred(pickerProviders), "claudeAgent\nclaude-opus-5-6");
+});
+test("model slugs read as names, newest version first", () => {
+  assert.equal(modelName("claude-opus-5-6"), "Opus 5.6");
+  assert.equal(modelName("claude-haiku-4-5-20251001"), "Haiku 4.5");
+  assert.equal(modelName("gpt-5.5-codex"), "GPT-5.5 Codex");
+  assert.equal(modelName("something-else"), "something-else");
+  assert.deepEqual(
+    ["claude-sonnet-5-6", "claude-opus-5", "claude-opus-5-6"].toSorted(
+      newestFirst,
+    ),
+    ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5"],
+  );
+});
+test("model panel offers only the effort levels the host reports", () => {
+  const markup = panel("claude");
+  const disabled = [...markup.matchAll(/<input[^>]*name="mp-effort"[^>]*>/g)]
+    .filter(([input]) => input.includes('disabled=""'))
+    .map(([input]) => input.match(/value="(\w+)"/)?.[1]);
+  assert.deepEqual(disabled, ["xhigh", "max"]);
+  assert.match(markup, /Extra and Max are not available/);
+  assert.match(markup, /role="switch"[^>]*disabled=""/);
+});
+test("model panel explains the Codex sign-in and asks for no API key", () => {
+  const markup = panel("codex");
+  assert.match(markup, /Sign in to see Codex models/);
+  assert.match(markup, /CODEX_HOME=&quot;\/tmp\/codex-home&quot; codex login/);
+  assert.match(markup, /No API key/);
+  assert.doesNotMatch(markup, /<input[^>]*type="password"/);
 });

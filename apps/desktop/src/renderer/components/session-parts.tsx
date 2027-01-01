@@ -1,6 +1,7 @@
 // Pieces the thread and the Team screen share.
 import { Button, Icon } from "./primitives";
 import { Disclosure } from "./navigation";
+import { Markdown } from "./markdown";
 import { RecordDetails, record, text } from "./core-workspace";
 import type { SessionTeam } from "./use-session-team";
 import type { Row } from "../session-records";
@@ -40,7 +41,7 @@ export function RunDetail({ team, run }: { team: SessionTeam; run: Row }) {
         Repository unchanged: {text(run.repositoryUnchanged)} · worktree
         unreadable: {text(run.worktreeUnreadable)}
       </p>
-      <pre>{text(run.reply, "No final reply observed")}</pre>
+      <Markdown text={text(run.reply, "No final reply observed")} />
       <Disclosure label="Observed usage and changed paths">
         <RecordDetails value={run.usage} />
         <RecordDetails value={run.changed} />
