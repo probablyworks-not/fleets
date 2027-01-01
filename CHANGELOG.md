@@ -2,6 +2,21 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the run loop leaves the window)
+
+### Added
+
+- CON-16: the host drives approved team runs. Beside the heartbeat it reads which grants the records say are live and advances each one step, so work carries on with the Conductor dock closed and resumes after a restart. It advances and approves nothing: every run was approved when its grant was issued, and an expired or stopped grant stops appearing in the query. A failing step is reported as data and skipped, because the driver runs inside a host that must outlive any one project.
+- CON-16: a declared transition table marks every event `auto` or `think`. `auto` means code handles it and no model runs; `think` means one Conductor turn, and must justify in writing what the approved plan leaves open. Only five events wake it, so the cost does not grow with the number of agents working. `permission_requested` is `auto` deliberately: it goes to the person, and waking a model would put one between an agent and its consent.
+
+### Changed
+
+- CON-16: the Conductor chat reads and renders; it no longer moves work along. The `driven` set, the advance interval, the Continue button and the "Not moving on" line are gone, and the status poll now runs whenever a turn is in flight or a run is live — including a run nobody has the window open for. Before this the run loop was a `setInterval` in the renderer, so closing the dock stopped the work and reopening the app silently stopped every run. Stop team is still one click.
+
+### Fixed
+
+- CON-16: `handlingOf("__proto__")` answered `undefined` rather than a handling. A plain property read on the frozen table returns `Object.prototype`, which is truthy and carries no `handling`; it now uses `Object.hasOwn`. Found by a test written for the case, not in the wild.
+
 ## [Unreleased] — 2027-01-01 (a refusal keeps its reason)
 
 ### Fixed
