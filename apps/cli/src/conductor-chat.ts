@@ -22,11 +22,15 @@ import {
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { evidenceDigest, seshService } from "@flock/domain";
-import { trackedFiles } from "@flock/integrations";
+import { anchorAt, trackedFiles } from "@flock/integrations";
 import {
   chatPrompt,
   conductorSituation,
   effortOption,
+  explorePrompt,
+  parseExploreReply,
+  resolveFindings,
+  storageFor,
   flockTaskWorkflowName,
   isSecretPath,
   isTerminal,
@@ -38,6 +42,7 @@ import {
 } from "@flock/runtime";
 import type {
   ChatBrief,
+  CheckedFinding,
   ChatSituation,
   ChatTicket,
   ProviderDriver,
@@ -55,6 +60,7 @@ import {
 import type { ConductorEvent } from "@flock/store";
 import { agentsOf } from "./agents.ts";
 import { agentKnowledge, conductorKnowledge } from "./context.ts";
+import { projectMemory } from "./memory.ts";
 import {
   liveGrant,
   repairsPerTask,
@@ -75,6 +81,7 @@ export const conductorChatCommands = [
   "conductor.chat.status",
   "conductor.chat.stop",
   "conductor.chat.ticket",
+  "conductor.explore",
   "conductor.team.propose",
   "conductor.team.start",
   "conductor.team.advance",
@@ -96,6 +103,8 @@ type Started = Choice &
     workdir: string;
     /** Set on a turn that plans the team for one ticket. */
     seshId?: string;
+    /** Set on the exploration pass, which answers in its own shape. */
+    kind?: "explore";
   }>;
 type Proposal = Readonly<{
   seshId: string;
@@ -108,6 +117,20 @@ type Proposal = Readonly<{
 }>;
 type Teamed = Readonly<{ seshId: string; grantId: string }>;
 type Read = Readonly<{ paths: readonly string[]; workdir: string }>;
+/**
+ * What an exploration pass found, recorded **before** anything is stored.
+ *
+ * This is what makes settling the turn twice safe. Two readers of the same
+ * status, or a crash between storing and replying, must not write the map
+ * twice: a second pass sees this event and stores nothing. A half-written map
+ * is a smaller harm than a doubled one, and both are visible in the record.
+ */
+type Explored = Readonly<{
+  findings: number;
+  observed: number;
+  inferred: number;
+  dropped: number;
+}>;
 type Reply = Readonly<{
   reply: string;
   tickets: readonly ChatTicket[];
@@ -125,6 +148,41 @@ const timeoutMinutes = 5;
 
 const find = <T>(events: readonly ConductorEvent[], type: string) =>
   events.find((e) => e.type === type)?.payload as T | undefined;
+
+/**
+ * What the Conductor says about its own exploration, in plain words.
+ *
+ * Built from counts the code produced, never from the model's account of
+ * itself — a model is not a witness to what was stored. The split is stated
+ * out loud so the person can see which half of the map is checkable and which
+ * is the Conductor's reading of it, and a storage failure is reported rather
+ * than rounded off.
+ */
+function exploreNote(
+  counts: Explored,
+  kept: { stored: number; observed: number; failed: number } | null,
+): string {
+  if (counts.findings === 0)
+    return "I found nothing worth writing down about this project, so I have stored nothing.";
+  const lines = [
+    kept === null
+      ? `I had already written this pass down: ${counts.observed} checked, ${counts.inferred} unverified. Nothing was stored twice.`
+      : `I wrote ${kept.stored} of ${counts.findings} down: ${kept.observed} as checked facts, ${kept.stored - kept.observed} as unverified notes.`,
+    counts.observed > 0
+      ? "A checked fact points at a place I found in this repository, and will be flagged for rechecking by itself once that code moves."
+      : "Nothing here is a checked fact: none of the places I named could be confirmed.",
+    counts.inferred > 0
+      ? "An unverified note is my reading of the project. Agents will be given it, labelled as unproven; it is never promoted by being used."
+      : "",
+    kept && kept.failed > 0
+      ? `${kept.failed} could not be stored at all, so they are not in memory.`
+      : "",
+    counts.dropped > 0
+      ? `${counts.dropped} more did not have the shape a finding needs and were discarded.`
+      : "",
+  ];
+  return lines.filter(Boolean).join(" ");
+}
 
 export async function conductorChatDispatch(
   db: DatabaseSync,
@@ -351,6 +409,7 @@ export async function conductorChatDispatch(
     wanted: readonly string[],
     mayRead: boolean,
     seshId?: string,
+    kind?: "explore",
   ): { prompt: string; opened: string[] } {
     const all = trackedFiles(root).filter((path) => !isSecretPath(path));
     const tracked = new Set(all);
@@ -385,6 +444,12 @@ export async function conductorChatDispatch(
       mayRead,
       ...seeing(turnKey, message),
     };
+    if (kind === "explore") {
+      return {
+        opened: opened.map((doc) => doc.path),
+        prompt: explorePrompt(about),
+      };
+    }
     if (seshId) {
       const { sesh, goal } = ticketOf(seshId);
       return {
@@ -516,6 +581,103 @@ export async function conductorChatDispatch(
     }
   }
 
+  /**
+   * CON-13 — what an exploration pass leaves behind.
+   *
+   * The split is applied here, where it can be enforced, not asked for in the
+   * prompt: a finding whose every claimed place resolved becomes an approved
+   * `observed_fact`, and everything else stays a candidate `inference`. The
+   * anchors stored are the ones **code** resolved, with digests code
+   * computed, so freshness later compares like with like and a model cannot
+   * assert that something is current.
+   *
+   * Unresolved places are kept in the body rather than dropped. A place the
+   * Conductor expected and did not find is information — it is why the
+   * finding is unverified — and deleting it would hide the reason.
+   */
+  function remember(
+    turnKey: string,
+    checked: readonly CheckedFinding[],
+  ): { stored: number; observed: number; failed: number } {
+    const memory = projectMemory(db, memoryObjects, actor, projectId, null);
+    let observed = 0;
+    let stored = 0;
+    let failed = 0;
+    for (const [index, item] of checked.entries()) {
+      const { kind, approve } = storageFor(item);
+      const { finding, anchors, unresolved } = item;
+      const body = [
+        finding.body,
+        unresolved.length
+          ? `Not found when this was written, so this finding is unverified: ${unresolved
+              .map((a) => (a.symbol ? `${a.path}#${a.symbol}` : a.path))
+              .join(", ")}`
+          : "",
+        finding.openQuestions.length
+          ? `Open questions: ${finding.openQuestions.join("; ")}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      try {
+        const record_ = memory.propose(kind, {
+          content: {
+            title: finding.title,
+            summary: finding.summary,
+            body,
+            details: {
+              atlas: {
+                version: 1,
+                type: finding.kind,
+                trigger: null,
+                anchors,
+                steps: [],
+                invariants: [],
+                checks: [],
+                failedLeads: [],
+                openQuestions: finding.openQuestions,
+              },
+            },
+          },
+          subject: `explore-${turnKey}-${index}`,
+          author: "conductor",
+          proposedBy: actor,
+          effectiveFrom: null,
+          expiresAt: null,
+          applicability: [],
+          tags: ["exploration"],
+          // Neither is "verified". Code checked where the finding points,
+          // not whether what it says is true, and no check has proved the
+          // claim. An anchored finding is something stated about a place
+          // that exists; an unanchored one is something merely stated.
+          confidence: approve ? "reported" : "unverified",
+          sources: [
+            {
+              kind: "event",
+              reference: `conductor-explore:${turnKey}`,
+              revision: null,
+              digest: null,
+            },
+          ],
+        });
+        stored += 1;
+        if (approve) {
+          memory.decide(
+            record_.entry.memoryId,
+            record_.revision.revision,
+            record_.revision.digest,
+          );
+          observed += 1;
+        }
+      } catch {
+        // One unstorable finding must not lose the rest, and must not be
+        // counted as stored.
+        failed += 1;
+      }
+    }
+    return { stored, observed, failed };
+  }
+
   const context: TeamContext = {
     db,
     stateDirectory,
@@ -596,16 +758,20 @@ export async function conductorChatDispatch(
 
   if (
     command === "conductor.chat.send" ||
-    command === "conductor.team.propose"
+    command === "conductor.team.propose" ||
+    command === "conductor.explore"
   ) {
+    const exploring = command === "conductor.explore";
     const seshId =
       command === "conductor.team.propose" ? string(input.seshId) : undefined;
     const key = string(input.idempotencyKey);
     if (!keyPattern.test(key))
       throw new CliError("invalid_input", "Invalid message key");
-    const text = seshId
-      ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
-      : string(input.text).trim();
+    const text = exploring
+      ? "Look at this project and tell me what is here"
+      : seshId
+        ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
+        : string(input.text).trim();
     if (!text || text.length > maxChatMessage)
       throw new CliError(
         "invalid_input",
@@ -646,7 +812,14 @@ export async function conductorChatDispatch(
         now(),
       ),
     };
-    const { prompt } = brief(turnKey, text, [], true, seshId);
+    const { prompt } = brief(
+      turnKey,
+      text,
+      [],
+      !exploring,
+      seshId,
+      exploring ? "explore" : undefined,
+    );
     const workdir = folder(turnKey, 1);
     immediateTransaction(db, () => {
       busy();
@@ -658,6 +831,7 @@ export async function conductorChatDispatch(
         workdir,
         payloadDigest: sha(prompt),
         ...(seshId ? { seshId } : {}),
+        ...(exploring ? { kind: "explore" as const } : {}),
       });
     });
     await dispatch(host, turnKey, 1, chosen, workdir, prompt);
@@ -751,10 +925,55 @@ export async function conductorChatDispatch(
       ? thread.step.result
       : thread.step?.said;
   if (typeof said !== "string") return fail(turnKey, "No answer came back");
-  const planned = started.seshId ? parseTeamReply(said) : undefined;
-  const parsed = planned
-    ? { reply: planned.reply, tickets: [], read: planned.read, dropped: 0 }
-    : parseChatReply(said);
+  const explored =
+    started.kind === "explore" ? parseExploreReply(said) : undefined;
+  const planned =
+    !explored && started.seshId ? parseTeamReply(said) : undefined;
+  const parsed = explored
+    ? {
+        reply: explored.reply,
+        tickets: [],
+        read: [] as readonly string[],
+        dropped: explored.dropped,
+      }
+    : planned
+      ? { reply: planned.reply, tickets: [], read: planned.read, dropped: 0 }
+      : parseChatReply(said);
+
+  if (explored) {
+    // Code decides where a finding lives, and only inside the tracked,
+    // readable files the brief itself listed. A path the model names that is
+    // untracked or withheld resolves to nothing, so naming `.env` buys an
+    // unverified note, never a read.
+    const readable = new Set(
+      trackedFiles(root).filter((path) => !isSecretPath(path)),
+    );
+    const checked = resolveFindings(explored.findings, (path, symbol) =>
+      readable.has(path) ? anchorAt(root, path, symbol) : null,
+    );
+    const before = find<Explored>(events, "turn.explored");
+    const counts =
+      before ??
+      ({
+        findings: checked.length,
+        observed: checked.filter((item) => item.evidence === "observed").length,
+        inferred: checked.filter((item) => item.evidence === "inferred").length,
+        dropped: explored.dropped,
+      } satisfies Explored);
+    if (!before) record(turnKey, "turn.explored", counts);
+    const kept = before ? null : remember(turnKey, checked);
+    record(turnKey, "turn.reply", {
+      reply: [
+        parsed.reply || "(The Conductor sent no words.)",
+        // Said by code from what code did, not by the model about itself.
+        exploreNote(counts, kept),
+      ].join("\n\n"),
+      tickets: [],
+      dropped: explored.dropped,
+      model,
+    });
+    return withRuns();
+  }
 
   if (parsed.read.length && step === 1) {
     const next = brief(

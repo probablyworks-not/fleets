@@ -314,5 +314,16 @@ export function projectMemory(
       service.propose(actor, scope, kind, proposal),
     revise: (memoryId: string, expected: number, proposal: MemoryProposal) =>
       service.revise(actor, scope, memoryId, expected, proposal),
+    /**
+     * CON-13 — approve a record this caller just proposed.
+     *
+     * Exposed here, behind the door that already holds memory access, so the
+     * exploration pass does not need its own. It is the ordinary `decide`
+     * with the ordinary authority check: nothing about being the proposer
+     * grants the right to approve, and a caller the policy refuses is
+     * refused here too.
+     */
+    decide: (memoryId: string, revision: number, digest: string) =>
+      service.decide(actor, scope, memoryId, revision, "approved", digest),
   };
 }

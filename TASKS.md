@@ -514,6 +514,7 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 | CON-07  | IMPLEMENTED_UNVERIFIED (Claude) | A role is a contract, not a word: declared handovers that chain PRD → design → QA, rendered into the task prompt        | CON-06  |
 | CON-12  | IMPLEMENTED_UNVERIFIED (Claude) | The snapshot stops being blind: check outcomes, held leases and blockers projected; collision foresight before staffing | CON-04  |
 | CON-11  | IMPLEMENTED_UNVERIFIED (Claude) | The Conductor reads memory and its own situation: a context pack and the snapshot in the chat and team briefs           | CON-12  |
+| CON-13  | IMPLEMENTED_UNVERIFIED (Claude) | The exploration pass: `conductor.explore` walks the project and writes what it found, split by evidence                | CON-11  |
 | HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                                | —       |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
@@ -577,6 +578,18 @@ The omissions the snapshot has always recorded are now shown to the Conductor ra
 `composeForChat` was added inside `apps/cli/src/context.ts` rather than in a new module, because B5-12 keeps memory access to seven declared files and opening an eighth for this would have widened the door for nothing. Assembly failure is swallowed into an `unknown` line rather than thrown: a turn that cannot reach memory must still answer, saying what it could not see.
 
 Root: typecheck pass, lint 0/0, 571 tests / 569 pass / 0 fail / 2 skipped, from 567/565/0/2. Four new tests. Two guards falsified and restored: not rendering the blocks fails three tests, and not showing omissions fails one. `tests/context-single-door.test.ts` passes, which is the rule this row was most able to break.
+
+Checkpoint 2027-01-01, CON-13, on `core/backend`. CON-11 let the Conductor read what is in memory; this row is how anything gets there without a person typing it. `conductor.explore` is one more read-only turn of the shape CON-01 already built — empty folder, no tools, a file it writes discards the turn — briefed by `explorePrompt` instead of the conversation prompt, and it settles into memory rather than into a ticket suggestion.
+
+The rule that makes it safe to run unattended is that the model does not decide what counts as a fact. It names a path and optionally a symbol; `resolveFindings` looks each one up with `anchorAt`, the same function the freshness check uses, and computes the digest from what is on disk. A finding whose every claimed place resolved becomes an approved `observed_fact`; everything else — an invented path, a partly-wrong finding, or a finding with no places at all — stays a candidate `inference`, still delivered to agents and labelled unproven. Neither is stored as `verified`: code checked where a finding points, not whether what it says is true.
+
+Three fences worth naming. Anchors resolve only inside the tracked, non-withheld files the brief itself listed, so naming `.env` as a place buys an unverified note and no read. Places that did not resolve are kept in the body, because they are the reason the finding is unverified and deleting them would hide it. And the receipt `turn.explored` is written before the memory it describes, so a crash between storing and replying leaves a half-written map rather than a doubled one; the reply then says so.
+
+What the Conductor tells the person about its own pass is assembled by code from counts code produced — how many became checked facts, how many unverified notes, how many could not be stored, how many were discarded for having the wrong shape. A model is not a witness to what was written.
+
+Root: typecheck pass, lint 0/0, 580 tests / 578 pass / 0 fail / 2 skipped, from 571/569/0/2. Nine new tests in `tests/conductor-explore.test.ts`. Three guards falsified and restored: approving every finding regardless of evidence fails three tests; dropping the withheld-path fence fails one; removing the double-write guard fails one. `tests/context-single-door.test.ts` still passes — `decide` was added inside `apps/cli/src/memory.ts`, one of the seven declared files, rather than opening an eighth.
+
+Not done: nothing calls `conductor.explore` automatically. The plan has it run on project registration and when the map goes stale; today it is a command, and the desktop has no button for it. Failed leads are not yet stored as negative knowledge. No model has ever run this, so there is no evidence a real Conductor explores a project well — only that what it claims cannot become project truth unchecked. No independent review.
 
 Not done: no model has read one of these briefs, so nothing is known about whether a real Conductor uses the situation well or says "I don't know" when it should. Reading is all this adds — the Conductor still proposes nothing differently, `collisionsWith` still has no production caller, and the approval path is unchanged. No independent review.
 

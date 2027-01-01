@@ -2,6 +2,18 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor explores a project and says what it found)
+
+### Added
+
+- CON-13: `conductor.explore` is a bounded read-only pass over the project that leaves what it learned in memory, so the next turn, Session and staffed agent start from it instead of from nothing. It is the same supervised turn shape as the conversation — empty folder, no tools — with its own brief and its own reply shape.
+- CON-13: what a finding becomes is decided by code, not by the model. Each claimed place is looked up with `anchorAt` and its digest computed from the file; a finding whose every place resolved is an approved `observed_fact`, and an invented path, a partly-wrong finding or a finding with no places at all stays a candidate `inference` — still given to agents, labelled unproven. Neither is stored as `verified`: where a finding points was checked, not whether it is true.
+- CON-13: the Conductor reports its own pass from counts code produced — checked facts, unverified notes, what could not be stored, what was discarded for having the wrong shape — because a model is not a witness to what was written.
+
+### Security
+
+- CON-13: a place only resolves inside the tracked, non-withheld files the brief listed, so naming a secrets file as the home of a finding yields an unverified note and no read. Places that did not resolve are kept in the record rather than dropped, since they are why the finding is unverified.
+
 ## [Unreleased] — 2027-01-01 (the Conductor reads memory and its own situation)
 
 ### Added

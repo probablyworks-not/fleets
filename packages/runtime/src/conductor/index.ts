@@ -139,6 +139,23 @@ export {
   maxChatReads,
   maxChatTickets,
 } from "./chat.ts";
+export {
+  explorePrompt,
+  parseExploreReply,
+  resolveFindings,
+  storageFor,
+  maxExploreFindings,
+  maxExploreAnchors,
+} from "./explore.ts";
+export type {
+  ExploreBrief,
+  ExploreFinding,
+  ExploreKind,
+  ExploreReply,
+  ClaimedAnchor,
+  ResolvedAnchor,
+  CheckedFinding,
+} from "./explore.ts";
 export type {
   ChatBrief,
   ChatReply,
