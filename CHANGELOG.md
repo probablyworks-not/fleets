@@ -2,6 +2,28 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the record: ADR-025)
+
+### Added
+
+- CON-18: **ADR-025 — the Conductor runs and remembers**, proposed. It states what the single consent covers, why the project folder is the boundary, why the budget is derived by code, the `auto`/`think` event table, the evidence split for learning, why the cross-project index carries no bodies, and why one Conductor has two surfaces rather than a project agent and a session agent. Each with its cost, and with "no model has run any of this" said plainly.
+- CON-18: `ARCHITECTURE.md` gains a Conductor runtime section — the Conductor is rows and not a process, stateful through storage rather than residency, with a stage machine over unchanged plan, grant and acceptance machinery, `auto` by default so cost does not grow with the number of agents working, narration built from records, and memory reached only through the one door.
+- CON-18: `DATA-MODEL.md` records migrations 38 to 41: `conductor_log` and the partial unique indexes that admit each turn event once, the three situational sources that close B5-13's `source_unsupported` gap, `conductor_runs` with its append-only events and **no ticket table** — tickets are derived from `tickets.derived` and `ticket.staffed` — and the `memory_sources` rebuild widening the kind CHECK to `memory`.
+- CON-18: `PRODUCT.md` journey 2 describes the run rather than a classification, and a new journey 6 names asking the Conductor in the dock or inside a Sesh.
+
+### Changed
+
+- CON-18: ADR-024 is superseded in three clauses, named in both the register and `API-CONTRACT.md`. Sessions are created and staffed before any click; the person approves once over one digest while the Conductor still approves nothing itself; memory is part of the work after all. The rest of ADR-024 stands, and `conductor.chat.ticket` and `conductor.team.*` stay callable, so CON-01..04's evidence is not invalidated.
+
+### Fixed
+
+- CON-18: `DATA-MODEL.md` said the core-workspace migrations brought the schema to version 38. Counting the array they are 36 and 37, so it was 37. The off-by-one was in the file and never in the code; the line now records the correction rather than being quietly changed. The current version is 41.
+
+### Not done
+
+- `Docs/memoryv2/README.md`, which the plan names, does not exist on this branch — it is untracked in the main checkout and was never brought over, so nothing in it was swept and it may still contradict ADR-025.
+- ADR-025 is proposed, not accepted. No model has run any of CON-06..19; acceptance waits on a live run under the UIR-18 gate, an independent reviewer and the user.
+
 ## [Unreleased] — 2027-01-01 (knowledge across projects, and across chats)
 
 ### Added

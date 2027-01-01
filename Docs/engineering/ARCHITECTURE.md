@@ -28,5 +28,13 @@ Guard transitions, reject stale expected revision; record actor, reason, timesta
 ## Persistence
 SQLite transactions, foreign keys, unique idempotency + event sequence, WAL if selected and tested, migrations backed up and tested; no storing raw high-frequency token streams in all domain events. Artifacts files under explicit app data root, address by digest, atomic write then register/event, orphan cleanup only approved ownership; path traversal/symlink rejection. No source secrets. Failed transactions cannot advance projection. On startup reconcile incomplete intent, worktree/process/provider IDs and leases; expired lease alone does not authorize duplicate action. Persist schema/adapter versions to handle upgrade.
 
+## Conductor runtime (ADR-024, ADR-025)
+
+The Conductor is not a process, a daemon or a session held open. It is rows: an append-only conversation log, a run record with a stage, typed run events, and a situation snapshot recomputed per turn. Each turn is one bounded supervised read-only provider turn in an empty folder that ends; nothing is held between turns, and every turn reassembles its knowledge from durable records — **stateful through storage, not residency**. That is what makes it survive a restart and what makes resting cost nothing.
+
+A run has one stage machine (`sizing → specifying → deriving → staffing → awaiting_approval → running → complete | stopped | failed`) layered over the existing plan, grant and acceptance machinery, which is unchanged. Advancing it is pure code driven from the host's existing heartbeat, never from a window; a declared transition table marks every event `auto` (code advances it, no model call) or `think`, and `auto` is the default so the number of Conductor turns does not grow with the number of agents working. Narration of a run is built from its recorded events, never from model text.
+
+The Conductor reads memory only through the single memory door the one-door test enforces; `packages/runtime` imports no memory and receives an injected assembler instead. Cross-project knowledge is a separate index query returning titles and summaries with no body, readable only by a `conductor` consumer, and that restriction is enforced in the domain rather than in the command layer because worker packs are assembled through the same door.
+
 ## Architectural acceptance
 No product module imports SDK outside adapters. No UI import in backend. Test in disposable repos and simulated provider in CI. Actual auth/usage/limitations only in explicit live integration runs. Same API/service commands support CLI and later UI; no second implementation.

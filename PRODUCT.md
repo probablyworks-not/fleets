@@ -10,11 +10,12 @@ Solo technical founders and small teams managing several repositories and AI cod
 
 ## Core journeys
 1. Register a local repo with canonical root, read project instructions, configure allowed run profiles; retain stable project identity.
-2. Tell project Conductor a goal; classify, retrieve relevant context, attach to existing Sesh or create new with explanation; approve material scope changes.
+2. Tell the project Conductor a goal; it sizes the work, has it specified where the size calls for a specification, derives the tickets from that specification, creates the Seshes and staffs them, and stops once with one summary to approve. Approve all of it or one ticket at a time; approve material scope changes. See ADR-025.
 3. Execute a frozen contract with assigned owner(s), scoped worktree and bounded policy; stream events and save durable artifacts/attempts.
 4. QA independently verifies pinned candidate from exact evidence; failed check routes back to owner, recheck, escalate after cap, approve release separately.
 5. Reopen after hours/days; present actual state, blockers, worktree and latest receipt; reuse approved memory and regression fixtures.
-6. Later UI: project-first dark shell; Conductor and active Seshes; Conversation/Plan/Team/Artifacts/Checks/Settings; optional multi-tab right workbench for design, live build, evidence, files, logs, feedback. UI is staged under ADR-011 and may change only through phase review.
+6. Ask the Conductor what is happening — in the dock about the whole project, or inside a Sesh about the agents working in it. One Conductor, one memory; it answers from records and says plainly where it cannot see.
+7. Later UI: project-first dark shell; Conductor and active Seshes; Conversation/Plan/Team/Artifacts/Checks/Settings; optional multi-tab right workbench for design, live build, evidence, files, logs, feedback. UI is staged under ADR-011 and may change only through phase review.
 
 ## Scope / priority
 - P0 backend: project identity; Sesh/goal state; contract and artifact versioning; durable execution and provider adapter; ownership and worktree; approval, evidence, score and mandatory gates; CLI/headless local demo; crash recovery; feedback/bug records and docs.
