@@ -157,6 +157,18 @@ export type {
   CheckedFinding,
 } from "./explore.ts";
 export {
+  envelopeFor,
+  parseSizeProposal,
+  sensitiveAreasIn,
+  sizingQuestion,
+  oneSizeUp,
+  higherRisk,
+  sizeBudgets,
+  sensitiveAreas,
+  workSizes,
+} from "./sizing.ts";
+export type { Envelope, SizeBudget, SizeProposal, WorkSize } from "./sizing.ts";
+export {
   prdPrompt,
   prdRepairPrompt,
   parsePrd,

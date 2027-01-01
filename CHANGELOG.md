@@ -2,6 +2,18 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor sizes the work; code owns the budget)
+
+### Added
+
+- CON-09: a declared table maps the size of a piece of work to what it may cost — minutes, repairs, how many tickets a specification may become, how many tasks one ticket's team may hold, and a floor under risk. The Conductor may say three words from closed sets (size, risk, category) and nothing else: `parseSizeProposal` discards every other field, so a reply carrying `runMinutes: 600` is read as if it had not. An unreadable proposal falls back to the more careful option, never the cheaper one.
+- CON-09: work whose text names authentication, payments or a data migration moves up one size, matched on whole words and reported by name. A budget that silently doubled is indistinguishable from a bug, so the reason travels with the envelope.
+- CON-09: three decisions with one source each — the category names the template, because a bug is a bug at any size; the size fixes the numbers and the risk floor, which only ever raises; and the specification stage runs only where the size calls for one and the template staffs somebody who may write it, so `quick` and `bug` skip it without that being stated twice. `rolesForRisk`, written and tested since CON-06 with no caller until now, turns the result into the selection.
+
+### Changed
+
+- CON-09: `runMinutes`, `repairsPerTask` and `maxTeamTasks` were three separate literals and are now three reads of the table's medium row — exactly their previous values, so no behaviour changes and no earlier evidence goes stale. A budget can no longer be changed in one place and not the other.
+
 ## [Unreleased] — 2027-01-01 (the PRD stage: the Conductor asks, and code judges the answer)
 
 ### Added

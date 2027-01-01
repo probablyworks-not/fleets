@@ -12,8 +12,16 @@ import {
   situationBlocks,
 } from "./chat.ts";
 import { insidePrdRoot, prdRoot, roleCatalogue, type RoleId } from "./roles.ts";
+import { sizeBudgets } from "./sizing.ts";
 
-export const maxTeamTasks = 4;
+/**
+ * The ceiling a team plan is checked against when nobody has sized the work.
+ *
+ * It is the medium row of CON-09's table rather than a literal of its own, so
+ * there is one declaration of what a ticket may cost. CON-10 passes the sized
+ * envelope's own `maxTeamTasks` instead of this default.
+ */
+export const maxTeamTasks = sizeBudgets.medium.maxTeamTasks;
 export const maxCheckCode = 20_000;
 export const maxCheckTests = 8;
 

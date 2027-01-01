@@ -25,7 +25,7 @@ import {
   runFrozenCheck,
 } from "@flock/integrations";
 import type { FrozenCheck } from "@flock/integrations";
-import { roleCatalogue } from "@flock/runtime";
+import { roleCatalogue, sizeBudgets } from "@flock/runtime";
 import type { ProviderDriver, TeamPlan } from "@flock/runtime";
 import {
   sqliteAcceptance,
@@ -41,9 +41,17 @@ import type { NativeHostFactory } from "./native-host.ts";
 import { teamDispatch } from "./team.ts";
 import { verificationDispatch } from "./verification.ts";
 
-/** Minutes one agent run may take, waiting for permission answers included. */
-export const runMinutes = 30;
-export const repairsPerTask = 1;
+/**
+ * What a run costs while nothing has sized the work.
+ *
+ * Both are the medium row of CON-09's declared table, which is where today's
+ * values came from; they were two literals here and are now two reads of one
+ * row, so a budget cannot be changed in one place and not the other. CON-10
+ * selects the row per run, at which point these become the fallback for a
+ * ticket started without a sized envelope.
+ */
+export const runMinutes = sizeBudgets.medium.runMinutes;
+export const repairsPerTask = sizeBudgets.medium.repairsPerTask;
 const checkTimeoutMs = 30_000;
 const entry = "check.test.mjs";
 
