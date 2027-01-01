@@ -151,6 +151,17 @@ export { sqliteNativeRuns } from "./native-runs.ts";
 export type { NativeRun, NativeRunEvent } from "./native-runs.ts";
 export { sqliteConductorLog } from "./conductor-log.ts";
 export type { ConductorEvent } from "./conductor-log.ts";
+export {
+  sqliteConductorRuns,
+  runStages,
+  settledStages,
+} from "./conductor-run.ts";
+export type {
+  ConductorRun,
+  ConductorRunEvent,
+  RunPatch,
+  RunStage,
+} from "./conductor-run.ts";
 export { sqliteAdvisoryRuns } from "./advisory-runs.ts";
 export type { AdvisoryRun, AdvisoryEvent } from "./advisory-runs.ts";
 export { immediateTransaction } from "./transaction.ts";

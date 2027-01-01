@@ -518,6 +518,7 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 | CON-08  | IMPLEMENTED_UNVERIFIED (Claude) | The PRD stage: the PM is briefed for a document a parser accepts, and tickets are derived from its numbered checks     | CON-07  |
 | CON-09  | IMPLEMENTED_UNVERIFIED (Claude) | Sizing: the Conductor says size, risk and category; a declared table owns minutes, repairs, tickets and the risk floor | CON-08  |
 | CON-16  | IMPLEMENTED_UNVERIFIED (Claude) | The run loop leaves the window: the host drives every live grant from records; the renderer reads. Transition table   | CON-04  |
+| CON-10  | IN_PROGRESS (Claude)            | One run, one approval: the run record, the single digest, and roles honoured out loud. Stage machine still to wire    | CON-09  |
 | HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                                | —       |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
@@ -651,3 +652,15 @@ Finish UIR-01/02 and recheck UIR-03, then repair the shell/navigation and Conver
 ### UI-BUG-088 — readable agent replies — 2027-01-01
 
 Owner Claude, on `core/backend`, at the user's request. IMPLEMENTED_UNVERIFIED, uncommitted; evidence and limits in BUGS.md. Shares `conductor-chat.tsx`, `session-thread.tsx` and `goal-workspace.css` with other uncommitted desktop work in the same worktree; commit them together or split by hunk.
+
+Checkpoint 2027-01-01, CON-10 part 1, on `core/backend`. Partial and labelled as such: this is the run record and the thing a person approves, not yet the machine that fills them in.
+
+Migration 40 adds `conductor_runs` and `conductor_run_events`. Two tables on purpose. The row is the present tense and is mutable, because a run progresses and the driver must read where it is without replaying anything; the events are the past tense and are immutable, so how a run reached its stage — including every refusal on the way — is never rewritten by a retry. Derived tickets live in an event payload rather than a third table: there are at most a size's worth, they project the way `situation.ts` projects its sources, and a ticket set that changed would invalidate the approval digest anyway.
+
+`run-summary.ts` is the answer to the screenshots. `honourRoles` staffs a role the person named whenever the work can use it — including below the template's minimum, because asking is itself a reason — and when it cannot, says so in plain words with the kind of work named and somewhere else to ask. Nothing is substituted in silence, which is precisely what made the Conductor look as though it had ignored "use the PM agent to scope the task". Assessors are added whether or not they were asked for and are listed when they were not, because a reviewer appearing unexplained is the same failure from the other direction.
+
+`runDigest` covers the envelope, the specification revision, and every ticket's identity, criteria, agents, check and write paths in one value. One approval means one digest: if anything changes between being shown and being approved, the approval is refused, so nobody consents to a plan and receives a different one. `renderSummary` builds the card from those same fields rather than from model output — the person is consenting to what the records say will happen, and a Conductor paraphrasing its own plan is the one place a persuasive sentence could differ from the work.
+
+Root: typecheck pass, lint 0/0, 636 tests / 634 pass / 0 fail / 2 skipped, from 625/623/0/2. Eleven new tests. Three guards falsified and restored: silently dropping an unstaffable role fails one, leaving the check out of the digest fails one, and leaving the escalation reason out of the summary fails one. The digest test asserts that each of eleven different changes to the work produces a different digest.
+
+Not done, and the reason this row is IN_PROGRESS rather than implemented: nothing writes these records. `conductor.run.start`, `.status`, `.approve`, `.answer` and `.stop` do not exist yet; the stage machine that sizes the work, runs the product manager as a `scope` ticket, reads the specification back off its worktree, parses it, derives the tickets, staffs each and then stops at one summary is the remainder of CON-10. The per-stage commands from CON-01..04 still work and are still what the app calls, so no behaviour has changed. No independent review.

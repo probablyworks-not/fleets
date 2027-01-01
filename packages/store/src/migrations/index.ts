@@ -1786,6 +1786,58 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
   CREATE TRIGGER conductor_context_blockers_no_delete BEFORE DELETE ON conductor_context_blockers
   BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;`,
+  // CON-10 — one run, one approval. Everything a goal becomes used to be
+  // reachable only as scattered records: a chat turn that sized it, a Session
+  // per ticket, a grant per team. Nothing said those belonged to one piece of
+  // work, so nothing could present them as one thing to approve, and the
+  // person approved each stage as it appeared.
+  //
+  // Two tables, on purpose. `conductor_runs` is the current stage and is
+  // mutable, because a run progresses and the driver must be able to read
+  // where it is in one row. `conductor_run_events` is the history beside it
+  // and is immutable, so how a run reached its stage is never rewritten —
+  // including every refusal, which is the part a retry would otherwise erase.
+  // The derived tickets live in an event payload rather than a third table:
+  // there are at most a size's worth of them, they are projected the way
+  // `situation.ts` projects its sources, and a ticket set that changed would
+  // invalidate the approval digest anyway.
+  `CREATE TABLE conductor_runs (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    run_key TEXT NOT NULL,
+    ask TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK (stage IN
+      ('sizing', 'specifying', 'deriving', 'staffing',
+       'awaiting_approval', 'running', 'complete', 'stopped', 'failed')),
+    envelope TEXT CHECK (envelope IS NULL OR json_valid(envelope)),
+    prd_path TEXT,
+    prd_sesh_id TEXT,
+    digest TEXT CHECK (digest IS NULL OR length(digest) = 64),
+    approved_at TEXT,
+    approved_by TEXT,
+    reason TEXT,
+    started_at TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, run_key)
+  ) STRICT;
+  CREATE INDEX conductor_runs_stage ON conductor_runs(stage, changed_at);
+  CREATE TRIGGER conductor_runs_no_delete BEFORE DELETE ON conductor_runs
+  BEGIN SELECT RAISE(ABORT, 'A run history is retained'); END;
+  CREATE TABLE conductor_run_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    run_key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX conductor_run_events_run
+    ON conductor_run_events(project_id, run_key, seq);
+  CREATE TRIGGER conductor_run_events_immutable
+  BEFORE UPDATE ON conductor_run_events
+  BEGIN SELECT RAISE(ABORT, 'A run event is immutable'); END;
+  CREATE TRIGGER conductor_run_events_no_delete
+  BEFORE DELETE ON conductor_run_events
+  BEGIN SELECT RAISE(ABORT, 'A run event history is retained'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

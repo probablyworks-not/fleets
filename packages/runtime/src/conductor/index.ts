@@ -156,6 +156,8 @@ export type {
   ResolvedAnchor,
   CheckedFinding,
 } from "./explore.ts";
+export { honourRoles, renderSummary, runDigest } from "./run-summary.ts";
+export type { RunSummary, SummaryTicket } from "./run-summary.ts";
 export {
   conductorEventTypes,
   eventRules,

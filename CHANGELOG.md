@@ -2,6 +2,14 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the run record, and one thing to approve)
+
+### Added
+
+- CON-10: `conductor_runs` and `conductor_run_events` (migration 40) give the work a person asked for one identity. The row is the current stage and is mutable so the driver can read it in one query; the events beside it are immutable, so how a run reached its stage, refusals included, is never rewritten by a retry.
+- CON-10: a role the person named is staffed whenever the work can use it, and when it cannot, the reason is said in plain words with the kind of work named and somewhere else to ask. Nothing is substituted in silence. Assessors are added regardless and are declared when nobody asked for them, because an unexplained reviewer is the same failure from the other direction.
+- CON-10: one digest covers the envelope, the specification revision and every ticket's identity, criteria, agents, check and write paths. If anything changes between being shown and being approved, the approval is refused — nobody consents to one plan and receives another. The summary text is built from those same fields rather than from model output.
+
 ## [Unreleased] — 2027-01-01 (the run loop leaves the window)
 
 ### Added
