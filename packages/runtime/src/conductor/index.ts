@@ -136,6 +136,7 @@ export {
   situationBlocks,
   isSecretPath,
   maxChatMessage,
+  prose,
   maxChatReads,
   maxChatTickets,
 } from "./chat.ts";
@@ -164,6 +165,13 @@ export {
   silent,
 } from "./narration.ts";
 export type { NarratedLine, RunEventInput, RunEventType } from "./narration.ts";
+export {
+  maxFocusMessages,
+  maxFocusTasks,
+  sessionAskPrompt,
+  sessionBlocks,
+} from "./session-ask.ts";
+export type { AskBrief, FocusTask, SessionFocus } from "./session-ask.ts";
 export { honourRoles, renderSummary, runDigest } from "./run-summary.ts";
 export {
   runIntakePrompt,

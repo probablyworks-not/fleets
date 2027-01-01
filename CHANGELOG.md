@@ -2,6 +2,19 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor in two places)
+
+### Added
+
+- CON-19: `conductor.ask {seshId, text}` wakes the Conductor inside a Session and asks it what is happening there. It answers from that Session's records — the accepted plan, the live run and its branch, the task graph with the agent on each task and its state, what the agents have said to each other, the paths it holds right now and what is blocked in it — and it is **one turn of the same conversation**, recorded against its Session, so asking there and asking in the dock reach the same Conductor with the same memory. Not a second agent, and not a second conversation that knows less.
+- CON-19: the answer says what it cannot see. Each source is read on its own, and one that cannot be read becomes a declared blind spot rather than an absence, because "there is none" and "I could not look" are different facts and a reader must be able to tell them apart. A task is reported finished only when its check passed; an agent saying it is done is not a record of it being done.
+- CON-19: asking cannot become acting. A reply shaped exactly like a team proposal is read as prose and creates nothing, and the prompt says that a request to change the work needs planning and approval first. There is no shortcut into the work because the request arrived in a Session rather than the dock.
+
+### Fixed
+
+- CON-19: the guard that refuses a second team plan for a ticket already running was also refusing a _question_ about one — so the Session Conductor could only have been asked about work that was not running, which is the opposite of what it is for. The guard now covers the proposal alone.
+- CON-19: a blocker recorded against a Session kept its `seshId` through to the chat's situation, which had been dropping it. Nothing could be read out of the snapshot per Session before this.
+
 ## [Unreleased] — 2027-01-01 (the Conductor narrates)
 
 ### Added

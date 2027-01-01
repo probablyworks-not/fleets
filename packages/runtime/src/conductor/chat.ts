@@ -50,6 +50,8 @@ export type ChatSituation = Readonly<{
     reference: string;
     summary: string;
     since: string;
+    /** Which Session it is stuck in, so one Session can be read out of it. */
+    seshId: string;
   }>[];
   /** One line per source that contributed nothing, saying why. */
   unknown: readonly string[];

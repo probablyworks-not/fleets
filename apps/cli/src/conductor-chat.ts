@@ -31,16 +31,19 @@ import {
   parseExploreReply,
   parseRunIntake,
   runIntakePrompt,
+  sessionAskPrompt,
   resolveFindings,
   storageFor,
   flockTaskWorkflowName,
   isSecretPath,
   isTerminal,
   maxChatMessage,
+  prose,
   parseChatReply,
   parseTeamReply,
   t3WorkflowScheduler,
   teamPrompt,
+  type SessionFocus,
 } from "@flock/runtime";
 import type {
   ChatBrief,
@@ -58,6 +61,7 @@ import {
   sqliteProjects,
   sqliteSeshes,
   sqliteSituation,
+  sqliteTeam,
 } from "@flock/store";
 import type { ConductorEvent } from "@flock/store";
 import { agentsOf } from "./agents.ts";
@@ -85,6 +89,7 @@ export const conductorChatCommands = [
   "conductor.chat.ticket",
   "conductor.explore",
   "conductor.intake",
+  "conductor.ask",
   "conductor.team.propose",
   "conductor.team.start",
   "conductor.team.advance",
@@ -107,7 +112,7 @@ type Started = Choice &
     /** Set on a turn that plans the team for one ticket. */
     seshId?: string;
     /** Set on a turn that answers in its own shape rather than the chat's. */
-    kind?: "explore" | "intake";
+    kind?: "explore" | "intake" | "ask";
   }>;
 type Proposal = Readonly<{
   seshId: string;
@@ -353,6 +358,7 @@ export async function conductorChatDispatch(
         reference: b.reference,
         summary: b.summary,
         since: b.since,
+        seshId: b.seshId,
       }));
       // The omissions the snapshot already records, shown to the Conductor
       // rather than only stored. This is the difference between a Conductor
@@ -431,14 +437,114 @@ export async function conductorChatDispatch(
       ]);
   }
 
-  function brief(
+  /**
+   * One Session, projected out of the records for an answer about it.
+   *
+   * Every source is read inside its own `try`, and a source that cannot be
+   * read becomes a line in `unknown` rather than an absence. A missing section
+   * reads as "there is none"; this keeps "there is none" and "I could not
+   * look" apart, which is the whole of CON-19's honesty requirement.
+   */
+  async function focusOn(
+    seshId: string,
+    situation: ChatSituation,
+  ): Promise<SessionFocus> {
+    const unknown: string[] = [];
+    const sesh = seshes.get(projectId, seshId);
+    const goal = seshes.listGoals(projectId, seshId, "", 1)[0];
+    if (!goal) unknown.push("This Session has no goal recorded.");
+
+    let planRevision: number | null = null;
+    try {
+      planRevision = sqliteAcceptance(db).latestPlan(seshId)?.revision ?? null;
+    } catch {
+      unknown.push("The accepted plan could not be read.");
+    }
+
+    let run: SessionFocus["run"] = null;
+    let tasks: SessionFocus["tasks"] = [];
+    try {
+      const grantId = liveGrant(context, seshId);
+      if (grantId) {
+        const live = await teamRun(context, seshId, grantId);
+        run = {
+          state: live.state,
+          reason: live.reason,
+          detail: live.detail,
+          branch: live.branch ?? null,
+          startedAt: null,
+        };
+        tasks = live.tasks.map((task) => ({
+          taskId: task.taskId,
+          role: task.role,
+          agent: task.agent,
+          state: task.state,
+        }));
+      }
+    } catch (error) {
+      unknown.push(
+        `The team run could not be read: ${
+          error instanceof Error ? error.message : "unknown error"
+        }.`,
+      );
+    }
+
+    let messages: SessionFocus["messages"] = [];
+    try {
+      messages = sqliteTeam(db)
+        .messages(projectId, seshId, 0, 100)
+        .map((message) => ({
+          from: `${message.senderKind} ${message.senderId}`,
+          to: `${message.recipientKind} ${message.recipientId}`,
+          at: message.createdAt,
+          text: message.body,
+        }));
+    } catch {
+      unknown.push(
+        "The messages between this Session's agents could not be read.",
+      );
+    }
+
+    return Object.freeze({
+      seshId,
+      title: sesh?.title ?? "(this Session is not registered)",
+      goal: goal?.intent ?? "",
+      doneWhen: goal?.examples ?? [],
+      status: sesh?.status ?? "unknown",
+      planRevision,
+      run,
+      tasks,
+      messages,
+      // Both projected from the project-wide snapshot the brief already
+      // assembled, narrowed to this Session. One snapshot, two readings.
+      holds: situation.work
+        .filter((entry) => entry.seshId === seshId)
+        .map(({ taskId, owner, writePaths, expiresAt }) => ({
+          taskId,
+          owner,
+          writePaths,
+          expiresAt,
+        })),
+      blockers: situation.blockers
+        .filter((entry) => entry.seshId === seshId)
+        .map(({ kind, reference, summary, since }) => ({
+          kind,
+          reference,
+          summary,
+          since,
+        })),
+      unknown: Object.freeze([...unknown, ...situation.unknown]),
+    });
+  }
+
+  async function brief(
     turnKey: string,
     message: string,
     wanted: readonly string[],
     mayRead: boolean,
     seshId?: string,
-    kind?: "explore" | "intake",
-  ): { prompt: string; opened: string[] } {
+    kind?: "explore" | "intake" | "ask",
+  ): Promise<{ prompt: string; opened: string[] }> {
     const all = trackedFiles(root).filter((path) => !isSecretPath(path));
     const tracked = new Set(all);
     const files: string[] = [];
@@ -487,6 +593,19 @@ export async function conductorChatDispatch(
         prompt: runIntakePrompt({
           ...about,
           ask: message,
+          history: historyFor(turnKey),
+        }),
+      };
+    }
+    if (kind === "ask" && seshId) {
+      // CON-19: the second surface. The same conversation, the same records,
+      // one Session in front of it.
+      return {
+        opened: opened.map((doc) => doc.path),
+        prompt: sessionAskPrompt({
+          ...about,
+          focus: await focusOn(seshId, about.situation),
+          question: message,
           history: historyFor(turnKey),
         }),
       };
@@ -781,22 +900,30 @@ export async function conductorChatDispatch(
     command === "conductor.chat.send" ||
     command === "conductor.team.propose" ||
     command === "conductor.explore" ||
-    command === "conductor.intake"
+    command === "conductor.intake" ||
+    command === "conductor.ask"
   ) {
     const exploring = command === "conductor.explore";
     const intaking = command === "conductor.intake";
+    // CON-19: a question asked inside a Session. It carries a `seshId` like a
+    // team proposal does, and means the opposite: read that Session and
+    // answer, rather than plan work for it.
+    const asking = command === "conductor.ask";
     const seshId =
-      command === "conductor.team.propose" ? string(input.seshId) : undefined;
+      command === "conductor.team.propose" || asking
+        ? string(input.seshId)
+        : undefined;
     const key = string(input.idempotencyKey);
     if (!keyPattern.test(key))
       throw new CliError("invalid_input", "Invalid message key");
-    const text = intaking
-      ? string(input.text).trim()
-      : exploring
-        ? "Look at this project and tell me what is here"
-        : seshId
-          ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
-          : string(input.text).trim();
+    const text =
+      intaking || asking
+        ? string(input.text).trim()
+        : exploring
+          ? "Look at this project and tell me what is here"
+          : seshId
+            ? `Plan the team for "${ticketOf(seshId).sesh.title}"`
+            : string(input.text).trim();
     if (!text || text.length > maxChatMessage)
       throw new CliError(
         "invalid_input",
@@ -812,7 +939,11 @@ export async function conductorChatDispatch(
         );
       return withRuns();
     }
-    if (seshId && liveGrant(context, seshId))
+    // Only a proposal is refused here. A second plan for a ticket already
+    // running would be a second authority over the same work; a *question*
+    // about one is the whole of CON-19, and a Session with agents in it is
+    // exactly when somebody wants to ask.
+    if (!asking && seshId && liveGrant(context, seshId))
       throw new CliError(
         "invalid_state",
         "This ticket already has a team run; stop it first",
@@ -837,13 +968,13 @@ export async function conductorChatDispatch(
         now(),
       ),
     };
-    const { prompt } = brief(
+    const { prompt } = await brief(
       turnKey,
       text,
       [],
       !exploring && !intaking,
       seshId,
-      exploring ? "explore" : intaking ? "intake" : undefined,
+      exploring ? "explore" : intaking ? "intake" : asking ? "ask" : undefined,
     );
     const workdir = folder(turnKey, 1);
     immediateTransaction(db, () => {
@@ -858,6 +989,7 @@ export async function conductorChatDispatch(
         ...(seshId ? { seshId } : {}),
         ...(exploring ? { kind: "explore" as const } : {}),
         ...(intaking ? { kind: "intake" as const } : {}),
+        ...(asking ? { kind: "ask" as const } : {}),
       });
     });
     await dispatch(host, turnKey, 1, chosen, workdir, prompt);
@@ -970,6 +1102,19 @@ export async function conductorChatDispatch(
     });
     return withRuns();
   }
+  if (started.kind === "ask") {
+    // CON-19: an answer, and only an answer. A turn asked inside a Session
+    // carries a `seshId` like a team proposal does, so the parse below would
+    // otherwise read the reply as a plan; this is the branch that keeps asking
+    // read-only. Nothing is created, nothing is staffed, nothing is approved.
+    record(turnKey, "turn.reply", {
+      reply: prose(said).slice(0, 12_000) || "(The Conductor sent no words.)",
+      tickets: [],
+      dropped: 0,
+      model,
+    });
+    return withRuns();
+  }
   const explored =
     started.kind === "explore" ? parseExploreReply(said) : undefined;
   const planned =
@@ -1021,7 +1166,7 @@ export async function conductorChatDispatch(
   }
 
   if (parsed.read.length && step === 1) {
-    const next = brief(
+    const next = await brief(
       turnKey,
       started.text,
       parsed.read,
