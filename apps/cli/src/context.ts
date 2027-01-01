@@ -326,6 +326,34 @@ export function agentKnowledge(
     maxItems: 40,
   });
 
+  /**
+   * CON-11 — the knowledge the Conductor is given when the person talks to it.
+   *
+   * Same door, same authority ladder, same omission record as every agent's
+   * pack; the only differences are the consumer and the query. The person's
+   * message is the query, so what is retrieved is about what they asked
+   * rather than about the project in general, and the turn key is the
+   * consumer id, which makes a pack traceable to the turn that used it.
+   */
+  const chatRequest = (
+    projectId: string,
+    turnKey: string,
+    message: string,
+  ): ContextRequest => ({
+    scope: { kind: "project", projectId },
+    layers: [{ kind: "global" }],
+    consumer: {
+      kind: "conductor",
+      id: turnKey,
+      role: "conductor",
+      title: "Conversation with the person",
+      goal: message.slice(0, 4096),
+    },
+    query: goalQuery(message),
+    budgetBytes: knowledgeBudgetBytes,
+    maxItems: 40,
+  });
+
   /** Whether everything in an earlier delivery is still what is approved. */
   function stillCurrent(items: readonly DeliveredItem[]): boolean {
     const service = memoryService(
@@ -355,6 +383,10 @@ export function agentKnowledge(
     record: (wanted: AgentKnowledgeRequest) => recorded(request(wanted)),
     composeForAdvice: (projectId: string, contextId: string) =>
       rendered(advisorRequest(projectId, contextId), [], []),
+    composeForChat: (projectId: string, turnKey: string, message: string) =>
+      rendered(chatRequest(projectId, turnKey, message), [], []),
+    recordForChat: (projectId: string, turnKey: string, message: string) =>
+      recorded(chatRequest(projectId, turnKey, message)),
     recordForAdvice: (projectId: string, contextId: string) =>
       recorded(advisorRequest(projectId, contextId)),
   };

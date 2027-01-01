@@ -25,6 +25,7 @@ import { evidenceDigest, seshService } from "@flock/domain";
 import { trackedFiles } from "@flock/integrations";
 import {
   chatPrompt,
+  conductorSituation,
   effortOption,
   flockTaskWorkflowName,
   isSecretPath,
@@ -37,6 +38,7 @@ import {
 } from "@flock/runtime";
 import type {
   ChatBrief,
+  ChatSituation,
   ChatTicket,
   ProviderDriver,
   TeamPlan,
@@ -48,9 +50,11 @@ import {
   sqliteConductorLog,
   sqliteProjects,
   sqliteSeshes,
+  sqliteSituation,
 } from "@flock/store";
 import type { ConductorEvent } from "@flock/store";
 import { agentsOf } from "./agents.ts";
+import { agentKnowledge, conductorKnowledge } from "./context.ts";
 import {
   liveGrant,
   repairsPerTask,
@@ -238,6 +242,109 @@ export async function conductorChatDispatch(
     return { sesh, goal };
   }
 
+  const memoryObjects = join(stateDirectory, "memory-objects");
+
+  /**
+   * CON-11 — what the Conductor can see, through the one door and nothing
+   * else.
+   *
+   * Two sources, both already built and until now wired to a CLI the app
+   * never called. The snapshot is assembled fresh per turn, because a
+   * Conductor reasoning from a stale picture of who holds which path is
+   * worse than one that knows it is guessing.
+   *
+   * Every failure here is swallowed into an `unknown` line rather than
+   * thrown. A chat turn that cannot reach memory must still answer the
+   * person, saying what it could not see; failing the whole message because
+   * a snapshot could not be taken would make the Conductor less available
+   * than the chat it replaces.
+   */
+  function seeing(
+    turnKey: string,
+    message: string,
+  ): { knowledge: string; situation: ChatSituation } {
+    const unknown: string[] = [];
+    let knowledge = "";
+    let checks: ChatSituation["checks"] = [];
+    let work: ChatSituation["work"] = [];
+    let blockers: ChatSituation["blockers"] = [];
+    try {
+      const view = conductorSituation(
+        sqliteSituation(db),
+        randomUUID,
+        clock,
+        conductorKnowledge(db, memoryObjects),
+      ).assemble(actor, projectId);
+      checks = view.checks.map((c) => ({
+        eventKey: c.eventKey,
+        status: c.status,
+        observedAt: c.observedAt,
+      }));
+      work = view.work.map((w) => ({
+        seshId: w.seshId,
+        taskId: w.taskId,
+        owner: w.owner,
+        writePaths: w.writePaths,
+        expiresAt: w.expiresAt,
+      }));
+      blockers = view.blockers.map((b) => ({
+        kind: b.kind,
+        reference: b.reference,
+        summary: b.summary,
+        since: b.since,
+      }));
+      // The omissions the snapshot already records, shown to the Conductor
+      // rather than only stored. This is the difference between a Conductor
+      // that says "I don't know whether the checks pass" and one that says
+      // something which sounds like knowing.
+      for (const omission of view.omissions) unknown.push(omission.detail);
+      record(turnKey, "turn.situation", {
+        contextId: view.context.contextId,
+        digest: view.context.digest,
+        checkCount: view.context.checkCount,
+        workCount: view.context.workCount,
+        blockerCount: view.context.blockerCount,
+      });
+    } catch (error) {
+      unknown.push(
+        `The project's situation could not be assembled for this turn (${
+          error instanceof Error ? error.message : "unknown error"
+        }), so nothing here is known about checks, work in flight or blockers`,
+      );
+    }
+    try {
+      const composed = agentKnowledge(db, memoryObjects, actor).composeForChat(
+        projectId,
+        turnKey,
+        message,
+      );
+      knowledge = composed.section;
+      record(turnKey, "turn.knowledge", {
+        items: composed.summary.map((item) => ({
+          memoryId: item.memoryId,
+          revision: item.revision,
+          kind: item.kind,
+        })),
+        omissions: composed.omissions.length,
+      });
+    } catch (error) {
+      unknown.push(
+        `Approved project knowledge could not be read for this turn (${
+          error instanceof Error ? error.message : "unknown error"
+        })`,
+      );
+    }
+    return {
+      knowledge,
+      situation: Object.freeze({
+        checks,
+        work,
+        blockers,
+        unknown: Object.freeze(unknown),
+      }),
+    };
+  }
+
   function brief(
     turnKey: string,
     message: string,
@@ -276,6 +383,7 @@ export async function conductorChatDispatch(
       documents,
       opened,
       mayRead,
+      ...seeing(turnKey, message),
     };
     if (seshId) {
       const { sesh, goal } = ticketOf(seshId);

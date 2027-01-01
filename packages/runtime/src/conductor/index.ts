@@ -133,12 +133,18 @@ export type { LiveAdvice } from "./live-advisor.ts";
 export {
   chatPrompt,
   parseChatReply,
+  situationBlocks,
   isSecretPath,
   maxChatMessage,
   maxChatReads,
   maxChatTickets,
 } from "./chat.ts";
-export type { ChatBrief, ChatReply, ChatTicket } from "./chat.ts";
+export type {
+  ChatBrief,
+  ChatReply,
+  ChatSituation,
+  ChatTicket,
+} from "./chat.ts";
 export {
   teamPrompt,
   parseTeamReply,

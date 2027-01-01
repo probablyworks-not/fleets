@@ -2,6 +2,13 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor reads memory and its own situation)
+
+### Added
+
+- CON-11: the Conductor you talk to now sees approved project knowledge and its own situational snapshot. It previously read neither — its brief was a file list, a README and the chat history — while a `conductor` context consumer and a snapshot built for exactly this had existed, unreachable from the app, since B5-11 and B5-13. Knowledge is retrieved against the person's message, through the same door and the same authority ladder every agent's pack uses.
+- CON-11: the brief says what the Conductor cannot see. Sources that contributed nothing are listed under "What you cannot see. Say so plainly rather than guessing", so an empty section reads as "nothing is known" rather than "nothing is wrong". Work in flight is shown with the paths it holds, so a team plan avoids a collision instead of being refused by the lease layer after the fact.
+
 ## [Unreleased] — 2027-01-01 (the Conductor's snapshot stops being blind)
 
 ### Added

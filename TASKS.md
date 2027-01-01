@@ -513,6 +513,7 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 | CON-06  | IMPLEMENTED_UNVERIFIED (Claude) | Roles that can do their job: the pm writes, fenced to the PRD path; `frontend` and `fullstack` added; `scope` template  | CON-04  |
 | CON-07  | IMPLEMENTED_UNVERIFIED (Claude) | A role is a contract, not a word: declared handovers that chain PRD → design → QA, rendered into the task prompt        | CON-06  |
 | CON-12  | IMPLEMENTED_UNVERIFIED (Claude) | The snapshot stops being blind: check outcomes, held leases and blockers projected; collision foresight before staffing | CON-04  |
+| CON-11  | IMPLEMENTED_UNVERIFIED (Claude) | The Conductor reads memory and its own situation: a context pack and the snapshot in the chat and team briefs           | CON-12  |
 | HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                                | —       |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
@@ -568,6 +569,16 @@ Migration 39. `conductor_context_omissions` is rebuilt rather than altered, beca
 Root: typecheck pass, lint 0/0, 567 tests / 565 pass / 0 fail / 2 skipped, from 558/556/0/2. Nine new tests. Three guards falsified in isolation and restored: removing the latest-receipt filter, no longer excluding expired leases, and dropping the new sections from the digest each fail exactly one test. `tests/context-single-door.test.ts` still passes, which is the rule that matters for every remaining Part B row.
 
 Not done: the Conductor does not yet read any of this — CON-11 wires the snapshot and a context pack into the chat brief, and until it does, nothing the app shows has changed. `collisionsWith` has no caller in production. No independent review.
+
+Checkpoint 2027-01-01, CON-11, on `core/backend`. Until this row the Conductor the person talks to read no memory at all: its brief was the project name, a tracked file list, README, package.json, tickets, agents and chat history. Everything needed already existed and was reachable only from a CLI the app never calls — `ContextConsumer` has had a `conductor` kind since B5-11, and `situation.ts` is named for this exact purpose. Each chat and team turn now assembles a fresh snapshot and a context pack for a `conductor` consumer whose id is the turn key, with the person's message as the retrieval query. Both arrive inside the `<<< >>>` fence the prompts already declare as information and never instruction.
+
+The omissions the snapshot has always recorded are now shown to the Conductor rather than only stored, under "What you cannot see. Say so plainly rather than guessing." That is the difference between a Conductor that admits it cannot see the checks and one that says something which sounds like knowing. Work in flight is rendered with "do not plan another writer onto these paths", which is where CON-12's lease projection earns its place: a plan that collides is refused by the lease layer, so proposing one only wastes the person's turn.
+
+`composeForChat` was added inside `apps/cli/src/context.ts` rather than in a new module, because B5-12 keeps memory access to seven declared files and opening an eighth for this would have widened the door for nothing. Assembly failure is swallowed into an `unknown` line rather than thrown: a turn that cannot reach memory must still answer, saying what it could not see.
+
+Root: typecheck pass, lint 0/0, 571 tests / 569 pass / 0 fail / 2 skipped, from 567/565/0/2. Four new tests. Two guards falsified and restored: not rendering the blocks fails three tests, and not showing omissions fails one. `tests/context-single-door.test.ts` passes, which is the rule this row was most able to break.
+
+Not done: no model has read one of these briefs, so nothing is known about whether a real Conductor uses the situation well or says "I don't know" when it should. Reading is all this adds — the Conductor still proposes nothing differently, `collisionsWith` still has no production caller, and the approval path is unchanged. No independent review.
 
 ### First execution checkpoint
 
