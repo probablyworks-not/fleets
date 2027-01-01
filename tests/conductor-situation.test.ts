@@ -17,6 +17,8 @@ import type { MemoryProposal, MemoryScope } from "@flock/domain";
 import {
   ConductorError,
   conductorSituation,
+  collisionsWith,
+  failingCheckStatuses,
   maxSituationSessions,
   situationPreimage,
   situationSources,
@@ -208,12 +210,24 @@ test("every source that contributed nothing is recorded, never absent", (t) => {
   assert.equal(omissionFor(view, "specs")?.reason, "source_empty");
   assert.equal(omissionFor(view, "knowledge")?.reason, "source_empty");
 
-  // The two sources Flock cannot project yet say so explicitly, so a reader can
-  // tell "nothing is wrong" from "nothing is known".
-  assert.equal(omissionFor(view, "verification")?.reason, "source_unsupported");
-  assert.match(String(omissionFor(view, "verification")?.detail), /B5-09/);
-  assert.equal(omissionFor(view, "blockers")?.reason, "source_unsupported");
-  assert.match(String(omissionFor(view, "blockers")?.detail), /B2-07/);
+  // CON-12: these three are projected now. On an empty project they are
+  // empty, which is a different statement from "not known", and the reason
+  // records which of the two it is.
+  assert.equal(view.context.checkCount, 0);
+  assert.equal(view.context.workCount, 0);
+  assert.equal(view.context.blockerCount, 0);
+  assert.equal(omissionFor(view, "verification")?.reason, "source_empty");
+  assert.equal(omissionFor(view, "blockers")?.reason, "source_empty");
+  assert.equal(omissionFor(view, "work")?.reason, "source_empty");
+  // No source may still claim to be unprojectable: that was the gap B5-13
+  // recorded and this row closes.
+  for (const source of ["verification", "blockers", "work"] as const) {
+    assert.notEqual(
+      omissionFor(view, source)?.reason,
+      "source_unsupported",
+      `${source} is projected now and must not report itself unsupported`,
+    );
+  }
 
   // Every declared source is accounted for, one way or the other.
   for (const source of situationSources) {
@@ -482,5 +496,345 @@ test("the digest covers the sessions, specs and omissions it reports", (t) => {
   assert.equal(
     situationPreimage(header, view.sessions, view.specs, view.omissions),
     base,
+  );
+});
+
+/* ------------------------------------------------------------------ *
+ * CON-12 — the three sources B5-13 could only record as unsupported.   *
+ * ------------------------------------------------------------------ */
+
+/** A receipt as the verification records store one. */
+function recordReceipt(
+  db: ReturnType<typeof openStore>,
+  eventKey: string,
+  status: string,
+  observedAt: string,
+) {
+  db.prepare(
+    `INSERT INTO verification_events (id, project_id, kind, event_key, observed_at, payload, digest)
+     VALUES (?, 'project', 'receipt', ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    eventKey,
+    observedAt,
+    JSON.stringify({ status, candidate: "abc" }),
+    createHash("sha256").update(`${eventKey}${status}`).digest("hex"),
+  );
+}
+
+function holdLease(
+  db: ReturnType<typeof openStore>,
+  leaseId: string,
+  seshId: string,
+  scope: { path: string; access: "read" | "write" }[],
+  expiresAt: string,
+  token: number,
+) {
+  db.prepare(
+    `INSERT INTO workspace_leases (project_id, lease_id, sesh_id, task_id, owner,
+      scope, worktree_path, branch, base_commit, fencing_token, process_identity,
+      acquired_at, expires_at)
+     VALUES ('project', ?, ?, ?, 'agent-a', ?, ?, ?, ?, ?, 'pid:1',
+      '2026-12-30T11:00:00Z', ?)`,
+  ).run(
+    leaseId,
+    seshId,
+    `task-${leaseId}`,
+    JSON.stringify(scope),
+    `/tmp/wt-${leaseId}`,
+    `branch-${leaseId}`,
+    "a".repeat(40),
+    token,
+    expiresAt,
+  );
+}
+
+test("CON-12: a failed check reaches the snapshot, and says which kind of not-passing it is", (t) => {
+  const { db, situation } = openFixture(t);
+  recordReceipt(db, "unit", "PASS", "2026-12-30T10:00:00Z");
+  recordReceipt(db, "lint", "FAIL", "2026-12-30T11:00:00Z");
+  recordReceipt(db, "e2e", "SKIPPED", "2026-12-30T11:30:00Z");
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.context.checkCount, 3);
+  const byKey = new Map(view.checks.map((check) => [check.eventKey, check]));
+  assert.equal(byKey.get("unit")?.status, "PASS");
+  assert.equal(byKey.get("lint")?.status, "FAIL");
+  // SKIPPED is not a failure, and the Conductor must be able to tell.
+  assert.equal(byKey.get("e2e")?.status, "SKIPPED");
+  assert.ok(!failingCheckStatuses.includes("SKIPPED"));
+  assert.ok(failingCheckStatuses.includes("FAIL"));
+  // A projected source is no longer an omission.
+  assert.equal(omissionFor(view, "verification"), undefined);
+});
+
+test("CON-12: only the latest receipt per check is projected", (t) => {
+  const { db, situation } = openFixture(t);
+  recordReceipt(db, "unit", "FAIL", "2026-12-30T10:00:00Z");
+  recordReceipt(db, "unit", "PASS", "2026-12-30T11:00:00Z");
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.context.checkCount, 1);
+  // The superseded FAIL describes a candidate that no longer exists. Showing
+  // it beside the current PASS would invite reading the wrong row.
+  assert.equal(view.checks[0]?.status, "PASS");
+});
+
+test("CON-12: a receipt with no status is unknown, never an assumed pass", (t) => {
+  const { db, situation } = openFixture(t);
+  db.prepare(
+    `INSERT INTO verification_events (id, project_id, kind, event_key, observed_at, payload, digest)
+     VALUES (?, 'project', 'receipt', 'odd', '2026-12-30T10:00:00Z', '{}', ?)`,
+  ).run(randomUUID(), "b".repeat(64));
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.checks[0]?.status, "unknown");
+});
+
+test("CON-12: held leases show who is writing where, across Sessions", (t) => {
+  const { db, situation, seshes } = openFixture(t);
+  const one = seshes.register("project", "One");
+  const two = seshes.register("project", "Two");
+  holdLease(
+    db,
+    "lease-1",
+    one.id,
+    [
+      { path: "src/history", access: "write" },
+      { path: "docs", access: "read" },
+    ],
+    "2026-12-30T13:00:00Z",
+    1,
+  );
+  holdLease(
+    db,
+    "lease-2",
+    two.id,
+    [{ path: "src/ui", access: "write" }],
+    "2026-12-30T13:00:00Z",
+    2,
+  );
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.context.workCount, 2);
+  // Leases from two different Sessions are both visible: conflict is a
+  // property of the project, not of one Session.
+  assert.deepEqual(
+    view.work.map((item) => item.seshId).sort(),
+    [one.id, two.id].sort(),
+  );
+  const first = view.work.find((item) => item.leaseId === "lease-1");
+  // Split by access: a collision is about writes, and two readers of one path
+  // are not in each other's way.
+  assert.deepEqual([...(first?.writePaths ?? [])], ["src/history"]);
+  assert.deepEqual([...(first?.readPaths ?? [])], ["docs"]);
+  assert.equal(omissionFor(view, "work"), undefined);
+});
+
+test("CON-12: an expired or released lease is not work in flight", (t) => {
+  const { db, situation, seshes } = openFixture(t);
+  const sesh = seshes.register("project", "One");
+  // Expired before the snapshot's clock: it authorizes nothing, so planning
+  // around it would mean waiting for a writer that has stopped.
+  holdLease(
+    db,
+    "expired",
+    sesh.id,
+    [{ path: "src", access: "write" }],
+    "2026-12-30T11:00:00Z",
+    1,
+  );
+  holdLease(
+    db,
+    "released",
+    sesh.id,
+    [{ path: "src/other", access: "write" }],
+    "2026-12-30T13:00:00Z",
+    2,
+  );
+  db.prepare(
+    "UPDATE workspace_leases SET released_at = '2026-12-30T11:30:00Z' WHERE lease_id = 'released'",
+  ).run();
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.context.workCount, 0);
+  assert.equal(omissionFor(view, "work")?.reason, "source_empty");
+});
+
+test("CON-12: a pending approval and a stopped run are both blockers", (t) => {
+  const { db, situation, seshes } = openFixture(t);
+  const sesh = seshes.register("project", "One");
+  db.prepare(
+    `INSERT INTO approval_requests (project_id, request_id, request_key, sesh_id,
+      plan_revision, task_id, operation, target_digest, contract_version, summary,
+      requested_by, created_at, expires_at, valid_for_seconds, state)
+     VALUES ('project', 'req-1', 'key-1', ?, 1, 'task-1', 'write', ?, 1,
+      'Write outside scope', 'agent-a', '2026-12-30T11:00:00Z',
+      '2026-12-30T13:00:00Z', 7200, 'pending')`,
+  ).run(sesh.id, "c".repeat(64));
+
+  const view = situation.assemble("local:1", "project");
+  assert.equal(view.context.blockerCount, 1);
+  assert.equal(view.blockers[0]?.kind, "approval");
+  assert.equal(view.blockers[0]?.reference, "req-1");
+  assert.match(String(view.blockers[0]?.summary), /Write outside scope/);
+  assert.equal(omissionFor(view, "blockers"), undefined);
+});
+
+test("CON-12: the digest covers the checks, work and blockers it reports", (t) => {
+  const { db, situation, seshes } = openFixture(t);
+  const sesh = seshes.register("project", "One");
+  recordReceipt(db, "unit", "FAIL", "2026-12-30T10:00:00Z");
+  holdLease(
+    db,
+    "lease-1",
+    sesh.id,
+    [{ path: "src", access: "write" }],
+    "2026-12-30T13:00:00Z",
+    1,
+  );
+  const view = situation.assemble("local:1", "project");
+  assert.equal(
+    situation.verify("project", view.context.contextId).intact,
+    true,
+  );
+
+  const { digest: _recorded, ...header } = view.context;
+  // Changing any one of the three new sections changes the digest, so none of
+  // them is along for the ride.
+  const recomputed = (
+    checks: typeof view.checks,
+    work: typeof view.work,
+    blockers: typeof view.blockers,
+  ) =>
+    createHash("sha256")
+      .update(
+        situationPreimage(
+          header,
+          view.sessions,
+          view.specs,
+          view.omissions,
+          checks,
+          work,
+          blockers,
+        ),
+      )
+      .digest("hex");
+
+  assert.equal(
+    recomputed(view.checks, view.work, view.blockers),
+    view.context.digest,
+  );
+  assert.notEqual(
+    recomputed(
+      view.checks.map((check) => ({ ...check, status: "PASS" })),
+      view.work,
+      view.blockers,
+    ),
+    view.context.digest,
+    "a check status is covered",
+  );
+  assert.notEqual(
+    recomputed(
+      view.checks,
+      view.work.map((item) => ({ ...item, writePaths: ["elsewhere"] })),
+      view.blockers,
+    ),
+    view.context.digest,
+    "a held write path is covered",
+  );
+});
+
+test("CON-12: a snapshot stored before this row still verifies", () => {
+  // The compatibility the preimage is shaped around: the three sections are
+  // appended only when one of them is non-empty, so a snapshot taken before
+  // CON-12 hashes exactly the bytes it hashed then. Without this, migrating
+  // would report every older snapshot as tampered with.
+  const header = {
+    contextId: "situation-001",
+    projectId: "project",
+    schemaVersion: 1,
+    at: "2026-12-30T12:00:00Z",
+    assembledBy: "local:1",
+    knowledgePackId: null,
+    knowledgePackDigest: null,
+    knowledgeItemCount: 0,
+    knowledgeOmissionCount: 0,
+    sessionCount: 0,
+    specCount: 0,
+    checkCount: 0,
+    workCount: 0,
+    blockerCount: 0,
+    omissionCount: 0,
+  };
+  const before = situationPreimage(header, [], [], []);
+  const after = situationPreimage(header, [], [], [], [], [], []);
+  assert.equal(after, before);
+});
+
+test("CON-12: a proposed scope is matched against work already in flight", (t) => {
+  const { db, situation, seshes } = openFixture(t);
+  const mine = seshes.register("project", "Mine");
+  const theirs = seshes.register("project", "Theirs");
+  holdLease(
+    db,
+    "lease-1",
+    theirs.id,
+    [
+      { path: "src/history", access: "write" },
+      { path: "docs", access: "read" },
+    ],
+    "2026-12-30T13:00:00Z",
+    1,
+  );
+  holdLease(
+    db,
+    "lease-2",
+    mine.id,
+    [{ path: "src/ui", access: "write" }],
+    "2026-12-30T13:00:00Z",
+    2,
+  );
+  const { work } = situation.assemble("local:1", "project");
+
+  // A write under a held write path collides, and says which path.
+  const clash = collisionsWith(work, [
+    { path: "src/history/scan.ts", access: "write" },
+  ]);
+  assert.equal(clash.length, 1);
+  assert.equal(clash[0]?.leaseId, "lease-1");
+  assert.equal(clash[0]?.seshId, theirs.id);
+  assert.deepEqual([...(clash[0]?.heldPaths ?? [])], ["src/history"]);
+
+  // Two readers of one path are not in each other's way.
+  assert.deepEqual(
+    [...collisionsWith(work, [{ path: "docs", access: "read" }])],
+    [],
+  );
+  // But writing what someone else is reading is.
+  assert.equal(
+    collisionsWith(work, [{ path: "docs", access: "write" }]).length,
+    1,
+  );
+  // An unrelated path is free.
+  assert.deepEqual(
+    [...collisionsWith(work, [{ path: "README.md", access: "write" }])],
+    [],
+  );
+  // A Session does not collide with itself: its own lease is its own work.
+  assert.deepEqual(
+    [
+      ...collisionsWith(
+        work,
+        [{ path: "src/ui/card.tsx", access: "write" }],
+        mine.id,
+      ),
+    ],
+    [],
+  );
+  assert.equal(
+    collisionsWith(work, [{ path: "src/ui/card.tsx", access: "write" }]).length,
+    1,
+    "without the exclusion the same scope does collide",
   );
 });

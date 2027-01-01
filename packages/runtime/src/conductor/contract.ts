@@ -303,12 +303,62 @@ export type ConductorContextSpec = Readonly<{
   digest: string;
 }>;
 
+/**
+ * CON-12 — what the snapshot records, and what a check outcome actually says.
+ *
+ * A status is carried as the text the receipt recorded, not as a boolean. The
+ * Conductor must be able to tell FAIL from SKIPPED from STALE, because only
+ * one of those three means the work is wrong, and a reader who sees "not
+ * passing" cannot tell which.
+ */
+export type ConductorContextCheck = Readonly<{
+  ordinal: number;
+  /** What was checked, as the verification records key it. */
+  eventKey: string;
+  /** PASS, FAIL, BASELINE_FAIL, SKIPPED, STALE, TIMEOUT, or `unknown`. */
+  status: string;
+  observedAt: string;
+  digest: string;
+}>;
+
+/**
+ * Work in flight: a lease someone holds right now, and the paths it covers.
+ *
+ * This is the source that lets the Conductor plan *around* a collision rather
+ * than discover one. The lease layer would refuse two writers on one path
+ * anyway; knowing first is the difference between ordering the work and
+ * racing it.
+ */
+export type ConductorContextWork = Readonly<{
+  ordinal: number;
+  leaseId: string;
+  seshId: string;
+  taskId: string;
+  owner: string;
+  writePaths: readonly string[];
+  readPaths: readonly string[];
+  branch: string;
+  expiresAt: string;
+}>;
+
+/** Something waiting on a decision or stuck, with where it is stuck. */
+export type ConductorContextBlocker = Readonly<{
+  ordinal: number;
+  kind: "approval" | "run";
+  reference: string;
+  seshId: string;
+  taskId: string;
+  summary: string;
+  since: string;
+}>;
+
 export type ConductorContextOmissionSource =
   | "sessions"
   | "specs"
   | "knowledge"
   | "verification"
-  | "blockers";
+  | "blockers"
+  | "work";
 
 export type ConductorContextOmissionReason =
   | "source_empty"
@@ -348,6 +398,9 @@ export type ConductorContext = Readonly<{
   knowledgeOmissionCount: number;
   sessionCount: number;
   specCount: number;
+  checkCount: number;
+  workCount: number;
+  blockerCount: number;
   omissionCount: number;
   digest: string;
 }>;
@@ -356,6 +409,9 @@ export type ConductorContextView = Readonly<{
   context: ConductorContext;
   sessions: readonly ConductorContextSession[];
   specs: readonly ConductorContextSpec[];
+  checks: readonly ConductorContextCheck[];
+  work: readonly ConductorContextWork[];
+  blockers: readonly ConductorContextBlocker[];
   omissions: readonly ConductorContextOmission[];
 }>;
 
@@ -373,10 +429,35 @@ export type SituationStore = {
     projectId: string,
     limit: number,
   ): readonly Omit<ConductorContextSpec, "ordinal">[];
+  /**
+   * The latest check outcome per thing checked, newest first. Latest only:
+   * a receipt that has been superseded describes a candidate that no longer
+   * exists, and showing it beside the current one invites reading the wrong
+   * row. The history itself stays in the verification records, which remain
+   * the single source of truth for what a check is and whether it passed.
+   */
+  latestChecks(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextCheck, "ordinal">[];
+  /** Leases held right now across every Session of the project. */
+  heldLeases(
+    projectId: string,
+    limit: number,
+    at: string,
+  ): readonly Omit<ConductorContextWork, "ordinal">[];
+  /** Pending approvals and runs that stopped, oldest first. */
+  openBlockers(
+    projectId: string,
+    limit: number,
+  ): readonly Omit<ConductorContextBlocker, "ordinal">[];
   insertContext(
     context: ConductorContext,
     sessions: readonly ConductorContextSession[],
     specs: readonly ConductorContextSpec[],
+    checks: readonly ConductorContextCheck[],
+    work: readonly ConductorContextWork[],
+    blockers: readonly ConductorContextBlocker[],
     omissions: readonly ConductorContextOmission[],
   ): void;
   getContext(
@@ -385,6 +466,9 @@ export type SituationStore = {
   ): ConductorContext | undefined;
   contextSessions(contextId: string): readonly ConductorContextSession[];
   contextSpecs(contextId: string): readonly ConductorContextSpec[];
+  contextChecks(contextId: string): readonly ConductorContextCheck[];
+  contextWork(contextId: string): readonly ConductorContextWork[];
+  contextBlockers(contextId: string): readonly ConductorContextBlocker[];
   contextOmissions(contextId: string): readonly ConductorContextOmission[];
 };
 

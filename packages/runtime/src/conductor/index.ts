@@ -20,10 +20,15 @@ export {
   conductorSituation,
   situationPreimage,
   situationSources,
+  maxSituationChecks,
+  maxSituationWork,
+  maxSituationBlockers,
+  failingCheckStatuses,
+  collisionsWith,
   maxSituationSessions,
   maxSituationSpecs,
 } from "./situation.ts";
-export type { KnowledgeAssembler } from "./situation.ts";
+export type { KnowledgeAssembler, Collision } from "./situation.ts";
 export {
   advisorSchemaVersion,
   validateAdvisorEnvelope,

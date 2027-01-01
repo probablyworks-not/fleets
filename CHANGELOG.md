@@ -2,6 +2,13 @@
 
 All meaningful changes here, with task IDs and links. Categories Added, Changed, Fixed, Security, Removed; Breaking: for incompatible contracts. Append in same change; never mark unreleased implementation as shipped.
 
+## [Unreleased] — 2027-01-01 (the Conductor's snapshot stops being blind)
+
+### Added
+
+- CON-12: the Conductor's situational snapshot projects check outcomes, the workspace leases held right now across every Session, and what is blocked. Two of those three were recorded as `source_unsupported` on every snapshot since B5-13, so a Conductor could not see that a check had failed. A check's status is carried as the text the receipt recorded: FAIL, SKIPPED and STALE mean different things, and a receipt with no status reads `unknown` rather than passing by default.
+- CON-12: `collisionsWith` answers which work in flight a proposed scope would clash with, before anyone is staffed. The lease layer already refuses two writers on one path; knowing first is what lets the Conductor order the work instead of racing it.
+
 ## [Unreleased] — 2027-01-01 (roles that can do their job, and contracts that chain)
 
 ### Changed

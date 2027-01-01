@@ -1703,6 +1703,89 @@ const migrations = [
   BEGIN SELECT RAISE(ABORT, 'A conversation is immutable'); END;
   CREATE TRIGGER conductor_log_no_delete BEFORE DELETE ON conductor_log
   BEGIN SELECT RAISE(ABORT, 'A conversation history is retained'); END;`,
+  // CON-12 — the Conductor's snapshot stops being blind. B5-13 recorded
+  // `verification` and `blockers` as source_unsupported on every snapshot, so
+  // a Conductor could not see a failed check or a pending approval, and there
+  // was no projection at all of who is holding which files right now.
+  //
+  // `conductor_context_omissions` is rebuilt rather than altered: its `source`
+  // is a CHECK constraint, which SQLite cannot widen in place, and `work` is a
+  // new source. Rows are copied verbatim, so a snapshot taken before this
+  // migration still recomputes to the digest it was stored with.
+  `ALTER TABLE conductor_contexts ADD COLUMN check_count INTEGER NOT NULL DEFAULT 0
+    CHECK (check_count >= 0);
+  ALTER TABLE conductor_contexts ADD COLUMN work_count INTEGER NOT NULL DEFAULT 0
+    CHECK (work_count >= 0);
+  ALTER TABLE conductor_contexts ADD COLUMN blocker_count INTEGER NOT NULL DEFAULT 0
+    CHECK (blocker_count >= 0);
+  CREATE TABLE conductor_context_checks (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    event_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TABLE conductor_context_work (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    lease_id TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    write_paths TEXT NOT NULL
+      CHECK (json_valid(write_paths) AND json_type(write_paths) = 'array'),
+    read_paths TEXT NOT NULL
+      CHECK (json_valid(read_paths) AND json_type(read_paths) = 'array'),
+    branch TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  CREATE TABLE conductor_context_blockers (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    kind TEXT NOT NULL CHECK (kind IN ('approval', 'run')),
+    reference TEXT NOT NULL,
+    sesh_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    since TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  DROP TRIGGER conductor_context_omissions_no_update;
+  DROP TRIGGER conductor_context_omissions_no_delete;
+  ALTER TABLE conductor_context_omissions RENAME TO conductor_context_omissions_v1;
+  CREATE TABLE conductor_context_omissions (
+    context_id TEXT NOT NULL REFERENCES conductor_contexts(id),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    source TEXT NOT NULL CHECK (source IN
+      ('sessions', 'specs', 'knowledge', 'verification', 'blockers', 'work')),
+    reason TEXT NOT NULL CHECK (reason IN
+      ('source_empty', 'limit_reached', 'source_unsupported', 'unauthorized')),
+    detail TEXT NOT NULL,
+    PRIMARY KEY (context_id, ordinal)
+  ) STRICT;
+  INSERT INTO conductor_context_omissions (context_id, ordinal, source, reason, detail)
+    SELECT context_id, ordinal, source, reason, detail
+    FROM conductor_context_omissions_v1;
+  DROP TABLE conductor_context_omissions_v1;
+  CREATE TRIGGER conductor_context_omissions_no_update BEFORE UPDATE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_omissions_no_delete BEFORE DELETE ON conductor_context_omissions
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_checks_no_update BEFORE UPDATE ON conductor_context_checks
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_checks_no_delete BEFORE DELETE ON conductor_context_checks
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_work_no_update BEFORE UPDATE ON conductor_context_work
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_work_no_delete BEFORE DELETE ON conductor_context_work
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_blockers_no_update BEFORE UPDATE ON conductor_context_blockers
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;
+  CREATE TRIGGER conductor_context_blockers_no_delete BEFORE DELETE ON conductor_context_blockers
+  BEGIN SELECT RAISE(ABORT, 'Conductor contexts are immutable'); END;`,
 ] as const;
 
 export const schemaVersion = migrations.length;

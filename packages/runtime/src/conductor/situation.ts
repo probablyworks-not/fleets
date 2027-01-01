@@ -21,13 +21,17 @@
  */
 
 import { createHash } from "node:crypto";
+import { scopesConflict, type Scope } from "@flock/domain";
 import { ConductorError } from "./contract.ts";
 import type {
   ConductorContext,
+  ConductorContextBlocker,
+  ConductorContextCheck,
   ConductorContextOmission,
   ConductorContextSession,
   ConductorContextSpec,
   ConductorContextView,
+  ConductorContextWork,
   KnowledgeReference,
   SituationStore,
 } from "./contract.ts";
@@ -39,10 +43,30 @@ export const situationSources = [
   "knowledge",
   "verification",
   "blockers",
+  "work",
 ] as const;
 
 export const maxSituationSessions = 100;
 export const maxSituationSpecs = 50;
+export const maxSituationChecks = 50;
+export const maxSituationWork = 50;
+export const maxSituationBlockers = 50;
+
+/**
+ * Check outcomes that mean the work is not known to be good.
+ *
+ * Named rather than derived as "not PASS", because the distinction is the
+ * whole point of projecting checks at all: SKIPPED and STALE are not failures
+ * and must not be reported as any, while a reader who only learns "not
+ * passing" cannot tell a broken candidate from an unrun one.
+ */
+export const failingCheckStatuses: readonly string[] = Object.freeze([
+  "FAIL",
+  "BASELINE_FAIL",
+  "SETUP_ERROR",
+  "TIMEOUT",
+  "TAMPERED",
+]);
 
 function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -64,6 +88,9 @@ export function situationPreimage(
   sessions: readonly ConductorContextSession[],
   specs: readonly ConductorContextSpec[],
   omissions: readonly ConductorContextOmission[],
+  checks: readonly ConductorContextCheck[] = [],
+  work: readonly ConductorContextWork[] = [],
+  blockers: readonly ConductorContextBlocker[] = [],
 ): string {
   return canonical([
     context.schemaVersion,
@@ -89,7 +116,105 @@ export function situationPreimage(
       omission.reason,
       omission.detail,
     ]),
+    // CON-12 appends the three new sections rather than interleaving them,
+    // and each defaults to empty. A snapshot stored before CON-12 therefore
+    // hashes exactly the bytes it hashed then and still verifies, which is
+    // what keeps `verify` honest across the migration instead of quietly
+    // reporting every older snapshot as tampered with.
+    ...(checks.length || work.length || blockers.length
+      ? [
+          checks.map((check) => [
+            check.ordinal,
+            check.eventKey,
+            check.status,
+            check.observedAt,
+            check.digest,
+          ]),
+          work.map((item) => [
+            item.ordinal,
+            item.leaseId,
+            item.seshId,
+            item.taskId,
+            item.owner,
+            item.writePaths,
+            item.readPaths,
+            item.branch,
+            item.expiresAt,
+          ]),
+          blockers.map((blocker) => [
+            blocker.ordinal,
+            blocker.kind,
+            blocker.reference,
+            blocker.seshId,
+            blocker.taskId,
+            blocker.summary,
+            blocker.since,
+          ]),
+        ]
+      : []),
   ]);
+}
+
+/** Work already in flight that a proposed scope cannot be held beside. */
+export type Collision = Readonly<{
+  leaseId: string;
+  seshId: string;
+  taskId: string;
+  owner: string;
+  /** The paths that overlap, as the held lease names them. */
+  heldPaths: readonly string[];
+  expiresAt: string;
+}>;
+
+/**
+ * CON-12 — which work in flight a proposed scope would collide with.
+ *
+ * The lease layer already refuses two writers on one path, so nothing here
+ * adds safety. What it adds is *foresight*: knowing before staffing lets the
+ * Conductor order the work behind the lease or pick a different ticket, and
+ * that is the whole difference between a conductor and a thing that discovers
+ * a conflict by causing one.
+ *
+ * Judged by `scopesConflict`, the same rule the plan and worktree ownership
+ * use, so a collision predicted here is exactly a collision refused there —
+ * a second opinion written locally would eventually disagree with the first.
+ *
+ * Pure: it reads a snapshot's `work` and a proposed scope, and consults
+ * nothing. A caller that wants current work assembles a current snapshot.
+ */
+export function collisionsWith(
+  work: readonly ConductorContextWork[],
+  proposed: readonly Scope[],
+  excludeSeshId?: string,
+): readonly Collision[] {
+  return Object.freeze(
+    work
+      .filter((item) => item.seshId !== excludeSeshId)
+      .map((item) => {
+        const held: Scope[] = [
+          ...item.writePaths.map((path) => ({
+            path,
+            access: "write" as const,
+          })),
+          ...item.readPaths.map((path) => ({ path, access: "read" as const })),
+        ];
+        if (!scopesConflict(held, proposed)) return null;
+        // Only the paths actually in the way are reported, so a person
+        // reading the reason is not left to find them in a lease's full scope.
+        const heldPaths = held
+          .filter((entry) => scopesConflict([entry], proposed))
+          .map((entry) => entry.path);
+        return Object.freeze({
+          leaseId: item.leaseId,
+          seshId: item.seshId,
+          taskId: item.taskId,
+          owner: item.owner,
+          heldPaths: Object.freeze(heldPaths),
+          expiresAt: item.expiresAt,
+        });
+      })
+      .filter((entry): entry is Collision => entry !== null),
+  );
 }
 
 /**
@@ -196,20 +321,62 @@ export function conductorSituation(
           );
         }
 
-        // Stated rather than implied: the Conductor cannot see these yet. A
-        // reader must be able to tell "nothing is wrong" from "nothing is
-        // known", which is why an unprojectable source is an omission and not
-        // an absence.
-        omit(
-          "verification",
-          "source_unsupported",
-          "Verification outcomes are not projected into the Conductor's situation yet; B5-09 owns them",
-        );
-        omit(
-          "blockers",
-          "source_unsupported",
-          "Open approvals and blocked runs are not projected yet; B2-07 owns them",
-        );
+        // CON-12: the three sources B5-13 could only record as unsupported.
+        // A Conductor blind to a failed check cannot conduct, and one blind
+        // to who holds a path can only discover a collision by causing it.
+        const seenChecks = store.latestChecks(id, maxSituationChecks + 1);
+        const checks: ConductorContextCheck[] = seenChecks
+          .slice(0, maxSituationChecks)
+          .map((check, ordinal) => Object.freeze({ ...check, ordinal }));
+        if (checks.length === 0) {
+          omit(
+            "verification",
+            "source_empty",
+            "No check has recorded a receipt in this project",
+          );
+        } else if (seenChecks.length > maxSituationChecks) {
+          omit(
+            "verification",
+            "limit_reached",
+            `More than ${maxSituationChecks} checks have receipts; the rest are not in this snapshot`,
+          );
+        }
+
+        const seenWork = store.heldLeases(id, maxSituationWork + 1, at);
+        const work: ConductorContextWork[] = seenWork
+          .slice(0, maxSituationWork)
+          .map((item, ordinal) => Object.freeze({ ...item, ordinal }));
+        if (work.length === 0) {
+          omit(
+            "work",
+            "source_empty",
+            "No workspace lease is held right now, so nothing is being written",
+          );
+        } else if (seenWork.length > maxSituationWork) {
+          omit(
+            "work",
+            "limit_reached",
+            `More than ${maxSituationWork} leases are held; the rest are not in this snapshot`,
+          );
+        }
+
+        const seenBlockers = store.openBlockers(id, maxSituationBlockers + 1);
+        const blockers: ConductorContextBlocker[] = seenBlockers
+          .slice(0, maxSituationBlockers)
+          .map((blocker, ordinal) => Object.freeze({ ...blocker, ordinal }));
+        if (blockers.length === 0) {
+          omit(
+            "blockers",
+            "source_empty",
+            "Nothing is waiting on a decision and no run has stopped",
+          );
+        } else if (seenBlockers.length > maxSituationBlockers) {
+          omit(
+            "blockers",
+            "limit_reached",
+            `More than ${maxSituationBlockers} blockers are open; the rest are not in this snapshot`,
+          );
+        }
 
         const header = {
           contextId,
@@ -223,15 +390,36 @@ export function conductorSituation(
           knowledgeOmissionCount: knowledge?.omissionCount ?? 0,
           sessionCount: sessions.length,
           specCount: specs.length,
+          checkCount: checks.length,
+          workCount: work.length,
+          blockerCount: blockers.length,
           omissionCount: omissions.length,
         } as const;
         const context: ConductorContext = Object.freeze({
           ...header,
           digest: createHash("sha256")
-            .update(situationPreimage(header, sessions, specs, omissions))
+            .update(
+              situationPreimage(
+                header,
+                sessions,
+                specs,
+                omissions,
+                checks,
+                work,
+                blockers,
+              ),
+            )
             .digest("hex"),
         });
-        store.insertContext(context, sessions, specs, omissions);
+        store.insertContext(
+          context,
+          sessions,
+          specs,
+          checks,
+          work,
+          blockers,
+          omissions,
+        );
         const stored = store.getContext(id, contextId);
         if (!stored) {
           throw new ConductorError(
@@ -243,6 +431,9 @@ export function conductorSituation(
           context: stored,
           sessions: store.contextSessions(contextId),
           specs: store.contextSpecs(contextId),
+          checks: store.contextChecks(contextId),
+          work: store.contextWork(contextId),
+          blockers: store.contextBlockers(contextId),
           omissions: store.contextOmissions(contextId),
         });
       });
@@ -268,6 +459,9 @@ export function conductorSituation(
           context,
           sessions: store.contextSessions(contextId),
           specs: store.contextSpecs(contextId),
+          checks: store.contextChecks(contextId),
+          work: store.contextWork(contextId),
+          blockers: store.contextBlockers(contextId),
           omissions: store.contextOmissions(contextId),
         });
       });
@@ -282,7 +476,15 @@ export function conductorSituation(
       const { digest: _recorded, ...header } = view.context;
       const recomputed = createHash("sha256")
         .update(
-          situationPreimage(header, view.sessions, view.specs, view.omissions),
+          situationPreimage(
+            header,
+            view.sessions,
+            view.specs,
+            view.omissions,
+            view.checks,
+            view.work,
+            view.blockers,
+          ),
         )
         .digest("hex");
       return Object.freeze({

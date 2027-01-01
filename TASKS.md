@@ -503,16 +503,17 @@ User consent: Codex coder and reviewer on `gpt-6.2-sol`, Captions practice repos
 
 ### Conductor as an agent — user direction 2026-12-31 (ADR-024)
 
-| ID      | Status                          | Scope                                                                                                                  | Depends |
-| ------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
-| CON-01  | IMPLEMENTED_UNVERIFIED (Claude) | Backend: stored conversation, one read-only turn per message, project brief, file requests, proposals                  | ADR-024 |
-| CON-02  | IMPLEMENTED_UNVERIFIED (Claude) | Tickets: create a Session and goal from a proposal; board To do / In progress / Done                                   | CON-01  |
-| CON-03  | IMPLEMENTED_UNVERIFIED (Claude) | Desktop chat in the project dock; a new Session starts there                                                           | CON-01  |
-| CON-04  | IMPLEMENTED_UNVERIFIED (Claude) | Conductor proposes plan and agents for a ticket, one approval, runs the team and reports back                          | CON-02  |
-| CON-05  | TODO                            | Conductor in the Session mention menu (F3-14)                                                                          | CON-03  |
-| CON-06  | IMPLEMENTED_UNVERIFIED (Claude) | Roles that can do their job: the pm writes, fenced to the PRD path; `frontend` and `fullstack` added; `scope` template | CON-04  |
-| CON-07  | IMPLEMENTED_UNVERIFIED (Claude) | A role is a contract, not a word: declared handovers that chain PRD → design → QA, rendered into the task prompt       | CON-06  |
-| HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                               | —       |
+| ID      | Status                          | Scope                                                                                                                   | Depends |
+| ------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
+| CON-01  | IMPLEMENTED_UNVERIFIED (Claude) | Backend: stored conversation, one read-only turn per message, project brief, file requests, proposals                   | ADR-024 |
+| CON-02  | IMPLEMENTED_UNVERIFIED (Claude) | Tickets: create a Session and goal from a proposal; board To do / In progress / Done                                    | CON-01  |
+| CON-03  | IMPLEMENTED_UNVERIFIED (Claude) | Desktop chat in the project dock; a new Session starts there                                                            | CON-01  |
+| CON-04  | IMPLEMENTED_UNVERIFIED (Claude) | Conductor proposes plan and agents for a ticket, one approval, runs the team and reports back                           | CON-02  |
+| CON-05  | TODO                            | Conductor in the Session mention menu (F3-14)                                                                           | CON-03  |
+| CON-06  | IMPLEMENTED_UNVERIFIED (Claude) | Roles that can do their job: the pm writes, fenced to the PRD path; `frontend` and `fullstack` added; `scope` template  | CON-04  |
+| CON-07  | IMPLEMENTED_UNVERIFIED (Claude) | A role is a contract, not a word: declared handovers that chain PRD → design → QA, rendered into the task prompt        | CON-06  |
+| CON-12  | IMPLEMENTED_UNVERIFIED (Claude) | The snapshot stops being blind: check outcomes, held leases and blockers projected; collision foresight before staffing | CON-04  |
+| HIST-01 | IMPLEMENTED_UNVERIFIED (Claude) | Saved data in Application Support, kept across backend versions (MAC-08)                                                | —       |
 
 Live use needs a committed, pinned backend that accepts the signed-in Claude plan; commit not yet authorized.
 
@@ -559,6 +560,14 @@ Owner Claude, on `core/backend`, at the user's request. Screen F1.2, IX-F1.2-03/
 Owner Claude, on `core/backend`, at the user's request with a reference screenshot. Screens F2-3 (Conductor dock), F3-15, F3-16; IX-F3.15-01, IX-F3.16-01. The user's reference replaces the two small F3-15/16 menus with one panel: search, provider rail (Favourites, Claude, Codex), models, effort, smart routing. No API key entry. IMPLEMENTED_UNVERIFIED, uncommitted; self-review only. Also fixes UI-BUG-089.
 
 Not done: Extra and Max are shown disabled (backend and database accept only low, medium, high); smart routing is shown disabled (nothing behind it); the Agents form, advice and execution screens keep their old selects (`agents-pages.tsx` is assigned to Codex); the team approval card does not show the chosen effort (the chat view does not return it); no Codex turn has run; Copy command not exercised in a focused window.
+
+Checkpoint 2027-01-01, CON-12, on `core/backend`. B5-13's own receipt recorded the gap this closes: `verification` and `blockers` were written as `source_unsupported` on every snapshot, so the Conductor could not see a failed check or a pending approval, and nothing projected who is holding which files. Three sources now: latest check outcome per thing checked (status carried as recorded text, so FAIL, SKIPPED and STALE stay distinguishable and a payload with no status reads `unknown`, never an assumed pass); leases held right now across every Session, split into write and read paths; and blockers, being pending approvals and runs that stopped. Adds `collisionsWith`, which judges a proposed scope against work in flight using `scopesConflict` — the same rule the plan and worktree ownership already use, so a collision predicted is exactly a collision refused.
+
+Migration 39. `conductor_context_omissions` is rebuilt rather than altered, because `source` is a CHECK constraint SQLite cannot widen in place and `work` is a new source; rows are copied verbatim. The three new sections are appended to the digest preimage only when one is non-empty, so a snapshot stored before this row hashes the bytes it hashed then and still verifies — asserted directly rather than assumed.
+
+Root: typecheck pass, lint 0/0, 567 tests / 565 pass / 0 fail / 2 skipped, from 558/556/0/2. Nine new tests. Three guards falsified in isolation and restored: removing the latest-receipt filter, no longer excluding expired leases, and dropping the new sections from the digest each fail exactly one test. `tests/context-single-door.test.ts` still passes, which is the rule that matters for every remaining Part B row.
+
+Not done: the Conductor does not yet read any of this — CON-11 wires the snapshot and a context pack into the chat brief, and until it does, nothing the app shows has changed. `collisionsWith` has no caller in production. No independent review.
 
 ### First execution checkpoint
 
